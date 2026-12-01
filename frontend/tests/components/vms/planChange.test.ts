@@ -29,6 +29,7 @@ import type {
   VpsPlanChange,
   VpsPlanChangeBlockingReason,
   VpsPlanChangePreview,
+  VpsPlanVersion,
 } from "../../../src/lib/api/types.ts";
 
 const SPEC_9_2_CODES = [
@@ -112,11 +113,14 @@ function transpileAndLoad(
 }
 
 const formatPlanRamStub = (ramMb: number) => {
-  const gib = ramMb / 1024;
-  const gibText = Number.isInteger(gib)
-    ? String(gib)
-    : Number(gib.toFixed(2)).toString();
-  return `${gibText} GiB (${ramMb} MiB)`;
+  if (ramMb < 1024) {
+    return `${ramMb} MB`;
+  }
+  const gb = ramMb / 1024;
+  const gbText = Number.isInteger(gb)
+    ? String(gb)
+    : gb.toFixed(2).replace(/\.?0+$/, "");
+  return `${gbText} GB`;
 };
 
 const formatNetworkLimitStub = (
@@ -124,6 +128,34 @@ const formatNetworkLimitStub = (
   unlimitedLabel: string,
   formatMbps: (value: number) => string
 ) => (mbps === null || mbps === undefined ? unlimitedLabel : formatMbps(mbps));
+
+const getPlanStatusBadgeStyleStub = (status: string): string => {
+  switch (status) {
+    case "published":
+      return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20";
+    case "draft":
+      return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20";
+    case "superseded":
+      return "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20";
+    case "archived":
+    default:
+      return "bg-gray-500/10 text-gray-600 dark:text-gray-400 border border-gray-500/20";
+  }
+};
+
+const getPlanStatusTranslationKeyStub = (status: string): string => {
+  switch (status) {
+    case "published":
+      return "vpsPlanPublishedBadge";
+    case "draft":
+      return "vpsPlanDraftBadge";
+    case "superseded":
+      return "vpsPlanSupersededBadge";
+    case "archived":
+    default:
+      return "vpsPlanArchivedBadge";
+  }
+};
 
 const i18nEnStub = {
   useI18n: () => ({
@@ -259,12 +291,33 @@ function loadVmPlanTabModule(): VmPlanTabModule {
 const { VmPlanTab } = loadVmPlanTabModule();
 
 interface PlanChangesModalModule {
-  PlanChangesModal: React.ComponentType<{ plan: AdminVpsPlan; onClose: () => void }>;
+  PlanChangesModal: React.ComponentType<{
+    plan: AdminVpsPlan;
+    onClose: () => void;
+    onOpenVersions?: (plan: AdminVpsPlan) => void;
+    initialTab?: "versions" | "operations";
+  }>;
   parsePositiveIntFilter: (value: string) => number | null;
   resolvePlanChangeDirection: (
     change: Pick<AdminVpsPlanChange, "from_version" | "to_version">,
     planId: number
   ) => "incoming" | "outgoing" | "internal";
+  computePlanVersionDiffs: (
+    current: VpsPlanVersion,
+    previous: VpsPlanVersion | null
+  ) => Array<{
+    field:
+      | "cpu_cores"
+      | "ram_mb"
+      | "disk_gb"
+      | "instance_type"
+      | "net_download_mbps"
+      | "net_upload_mbps";
+    from: number | string | null;
+    to: number | string | null;
+    kind: "increase" | "decrease" | "changed" | "set" | "remove";
+  }>;
+  sortPlanVersionsNewestFirst: (versions: VpsPlanVersion[]) => VpsPlanVersion[];
 }
 
 function loadPlanChangesModalModule(): PlanChangesModalModule {
@@ -279,13 +332,26 @@ function loadPlanChangesModalModule(): PlanChangesModalModule {
           extractPaginationMeta: () => ({
             currentPage: 1,
             lastPage: 1,
-            perPage: 20,
+            perPage: 10,
             total: 0,
           }),
         };
       }
       if (specifier === "@/components/ui/PaginationBar") {
         return { PaginationBar: () => null };
+      }
+      if (specifier === "@/components/ui/SearchableUserSelect") {
+        return {
+          SearchableUserSelect: ({ selectedUserId }: { selectedUserId: string }) =>
+            React.createElement(
+              "div",
+              {
+                "data-testid": "searchable-user-select",
+                "data-selected-user-id": selectedUserId,
+              },
+              "All Tenants"
+            ),
+        };
       }
       if (specifier === "@/components/ui/rowActions/RowActions") {
         return { RowActions: () => null };
@@ -302,6 +368,8 @@ function loadPlanChangesModalModule(): PlanChangesModalModule {
         return {
           formatPlanRam: formatPlanRamStub,
           formatNetworkLimit: formatNetworkLimitStub,
+          getPlanStatusBadgeStyle: getPlanStatusBadgeStyleStub,
+          getPlanStatusTranslationKey: getPlanStatusTranslationKeyStub,
         };
       }
       throw new Error(`Unexpected import in PlanChangesModal.tsx: ${specifier}`);
@@ -309,8 +377,13 @@ function loadPlanChangesModalModule(): PlanChangesModalModule {
   ) as unknown as PlanChangesModalModule;
 }
 
-const { PlanChangesModal, parsePositiveIntFilter, resolvePlanChangeDirection } =
-  loadPlanChangesModalModule();
+const {
+  PlanChangesModal,
+  parsePositiveIntFilter,
+  resolvePlanChangeDirection,
+  computePlanVersionDiffs,
+  sortPlanVersionsNewestFirst,
+} = loadPlanChangesModalModule();
 
 const sampleVm: VirtualMachine = {
   id: 42,
@@ -616,6 +689,8 @@ describe("VPS Plan Change Frontend Tests", () => {
         const adminList = await vpsPlansApi.listAdminPlanChanges({
           plan_id: 5,
           status: "reconciliation_required",
+          direction: "incoming",
+          search: "  app-node-01  ",
           user_id: 7,
           vm_id: 42,
         });
@@ -627,10 +702,20 @@ describe("VPS Plan Change Frontend Tests", () => {
               c.url.includes("/admin/vps/plan-changes?") &&
               c.url.includes("plan_id=5") &&
               c.url.includes("status=reconciliation_required") &&
+              c.url.includes("direction=incoming") &&
+              c.url.includes("search=app-node-01") &&
               c.url.includes("user_id=7") &&
               c.url.includes("vm_id=42")
           )
         );
+
+        await vpsPlansApi.listAdminPlanChanges({
+          plan_id: 5,
+          search: "   ",
+        });
+        const blankSearchCall = calls[calls.length - 1];
+        assert.ok(blankSearchCall.url.includes("plan_id=5"));
+        assert.equal(blankSearchCall.url.includes("search="), false);
 
         const adminDetail = await vpsPlansApi.getAdminPlanChange("01jtestulid");
         assert.equal(adminDetail.status, "reconciliation_required");
@@ -878,7 +963,92 @@ describe("VPS Plan Change Frontend Tests", () => {
       assert.match(html, /Change Plan/);
     });
 
-    it("renders PlanChangesModal filters and validates positive int filter & direction helpers", () => {
+    it("computes field-by-field version diffs and sorts versions newest-first with draft first", () => {
+      const makeVersion = (overrides: Partial<VpsPlanVersion>): VpsPlanVersion => ({
+        id: 1,
+        vps_plan_id: 2,
+        version: 1,
+        status: "published",
+        cpu_cores: 2,
+        ram_mb: 2048,
+        disk_gb: 20,
+        instance_type: "virtual-machine",
+        net_download_mbps: null,
+        net_upload_mbps: null,
+        change_summary: null,
+        created_by: 1,
+        published_by: 1,
+        created_at: "2026-01-01T00:00:00Z",
+        published_at: "2026-01-01T00:00:00Z",
+        ...overrides,
+      });
+
+      const v1 = makeVersion({ id: 101, version: 1, status: "superseded" });
+      assert.deepStrictEqual(computePlanVersionDiffs(v1, null), []);
+      assert.deepStrictEqual(computePlanVersionDiffs(v1, makeVersion({ id: 100 })), []);
+
+      const v2 = makeVersion({
+        id: 102,
+        version: 2,
+        status: "superseded",
+        cpu_cores: 4,
+        ram_mb: 1024,
+        disk_gb: 40,
+        instance_type: "container",
+        net_download_mbps: 500,
+        net_upload_mbps: 250,
+      });
+
+      assert.deepStrictEqual(computePlanVersionDiffs(v2, v1), [
+        { field: "cpu_cores", from: 2, to: 4, kind: "increase" },
+        { field: "ram_mb", from: 2048, to: 1024, kind: "decrease" },
+        { field: "disk_gb", from: 20, to: 40, kind: "increase" },
+        { field: "instance_type", from: "virtual-machine", to: "container", kind: "changed" },
+        { field: "net_download_mbps", from: null, to: 500, kind: "set" },
+        { field: "net_upload_mbps", from: null, to: 250, kind: "set" },
+      ]);
+
+      const v3 = makeVersion({
+        id: 103,
+        version: 3,
+        status: "published",
+        cpu_cores: 2,
+        ram_mb: 1024,
+        disk_gb: 40,
+        instance_type: "container",
+        net_download_mbps: null,
+        net_upload_mbps: 100,
+      });
+
+      assert.deepStrictEqual(computePlanVersionDiffs(v3, v2), [
+        { field: "cpu_cores", from: 4, to: 2, kind: "decrease" },
+        { field: "net_download_mbps", from: 500, to: null, kind: "remove" },
+        { field: "net_upload_mbps", from: 250, to: 100, kind: "decrease" },
+      ]);
+
+      const v4 = makeVersion({ id: 104, version: 4, status: "superseded", net_upload_mbps: 300 });
+      assert.deepStrictEqual(
+        computePlanVersionDiffs(v4, v3).filter((d) => d.field === "net_upload_mbps"),
+        [{ field: "net_upload_mbps", from: 100, to: 300, kind: "increase" }]
+      );
+
+      const v5 = makeVersion({ id: 105, version: 5, status: "published" });
+      const draft = makeVersion({ id: 106, version: null, status: "draft" });
+
+      const unsorted = [v2, v5, v1, draft, v4, v3];
+      const sorted = sortPlanVersionsNewestFirst(unsorted);
+      assert.deepStrictEqual(
+        sorted.map((v) => v.id),
+        [106, 105, 104, 103, 102, 101]
+      );
+      // Original array must not be mutated
+      assert.deepStrictEqual(
+        unsorted.map((v) => v.id),
+        [102, 105, 101, 106, 104, 103]
+      );
+    });
+
+    it("renders PlanChangesModal tabs, versions filters, operations filters, and validates helpers", () => {
       assert.equal(parsePositiveIntFilter(""), null);
       assert.equal(parsePositiveIntFilter("0"), null);
       assert.equal(parsePositiveIntFilter("-3"), null);
@@ -901,14 +1071,48 @@ describe("VPS Plan Change Frontend Tests", () => {
         updated_at: "2026-01-01T00:00:00Z",
       };
 
-      const html = renderToStaticMarkup(
-        React.createElement(PlanChangesModal, { plan: modalPlan, onClose: () => {} })
+      // Default tab ("versions")
+      const versionsHtml = renderToStaticMarkup(
+        React.createElement(PlanChangesModal, {
+          plan: modalPlan,
+          onClose: () => {},
+          onOpenVersions: () => {},
+        })
       );
-      assert.match(html, /Plan Changes: Pro/);
-      assert.match(html, /pro/);
-      assert.match(html, /All statuses/);
-      assert.match(html, /User ID/);
-      assert.match(html, /VM ID/);
+      assert.match(versionsHtml, /Plan Changes: Pro/);
+      assert.match(versionsHtml, /pro/);
+      assert.match(versionsHtml, /Plan Versions/);
+      assert.match(versionsHtml, /VM Migrations/);
+      assert.match(versionsHtml, /Edit \/ Versions/);
+      assert.match(versionsHtml, /Version \(e\.g\. v3, draft\), notes, or specs\.\.\./);
+      assert.match(versionsHtml, /All statuses/);
+      assert.match(versionsHtml, /Published/);
+      assert.match(versionsHtml, /Draft/);
+      assert.match(versionsHtml, /Superseded/);
+
+      // Second tab ("operations")
+      const operationsHtml = renderToStaticMarkup(
+        React.createElement(PlanChangesModal, {
+          plan: modalPlan,
+          onClose: () => {},
+          onOpenVersions: () => {},
+          initialTab: "operations",
+        })
+      );
+      assert.match(operationsHtml, /Plan Changes: Pro/);
+      assert.match(operationsHtml, /pro/);
+      assert.match(operationsHtml, /Plan Versions/);
+      assert.match(operationsHtml, /VM Migrations/);
+      assert.match(operationsHtml, /Search/);
+      assert.match(operationsHtml, /VM name, VM ID, or ref\.\.\./);
+      assert.match(operationsHtml, /Tenant/);
+      assert.match(operationsHtml, /searchable-user-select/);
+      assert.match(operationsHtml, /All statuses/);
+      assert.match(operationsHtml, /Direction/);
+      assert.match(operationsHtml, /All directions/);
+      assert.match(operationsHtml, /To this plan/);
+      assert.match(operationsHtml, /From this plan/);
+      assert.match(operationsHtml, /Version change/);
 
       // Ensure AdminVpsPlanChange type compatibility & direction resolution
       const sampleAdminOp: AdminVpsPlanChange = {

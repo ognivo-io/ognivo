@@ -27,7 +27,14 @@ import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
-import { formatNetworkLimit, formatPlanRam } from "./VpsPlanCard";
+import {
+  formatNetworkLimit,
+  formatPlanRam,
+  getPlanStatusBadgeStyle,
+  getPlanStatusTranslationKey,
+} from "./VpsPlanCard";
+
+export { getPlanStatusBadgeStyle, getPlanStatusTranslationKey } from "./VpsPlanCard";
 
 export interface PlanEditorModalProps {
   plan: AdminVpsPlan | null;
@@ -64,34 +71,6 @@ export function extractPlanErrorMessage(err: unknown, fallback: string): string 
     return err.message || fallback;
   }
   return fallback;
-}
-
-export function getPlanStatusBadgeStyle(status: string): string {
-  switch (status) {
-    case "published":
-      return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20";
-    case "draft":
-      return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20";
-    case "superseded":
-      return "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20";
-    case "archived":
-    default:
-      return "bg-gray-500/10 text-gray-600 dark:text-gray-400 border border-gray-500/20";
-  }
-}
-
-export function getPlanStatusTranslationKey(status: string): string {
-  switch (status) {
-    case "published":
-      return "vpsPlanPublishedBadge";
-    case "draft":
-      return "vpsPlanDraftBadge";
-    case "superseded":
-      return "vpsPlanSupersededBadge";
-    case "archived":
-    default:
-      return "vpsPlanArchivedBadge";
-  }
 }
 
 export function isPlanSlugLocked(
@@ -1062,7 +1041,7 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
                             </span>
                             <span className="text-xs text-gray-700 dark:text-gray-300 font-medium">
                               {ver.cpu_cores} vCPU · {formatPlanRam(ver.ram_mb)} ·{" "}
-                              {ver.disk_gb} GiB ·{" "}
+                              {ver.disk_gb} GB ·{" "}
                               {ver.instance_type === "virtual-machine"
                                 ? t("vpsPlanInstanceTypeVm")
                                 : t("vpsPlanInstanceTypeContainer")}

@@ -514,7 +514,7 @@ export function AdminPlansView() {
                             <div className="font-medium text-gray-800 dark:text-gray-200">
                               {activeProfile.cpu_cores} vCPU ·{" "}
                               {formatPlanRam(activeProfile.ram_mb)} ·{" "}
-                              {activeProfile.disk_gb} GiB
+                              {activeProfile.disk_gb} GB
                             </div>
                             <div className="text-[11px] text-gray-400">
                               {activeProfile.instance_type === "virtual-machine"
@@ -582,6 +582,11 @@ export function AdminPlansView() {
         <PlanChangesModal
           plan={changesPlanTarget}
           onClose={() => setChangesPlanTarget(null)}
+          onOpenVersions={(targetPlan) => {
+            setChangesPlanTarget(null);
+            setEditorTarget(targetPlan);
+            setEditorOpen(true);
+          }}
         />
       )}
 

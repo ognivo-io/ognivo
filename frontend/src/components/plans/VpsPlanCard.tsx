@@ -11,14 +11,17 @@ export interface VpsPlanCardProps {
 }
 
 /**
- * Formats RAM in MiB alongside its GiB equivalent for clear plan comparison.
+ * Formats RAM from internal binary MiB/GiB values into clean MB/GB UI labels.
  */
 export function formatPlanRam(ramMb: number): string {
-  const gib = ramMb / 1024;
-  const gibText = Number.isInteger(gib)
-    ? String(gib)
-    : Number(gib.toFixed(2)).toString();
-  return `${gibText} GiB (${ramMb} MiB)`;
+  if (ramMb < 1024) {
+    return `${ramMb} MB`;
+  }
+  const gb = ramMb / 1024;
+  const gbText = Number.isInteger(gb)
+    ? String(gb)
+    : gb.toFixed(2).replace(/\.?0+$/, "");
+  return `${gbText} GB`;
 }
 
 /**
@@ -33,6 +36,40 @@ export function formatNetworkLimit(
     return unlimitedLabel;
   }
   return formatMbps(mbps);
+}
+
+/**
+ * Returns the Tailwind badge class string for a VPS plan or plan version status.
+ */
+export function getPlanStatusBadgeStyle(status: string): string {
+  switch (status) {
+    case "published":
+      return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20";
+    case "draft":
+      return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20";
+    case "superseded":
+      return "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20";
+    case "archived":
+    default:
+      return "bg-gray-500/10 text-gray-600 dark:text-gray-400 border border-gray-500/20";
+  }
+}
+
+/**
+ * Returns the i18n translation key for a VPS plan or plan version status badge.
+ */
+export function getPlanStatusTranslationKey(status: string): string {
+  switch (status) {
+    case "published":
+      return "vpsPlanPublishedBadge";
+    case "draft":
+      return "vpsPlanDraftBadge";
+    case "superseded":
+      return "vpsPlanSupersededBadge";
+    case "archived":
+    default:
+      return "vpsPlanArchivedBadge";
+  }
 }
 
 export function VpsPlanCard({ plan }: VpsPlanCardProps) {

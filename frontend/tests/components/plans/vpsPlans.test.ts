@@ -233,10 +233,10 @@ describe("VPS Plans Frontend Tests", () => {
   });
 
   describe("2. VpsPlanCard rendering & formatting", () => {
-    it("formats RAM in GiB and MiB and formats network limits with Unlimited fallback", () => {
-      assert.equal(formatPlanRam(512), "0.5 GiB (512 MiB)");
-      assert.equal(formatPlanRam(2048), "2 GiB (2048 MiB)");
-      assert.equal(formatPlanRam(1536), "1.5 GiB (1536 MiB)");
+    it("formats RAM in MB/GB and formats network limits with Unlimited fallback", () => {
+      assert.equal(formatPlanRam(512), "512 MB");
+      assert.equal(formatPlanRam(2048), "2 GB");
+      assert.equal(formatPlanRam(1536), "1.5 GB");
 
       assert.equal(
         formatNetworkLimit(null, "Unlimited", (v) => `${v} Mbps`),
@@ -277,8 +277,8 @@ describe("VPS Plans Frontend Tests", () => {
       assert.match(html, /v3/);
       assert.match(html, /Virtual Machine/);
       assert.match(html, /4 vCPU/);
-      assert.match(html, /4 GiB \(4096 MiB\)/);
-      assert.match(html, /80 GiB/);
+      assert.match(html, /4 GB/);
+      assert.match(html, /80 GB/);
       assert.match(html, /1000 Mbps/);
       assert.match(html, /Unlimited/);
     });
@@ -308,8 +308,8 @@ describe("VPS Plans Frontend Tests", () => {
 
       assert.match(html, /Micro LXC/);
       assert.match(html, /Container/);
-      assert.match(html, /0\.5 GiB \(512 MiB\)/);
-      assert.match(html, /10 GiB/);
+      assert.match(html, /512 MB/);
+      assert.match(html, /10 GB/);
       assert.match(html, /Unlimited/);
     });
   });
