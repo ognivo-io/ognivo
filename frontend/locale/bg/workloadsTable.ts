@@ -18,7 +18,6 @@ export default {
   suspendInstance: "Приспиване на Машина",
   restartInstance: "Рестартирай Машина",
   deleteInstance: "Изтрий Машина",
-  reinstallInstance: "Преинсталирай Машина",
   reinstall: "Преинсталиране",
   confirmDelete: "Сигурни ли сте, че искате да изтриете инстанция",
   confirmStart: "Сигурни ли сте, че искате да стартирате инстанция",

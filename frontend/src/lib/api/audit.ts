@@ -77,15 +77,6 @@ export async function getAdminAudit(
 }
 
 /**
- * Fetch a single administrative audit log entry by ID.
- */
-export async function getAdminAuditEntry(
-  id: number
-): Promise<{ data: AdminAuditEntry }> {
-  return request<{ data: AdminAuditEntry }>(`/admin/audit/${id}`);
-}
-
-/**
  * Stream and download exported audit logs in NDJSON or CSV format.
  */
 export async function exportAdminAudit(
@@ -136,7 +127,6 @@ export async function verifyAdminAudit(
 export const auditApi = {
   getAudit,
   getAdminAudit,
-  getAdminAuditEntry,
   exportAdminAudit,
   verifyAdminAudit,
 };

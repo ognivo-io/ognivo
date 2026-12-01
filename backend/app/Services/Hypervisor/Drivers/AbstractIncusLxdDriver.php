@@ -22,6 +22,7 @@ use App\Services\Hypervisor\ResourceCapabilityMatrix;
 use App\Services\Hypervisor\TenantProjectProvisioner;
 use App\Services\PanelCertificateService;
 use App\Support\Cast;
+use App\Support\Vps\ResourceBounds;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
 use App\ValueObjects\Hypervisor\OperationOutcome;
 use App\ValueObjects\Hypervisor\OperationStatus;
@@ -111,7 +112,7 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $cpuTotal = Cast::int($cpuData['total'] ?? 0);
         $memData = Cast::arrayOrNull($resData['memory'] ?? null) ?? [];
         $memBytes = Cast::int($memData['total'] ?? 0);
-        $ramMb = intdiv($memBytes, 1024 * 1024);
+        $ramMb = intdiv($memBytes, ResourceBounds::BYTES_PER_MIB);
 
         $configuredPool = Cast::string(config('provisioning.storage_pool', ''));
         if ($configuredPool !== '') {
@@ -131,7 +132,7 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $poolData = $poolRes->json('metadata') ?? [];
         $spaceData = Cast::arrayOrNull($poolData['space'] ?? null) ?? [];
         $spaceBytes = Cast::int($spaceData['total'] ?? 0);
-        $storageGb = intdiv($spaceBytes, 1024 * 1024 * 1024);
+        $storageGb = intdiv($spaceBytes, ResourceBounds::BYTES_PER_GIB);
 
         return new HostResourcesDTO(
             cpuCores: $cpuTotal,

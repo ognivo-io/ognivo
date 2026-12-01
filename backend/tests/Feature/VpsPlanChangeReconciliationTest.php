@@ -593,7 +593,10 @@ it('enforces authorization and handles list, show, and resolve endpoints in Admi
         ->getJson('/api/v1/admin/vps/plan-changes/01nonexistentulid0000000000')
         ->assertStatus(404);
 
-    // Index with filters & show
+    // Index with filters & show (including plan_id matching from_version and to_version)
+    $unrelatedPlan = VpsPlan::factory()->create(['status' => PlanPublished::class]);
+    VpsPlanVersion::factory()->published(1)->create(['vps_plan_id' => $unrelatedPlan->id]);
+
     $this->actingAs($env['admin'])
         ->getJson("/api/v1/admin/vps/plan-changes?status=reconciliation_required&user_id={$env['customer']->id}&vm_id={$env['vm']->id}")
         ->assertOk()
@@ -601,6 +604,24 @@ it('enforces authorization and handles list, show, and resolve endpoints in Admi
         ->assertJsonPath('data.0.public_id', $reconcileChange->public_id)
         ->assertJsonPath('data.0.status', 'reconciliation_required')
         ->assertJsonPath('meta.total', 1);
+
+    $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?plan_id={$env['fromVersion']->vps_plan_id}")
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.public_id', $reconcileChange->public_id);
+
+    $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?plan_id={$env['toVersion']->vps_plan_id}")
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.public_id', $reconcileChange->public_id);
+
+    $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?plan_id={$unrelatedPlan->id}")
+        ->assertOk()
+        ->assertJsonCount(0, 'data')
+        ->assertJsonPath('meta.total', 0);
 
     $this->actingAs($env['admin'])
         ->getJson("/api/v1/admin/vps/plan-changes/{$reconcileChange->public_id}")
@@ -700,4 +721,233 @@ it('enforces authorization and handles list, show, and resolve endpoints in Admi
         ApplyVpsPlanChangeJob::class,
         fn (ApplyVpsPlanChangeJob $job): bool => $job->planChangeId === $changeToRetry->id
     );
+});
+
+it('filters plan changes by direction and search in AdminVpsPlanChangeController::index', function (): void {
+    $env = setupReconciliationEnv();
+
+    $otherPlan = VpsPlan::factory()->create(['status' => PlanPublished::class]);
+    $otherPlanVersion = VpsPlanVersion::factory()->published(1)->create(['vps_plan_id' => $otherPlan->id]);
+
+    $alphaUser = User::factory()->create([
+        'status' => 'active',
+        'name' => 'Alice Anderson',
+        'email' => 'alice.anderson@example.test',
+    ]);
+    // Ensure $betaUser->id does not overlap with any VirtualMachine ID created below.
+    User::factory()->count(6)->create(['status' => 'active']);
+    $betaUser = User::factory()->create([
+        'status' => 'active',
+        'name' => 'Bob_Percent%Tester',
+        'email' => 'bob.tester@example.test',
+    ]);
+
+    $vmIncomingCross = VirtualMachine::factory()->create([
+        'user_id' => $alphaUser->id,
+        'host_id' => $env['host']->id,
+        'name' => 'Alpha-Web-Node',
+        'incus_project' => 'tenant-alpha-1',
+    ]);
+    $vmIncomingCustom = VirtualMachine::factory()->create([
+        'user_id' => $env['customer']->id,
+        'host_id' => $env['host']->id,
+        'name' => 'custom-origin-vm',
+        'incus_project' => 'tenant-reconcile-1',
+    ]);
+    $vmOutgoing = VirtualMachine::factory()->create([
+        'user_id' => $betaUser->id,
+        'host_id' => $env['host']->id,
+        'name' => 'beta_100%_node',
+        'incus_project' => 'tenant-beta-1',
+    ]);
+    $vmInternal = VirtualMachine::factory()->create([
+        'user_id' => $env['customer']->id,
+        'host_id' => $env['host']->id,
+        'name' => 'internal-upgrade-vm',
+        'incus_project' => 'tenant-reconcile-1',
+    ]);
+    $vmUnrelated = VirtualMachine::factory()->create([
+        'user_id' => $env['customer']->id,
+        'host_id' => $env['host']->id,
+        'name' => 'unrelated-vm',
+        'incus_project' => 'tenant-reconcile-1',
+    ]);
+
+    // 1. Cross-plan incoming: otherPlan -> target plan (env['plan'])
+    $incomingCross = VpsPlanChange::factory()->completed()->create([
+        'public_id' => '01incomingcross00000000000',
+        'virtual_machine_id' => $vmIncomingCross->id,
+        'user_id' => $alphaUser->id,
+        'from_version_id' => $otherPlanVersion->id,
+        'to_version_id' => $env['toVersion']->id,
+    ]);
+
+    // 2. Custom-to-plan incoming: from_version_id = null -> target plan
+    $incomingCustom = VpsPlanChange::factory()->failed()->create([
+        'public_id' => '01incomingcustom0000000000',
+        'virtual_machine_id' => $vmIncomingCustom->id,
+        'user_id' => $env['customer']->id,
+        'from_version_id' => null,
+        'to_version_id' => $env['fromVersion']->id,
+    ]);
+
+    // 3. Outgoing: target plan -> otherPlan
+    $outgoing = VpsPlanChange::factory()->completed()->create([
+        'public_id' => '01outgoingplan000000000000',
+        'virtual_machine_id' => $vmOutgoing->id,
+        'user_id' => $betaUser->id,
+        'from_version_id' => $env['fromVersion']->id,
+        'to_version_id' => $otherPlanVersion->id,
+    ]);
+
+    // 4. Internal: target plan v1 -> target plan v2
+    $internal = VpsPlanChange::factory()->reconciliationRequired()->create([
+        'public_id' => '01internalplan000000000000',
+        'virtual_machine_id' => $vmInternal->id,
+        'user_id' => $env['customer']->id,
+        'from_version_id' => $env['fromVersion']->id,
+        'to_version_id' => $env['toVersion']->id,
+    ]);
+
+    // 5. Unrelated: custom (null) -> otherPlan
+    $unrelated = VpsPlanChange::factory()->completed()->create([
+        'public_id' => '01unrelatedplan00000000000',
+        'virtual_machine_id' => $vmUnrelated->id,
+        'user_id' => $env['customer']->id,
+        'from_version_id' => null,
+        'to_version_id' => $otherPlanVersion->id,
+    ]);
+
+    $planId = $env['plan']->id;
+
+    // Invalid direction returns 422
+    $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?plan_id={$planId}&direction=sideways")
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['direction']);
+
+    // direction=all returns incoming, outgoing, and internal for the plan (excludes unrelated)
+    $allIds = $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?plan_id={$planId}&direction=all")
+        ->assertOk()
+        ->assertJsonPath('meta.total', 4)
+        ->json('data.*.public_id');
+    expect($allIds)->toEqualCanonicalizing([
+        $incomingCross->public_id,
+        $incomingCustom->public_id,
+        $outgoing->public_id,
+        $internal->public_id,
+    ]);
+
+    // direction=incoming returns both cross-plan incoming and null->plan incoming
+    $incomingIds = $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?plan_id={$planId}&direction=incoming")
+        ->assertOk()
+        ->assertJsonPath('meta.total', 2)
+        ->json('data.*.public_id');
+    expect($incomingIds)->toEqualCanonicalizing([
+        $incomingCross->public_id,
+        $incomingCustom->public_id,
+    ]);
+
+    // direction=outgoing returns only plan -> otherPlan
+    $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?plan_id={$planId}&direction=outgoing")
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.public_id', $outgoing->public_id);
+
+    // direction=internal returns only plan -> plan
+    $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?plan_id={$planId}&direction=internal")
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.public_id', $internal->public_id);
+
+    // direction without plan_id is safely ignored
+    $this->actingAs($env['admin'])
+        ->getJson('/api/v1/admin/vps/plan-changes?direction=incoming')
+        ->assertOk()
+        ->assertJsonPath('meta.total', 5);
+
+    // search by partial & case-insensitive VM name
+    $this->actingAs($env['admin'])
+        ->getJson('/api/v1/admin/vps/plan-changes?search=alpha-web')
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.public_id', $incomingCross->public_id);
+
+    // search by partial operation public_id
+    $this->actingAs($env['admin'])
+        ->getJson('/api/v1/admin/vps/plan-changes?search=incomingcustom')
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.public_id', $incomingCustom->public_id);
+
+    // search by tenant user name
+    $this->actingAs($env['admin'])
+        ->getJson('/api/v1/admin/vps/plan-changes?search=Anderson')
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.public_id', $incomingCross->public_id);
+
+    // search by tenant user email
+    $this->actingAs($env['admin'])
+        ->getJson('/api/v1/admin/vps/plan-changes?search=bob.tester@example.test')
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.public_id', $outgoing->public_id);
+
+    // search by numeric virtual_machine_id
+    $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?search={$vmUnrelated->id}")
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.public_id', $unrelated->public_id);
+
+    // search by numeric user_id
+    $userMatchIds = $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?search={$betaUser->id}")
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->json('data.*.public_id');
+    expect($userMatchIds)->toBe([$outgoing->public_id]);
+
+    // search treats SQL LIKE wildcard characters (% and _) literally
+    $this->actingAs($env['admin'])
+        ->getJson('/api/v1/admin/vps/plan-changes?search='.rawurlencode('100%_node'))
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.public_id', $outgoing->public_id);
+
+    $this->actingAs($env['admin'])
+        ->getJson('/api/v1/admin/vps/plan-changes?search='.rawurlencode('%'))
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.public_id', $outgoing->public_id);
+
+    $this->actingAs($env['admin'])
+        ->getJson('/api/v1/admin/vps/plan-changes?search='.rawurlencode('alpha_web'))
+        ->assertOk()
+        ->assertJsonPath('meta.total', 0);
+
+    // non-matching search returns 0 items
+    $this->actingAs($env['admin'])
+        ->getJson('/api/v1/admin/vps/plan-changes?search=definitely-does-not-exist')
+        ->assertOk()
+        ->assertJsonCount(0, 'data')
+        ->assertJsonPath('meta.total', 0);
+
+    // combined plan_id + direction + search + status filters
+    $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?plan_id={$planId}&direction=incoming&search=alice&status=completed")
+        ->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.public_id', $incomingCross->public_id);
+
+    $this->actingAs($env['admin'])
+        ->getJson("/api/v1/admin/vps/plan-changes?plan_id={$planId}&direction=incoming&search=alice&status=failed")
+        ->assertOk()
+        ->assertJsonCount(0, 'data')
+        ->assertJsonPath('meta.total', 0);
 });

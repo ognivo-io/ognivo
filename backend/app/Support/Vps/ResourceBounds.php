@@ -25,6 +25,10 @@ final class ResourceBounds
 
     public const int NET_MBPS_MAX = 100000;
 
+    public const int BYTES_PER_MIB = 1024 * 1024;
+
+    public const int BYTES_PER_GIB = 1024 * 1024 * 1024;
+
     /**
      * Supported Incus/LXD instance types.
      *

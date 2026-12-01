@@ -47,8 +47,8 @@ export function HostCapacityFields({
     min: number;
   }> = [
     { key: "totalCpuCores", label: t("nodeTotalVcpus"), min: 1 },
-    { key: "totalRamGb", label: "RAM (GB)", min: 1 },
-    { key: "totalStorageGb", label: "Storage (GB)", min: MIN_STORAGE_GB },
+    { key: "totalRamGb", label: t("nodeTotalRamGb"), min: 1 },
+    { key: "totalStorageGb", label: t("nodeTotalStorageGb"), min: MIN_STORAGE_GB },
   ];
 
   const overcommitFields: ReadonlyArray<{

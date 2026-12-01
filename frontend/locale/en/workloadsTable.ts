@@ -18,7 +18,6 @@ export default {
   suspendInstance: "Suspend Instance",
   restartInstance: "Restart Instance",
   deleteInstance: "Delete Instance",
-  reinstallInstance: "Reinstall Instance",
   reinstall: "Reinstall",
   confirmDelete: "Are you sure you want to delete",
   confirmStart: "Are you sure you want to start instance",

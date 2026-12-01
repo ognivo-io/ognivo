@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Hypervisor;
 
 use App\Support\Cast;
+use App\Support\Vps\ResourceBounds;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
 use App\ValueObjects\Hypervisor\NetworkLimitsSpec;
 use DomainException;
@@ -15,10 +16,6 @@ use InvalidArgumentException;
  */
 final class InstanceConfigPatchBuilder
 {
-    private const int BYTES_PER_MIB = 1024 * 1024;
-
-    private const int BYTES_PER_GIB = 1024 * 1024 * 1024;
-
     /**
      * Size multipliers in bytes keyed by lowercase unit suffix.
      *
@@ -275,11 +272,11 @@ final class InstanceConfigPatchBuilder
     private function parseMemoryMb(mixed $raw): int
     {
         if (is_int($raw)) {
-            return intdiv(max(0, $raw), self::BYTES_PER_MIB);
+            return intdiv(max(0, $raw), ResourceBounds::BYTES_PER_MIB);
         }
 
         if (is_string($raw) && trim($raw) !== '') {
-            return intdiv(max(0, $this->parseSizeToBytes($raw)), self::BYTES_PER_MIB);
+            return intdiv(max(0, $this->parseSizeToBytes($raw)), ResourceBounds::BYTES_PER_MIB);
         }
 
         return 0;
@@ -288,11 +285,11 @@ final class InstanceConfigPatchBuilder
     private function parseDiskGb(mixed $raw): int
     {
         if (is_int($raw)) {
-            return intdiv(max(0, $raw), self::BYTES_PER_GIB);
+            return intdiv(max(0, $raw), ResourceBounds::BYTES_PER_GIB);
         }
 
         if (is_string($raw) && trim($raw) !== '') {
-            return intdiv(max(0, $this->parseSizeToBytes($raw)), self::BYTES_PER_GIB);
+            return intdiv(max(0, $this->parseSizeToBytes($raw)), ResourceBounds::BYTES_PER_GIB);
         }
 
         return 0;
@@ -320,13 +317,23 @@ final class InstanceConfigPatchBuilder
         $value = (float) $matches[1];
         $unit = strtolower($matches[2]);
 
-        return match ($unit) {
+        $mbps = match ($unit) {
             '', 'mbit' => (int) round($value),
             'kbit' => (int) round($value / 1000.0),
             'gbit' => (int) round($value * 1000.0),
             'tbit' => (int) round($value * 1000000.0),
             'bit' => (int) round($value / 1000000.0),
+            'kibit' => (int) round(($value * 1024.0) / 1_000_000.0),
+            'mibit' => (int) round(($value * 1024.0 * 1024.0) / 1_000_000.0),
+            'gibit' => (int) round(($value * 1024.0 * 1024.0 * 1024.0) / 1_000_000.0),
+            'tibit' => (int) round(($value * 1024.0 * 1024.0 * 1024.0 * 1024.0) / 1_000_000.0),
             default => null,
         };
+
+        if ($mbps === null || $mbps <= 0) {
+            return null;
+        }
+
+        return $mbps;
     }
 }

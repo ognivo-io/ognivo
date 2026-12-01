@@ -5,6 +5,7 @@ import { X, Layers, CheckCircle2, Loader2, Sparkles, User, Info } from "lucide-r
 import { api, AdminUserItem, QuotaGroup } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
+import { formatPlanRam } from "@/components/plans/VpsPlanCard";
 
 interface AssignQuotaGroupModalProps {
   user: AdminUserItem;
@@ -169,9 +170,9 @@ export function AssignQuotaGroupModal({
                       <span className="text-gray-300 dark:text-gray-700">•</span>
                       <span>{formatQuota(g.max_cpu_cores)} vCPU</span>
                       <span className="text-gray-300 dark:text-gray-700">•</span>
-                      <span>{g.max_ram_mb === -1 ? "∞" : `${Math.round(g.max_ram_mb / 1024)}GB`} RAM</span>
+                      <span>{g.max_ram_mb === -1 ? "∞" : formatPlanRam(g.max_ram_mb)} RAM</span>
                       <span className="text-gray-300 dark:text-gray-700">•</span>
-                      <span>{formatQuota(g.max_storage_gb)}GB Disk</span>
+                      <span>{formatQuota(g.max_storage_gb, "GB")} Disk</span>
                       <span className="text-gray-300 dark:text-gray-700">•</span>
                       <span>{formatQuota(g.max_ips)} IPs</span>
                       <span className="text-gray-300 dark:text-gray-700">•</span>

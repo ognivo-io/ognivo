@@ -26,5 +26,4 @@ export default {
   metricsVcpuCount: ":count vCPU",
   hostMetricsOk: "Collector OK (:ms ms)",
   hostMetricsError: "Metrics error (:count failures)",
-  auditActionVmMetricsViewed: "Workload metrics viewed (cross-tenant)",
 }

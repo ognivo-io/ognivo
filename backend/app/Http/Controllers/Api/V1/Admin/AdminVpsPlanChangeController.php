@@ -14,6 +14,9 @@ use App\Models\VpsPlanVersion;
 use App\Services\Vps\VpsPlanChangeService;
 use App\States\VpsPlanChange\VpsPlanChangeState;
 use Dedoc\Scramble\Attributes\Group;
+use Illuminate\Database\Connection;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -36,15 +39,18 @@ final class AdminVpsPlanChangeController extends Controller
     ) {}
 
     /**
-     * List VPS plan-change operations with optional status, user, and VM filters.
+     * List VPS plan-change operations with optional status, plan, direction, user, VM, and search filters.
      */
     #[Get('', name: 'admin.vps.plan-changes.index')]
     public function index(Request $request): JsonResponse
     {
         $request->validate([
             'status' => ['nullable', 'string', Rule::in(['all', ...VpsPlanChangeState::values()])],
+            'plan_id' => ['nullable', 'integer', 'min:1'],
+            'direction' => ['nullable', 'string', Rule::in(['all', 'incoming', 'outgoing', 'internal'])],
             'user_id' => ['nullable', 'integer', 'min:1'],
             'vm_id' => ['nullable', 'integer', 'min:1'],
+            'search' => ['nullable', 'string', 'max:100'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
@@ -65,12 +71,66 @@ final class AdminVpsPlanChangeController extends Controller
             }
         }
 
+        if ($request->filled('plan_id')) {
+            $planId = $request->integer('plan_id');
+            $direction = $request->filled('direction') ? $request->string('direction')->value() : 'all';
+
+            /** @return Builder<VpsPlanVersion> */
+            $versionIdsSubquery = static fn (): Builder => VpsPlanVersion::query()
+                ->where('vps_plan_id', $planId)
+                ->select('id');
+
+            match ($direction) {
+                'incoming' => $query->whereIn('to_version_id', $versionIdsSubquery())
+                    ->where(function (Builder $q) use ($versionIdsSubquery): void {
+                        $q->whereNull('from_version_id')
+                            ->orWhereNotIn('from_version_id', $versionIdsSubquery());
+                    }),
+                'outgoing' => $query->whereIn('from_version_id', $versionIdsSubquery())
+                    ->whereNotIn('to_version_id', $versionIdsSubquery()),
+                'internal' => $query->whereIn('from_version_id', $versionIdsSubquery())
+                    ->whereIn('to_version_id', $versionIdsSubquery()),
+                default => $query->where(function (Builder $q) use ($versionIdsSubquery): void {
+                    $q->whereIn('from_version_id', $versionIdsSubquery())
+                        ->orWhereIn('to_version_id', $versionIdsSubquery());
+                }),
+            };
+        }
+
         if ($request->filled('user_id')) {
             $query->where('user_id', $request->integer('user_id'));
         }
 
         if ($request->filled('vm_id')) {
             $query->where('virtual_machine_id', $request->integer('vm_id'));
+        }
+
+        $search = $request->filled('search') ? trim($request->string('search')->value()) : '';
+        if ($search !== '') {
+            $escaped = addcslashes($search, '%_\\');
+            $likePattern = '%'.$escaped.'%';
+            $validatedInt = ctype_digit($search)
+                ? filter_var($search, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+                : false;
+            $numericId = $validatedInt !== false ? $validatedInt : null;
+
+            $query->where(function (Builder $q) use ($likePattern, $numericId): void {
+                $this->applyEscapedLike($q, 'public_id', $likePattern);
+
+                $q->orWhereHas('virtualMachine', function (Builder $vmQuery) use ($likePattern): void {
+                    $this->applyEscapedLike($vmQuery, 'name', $likePattern);
+                });
+
+                $q->orWhereHas('user', function (Builder $userQuery) use ($likePattern): void {
+                    $this->applyEscapedLike($userQuery, 'name', $likePattern);
+                    $this->applyEscapedLike($userQuery, 'email', $likePattern, true);
+                });
+
+                if ($numericId !== null) {
+                    $q->orWhere('virtual_machine_id', $numericId)
+                        ->orWhere('user_id', $numericId);
+                }
+            });
         }
 
         $perPage = min(max($request->integer('per_page', 20), 1), 100);
@@ -243,5 +303,36 @@ final class AdminVpsPlanChangeController extends Controller
             'plan_name' => $plan?->name,
             'plan_slug' => $plan?->slug,
         ];
+    }
+
+    /**
+     * Apply a LIKE filter with wildcard escaping compatible with both MySQL and SQLite.
+     *
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @param  literal-string  $column
+     */
+    private function applyEscapedLike(Builder $query, string $column, string $pattern, bool $booleanOr = false): void
+    {
+        $connection = $query->getConnection();
+        $isSqlite = $connection instanceof Connection && $connection->getDriverName() === 'sqlite';
+
+        if ($isSqlite) {
+            $sql = "{$column} LIKE ? ESCAPE '\\'";
+            if ($booleanOr) {
+                $query->orWhereRaw($sql, [$pattern]);
+            } else {
+                $query->whereRaw($sql, [$pattern]);
+            }
+
+            return;
+        }
+
+        if ($booleanOr) {
+            $query->getQuery()->orWhere($column, 'like', $pattern);
+        } else {
+            $query->getQuery()->where($column, 'like', $pattern);
+        }
     }
 }

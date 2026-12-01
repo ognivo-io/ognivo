@@ -113,7 +113,16 @@ function loadCreateVmModalModule(options: { isAdmin: boolean }): CreateVmModalMo
     }
     if (specifier === "../plans/VpsPlanCard") {
       return {
-        formatPlanRam: (ramMb: number) => `${ramMb / 1024} GiB (${ramMb} MiB)`,
+        formatPlanRam: (ramMb: number) => {
+          if (ramMb < 1024) {
+            return `${ramMb} MB`;
+          }
+          const gb = ramMb / 1024;
+          const gbText = Number.isInteger(gb)
+            ? String(gb)
+            : gb.toFixed(2).replace(/\.?0+$/, "");
+          return `${gbText} GB`;
+        },
         formatNetworkLimit: (
           mbps: number | null | undefined,
           unlimitedLabel: string,

@@ -18,6 +18,7 @@ use App\States\Host\Ok;
 use App\States\Host\Unreachable;
 use App\States\Vm\Running as VmRunning;
 use App\States\Vm\Stopped as VmStopped;
+use App\Support\Vps\ResourceBounds;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -25,10 +26,6 @@ use Illuminate\Support\Facades\Log;
  */
 class VmReconciliationService
 {
-    private const int BYTES_PER_MIB = 1048576;
-
-    private const int BYTES_PER_GIB = 1073741824;
-
     public static bool $isReconciling = false;
 
     public static function isReconciling(): bool
@@ -333,19 +330,17 @@ class VmReconciliationService
         $isManualPool = $pool !== null && $pool->network_mode === 'manual';
 
         $expectedCpu = (int) $vm->cpu_cores;
-        $expectedRamBytes = (int) $vm->ram_mb * self::BYTES_PER_MIB;
-        $expectedDiskBytes = (int) $vm->disk_gb * self::BYTES_PER_GIB;
+        $expectedRamMb = (int) $vm->ram_mb;
+        $expectedDiskGb = (int) $vm->disk_gb;
         $expectedDownload = $vm->net_download_mbps !== null ? (int) $vm->net_download_mbps : null;
         $expectedUpload = $vm->net_upload_mbps !== null ? (int) $vm->net_upload_mbps : null;
 
-        $observedRamBytes = $observed->ramMb * self::BYTES_PER_MIB;
-        $observedDiskBytes = $observed->diskGb * self::BYTES_PER_GIB;
         $observedDownload = $observed->network?->downloadMbps;
         $observedUpload = $observed->network?->uploadMbps;
 
         $cpuMatches = $observed->cpuCores === $expectedCpu;
-        $ramMatches = $observedRamBytes === $expectedRamBytes;
-        $diskMatches = $observedDiskBytes === $expectedDiskBytes;
+        $ramMatches = $observed->ramMb === $expectedRamMb;
+        $diskMatches = $observed->diskGb === $expectedDiskGb;
         $networkMatches = $isManualPool
             || ($observedDownload === $expectedDownload && $observedUpload === $expectedUpload);
 
@@ -362,10 +357,10 @@ class VmReconciliationService
 
         $expected = [
             'cpu_cores' => $expectedCpu,
-            'ram_mb' => (int) $vm->ram_mb,
-            'ram_bytes' => $expectedRamBytes,
-            'disk_gb' => (int) $vm->disk_gb,
-            'disk_bytes' => $expectedDiskBytes,
+            'ram_mb' => $expectedRamMb,
+            'ram_bytes' => $expectedRamMb * ResourceBounds::BYTES_PER_MIB,
+            'disk_gb' => $expectedDiskGb,
+            'disk_bytes' => $expectedDiskGb * ResourceBounds::BYTES_PER_GIB,
             'net_download_mbps' => $isManualPool ? null : $expectedDownload,
             'net_upload_mbps' => $isManualPool ? null : $expectedUpload,
         ];
@@ -373,9 +368,9 @@ class VmReconciliationService
         $actual = [
             'cpu_cores' => $observed->cpuCores,
             'ram_mb' => $observed->ramMb,
-            'ram_bytes' => $observedRamBytes,
+            'ram_bytes' => $observed->ramMb * ResourceBounds::BYTES_PER_MIB,
             'disk_gb' => $observed->diskGb,
-            'disk_bytes' => $observedDiskBytes,
+            'disk_bytes' => $observed->diskGb * ResourceBounds::BYTES_PER_GIB,
             'net_download_mbps' => $observedDownload,
             'net_upload_mbps' => $observedUpload,
         ];

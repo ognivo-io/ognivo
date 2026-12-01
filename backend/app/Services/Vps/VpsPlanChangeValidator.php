@@ -22,7 +22,6 @@ use App\Services\Hypervisor\HypervisorManager;
 use App\States\Host\Ok as HostOk;
 use App\States\Vm\Running as VmRunning;
 use App\States\Vm\Stopped as VmStopped;
-use App\States\VpsPlan\Archived as PlanArchived;
 use App\States\VpsPlan\Published as PlanPublished;
 use App\States\VpsPlanChange\VpsPlanChangeState;
 use App\States\VpsPlanVersion\Draft as VersionDraft;
@@ -130,7 +129,7 @@ final class VpsPlanChangeValidator
                     'message' => 'The selected VPS plan version is not currently published.',
                 ];
             }
-        } elseif ($plan === null || $plan->status->equals(PlanArchived::class) || ! $plan->status->equals(PlanPublished::class)) {
+        } elseif ($plan === null || ! $plan->status->equals(PlanPublished::class)) {
             $blockingReasons[] = [
                 'code' => 'VERSION_NOT_AVAILABLE',
                 'message' => 'The selected VPS plan version does not belong to an active published plan.',

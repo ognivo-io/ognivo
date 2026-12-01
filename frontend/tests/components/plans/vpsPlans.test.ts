@@ -19,8 +19,11 @@ import {
   registerSlotComponent,
   type SlotId,
 } from "../../../src/lib/registry/slotRegistry.ts";
+import { ApiError } from "../../../src/lib/api/client.ts";
 import { vpsPlansApi } from "../../../src/lib/api/vpsPlans.ts";
-import type { VpsPlanCatalogItem } from "../../../src/lib/api/types.ts";
+import { splitRowActions } from "../../../src/components/ui/rowActions/splitRowActions.ts";
+import type { RowAction } from "../../../src/components/ui/rowActions/types.ts";
+import type { AdminVpsPlan, VpsPlanCatalogItem } from "../../../src/lib/api/types.ts";
 
 interface VpsPlanCardModule {
   VpsPlanCard: React.ComponentType<{ plan: VpsPlanCatalogItem }>;
@@ -87,6 +90,197 @@ function loadVpsPlanCardModule(): VpsPlanCardModule {
 
 const { VpsPlanCard, formatPlanRam, formatNetworkLimit } = loadVpsPlanCardModule();
 
+interface AdminPlansViewModule {
+  buildAdminPlanRowActions: (
+    plan: AdminVpsPlan,
+    t: (key: string, params?: Record<string, string | number>) => string,
+    busyActionId: string | null,
+    callbacks: {
+      onEdit: (plan: AdminVpsPlan) => void;
+      onOpenPlanChanges: (plan: AdminVpsPlan) => void;
+      onPublish: (plan: AdminVpsPlan) => void;
+      onPublishDraft: (plan: AdminVpsPlan) => void;
+      onUnarchive: (plan: AdminVpsPlan) => void;
+      onUnpublish: (plan: AdminVpsPlan) => void;
+      onArchive: (plan: AdminVpsPlan) => void;
+      onDiscardDraft: (plan: AdminVpsPlan) => void;
+    }
+  ) => RowAction[];
+}
+
+function loadAdminPlansViewModule(): AdminPlansViewModule {
+  const viewPath = fileURLToPath(
+    new URL("../../../src/components/plans/AdminPlansView.tsx", import.meta.url)
+  );
+  const sourceText = fs.readFileSync(viewPath, "utf8");
+  const transpiled = ts.transpileModule(sourceText, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      jsx: ts.JsxEmit.React,
+      esModuleInterop: true,
+    },
+  });
+
+  const exportsObj: Record<string, unknown> = {};
+  const moduleObj: { exports: unknown } = { exports: exportsObj };
+
+  const customRequire = (specifier: string) => {
+    if (specifier === "react") return React;
+    if (specifier === "lucide-react") return lucideReact;
+    if (specifier === "@/lib/api") return { vpsPlansApi };
+    if (specifier === "@/lib/api/client") {
+      return {
+        extractPaginationMeta: () => ({ currentPage: 1, lastPage: 1, perPage: 20, total: 0 }),
+      };
+    }
+    if (specifier === "@/components/ui/ConfirmModal") return { ConfirmModal: () => null };
+    if (specifier === "@/components/ui/PaginationBar") return { PaginationBar: () => null };
+    if (specifier === "@/components/ui/rowActions/RowActions") return { RowActions: () => null };
+    if (specifier === "@/components/ui/rowActions/StickyActionsCell") {
+      return { StickyActionsTh: () => null, StickyActionsTd: () => null };
+    }
+    if (specifier === "@/components/ui/rowActions/types") return {};
+    if (specifier === "@/lib/hooks/useConfirmDialog") {
+      return {
+        useConfirmDialog: () => ({
+          confirmDialog: { isOpen: false, title: "", message: "", onConfirm: () => {} },
+          requestConfirm: () => {},
+          closeConfirmDialog: () => {},
+        }),
+      };
+    }
+    if (specifier === "@/lib/i18n/I18nContext") {
+      return {
+        useI18n: () => ({
+          locale: "en",
+          preference: "en",
+          setPreference: () => {},
+          t: (key: string, params?: Record<string, string | number>) =>
+            interpolate((en as Record<string, string>)[key] || key, params),
+        }),
+      };
+    }
+    if (specifier === "@/lib/toast/ToastContext") {
+      return { useToast: () => ({ toast: { success: () => {}, error: () => {}, info: () => {} } }) };
+    }
+    if (specifier === "./PlanChangesModal") return { PlanChangesModal: () => null };
+    if (specifier === "./PlanEditorModal") {
+      return {
+        PlanEditorModal: () => null,
+        extractPlanErrorMessage: (_e: unknown, fb: string) => fb,
+        getPlanStatusBadgeStyle: () => "",
+        getPlanStatusTranslationKey: () => "vpsPlanPublishedBadge",
+      };
+    }
+    if (specifier === "./VpsPlanCard") {
+      return { formatPlanRam, formatNetworkLimit };
+    }
+    throw new Error(`Unexpected import in AdminPlansView.tsx: ${specifier}`);
+  };
+
+  const wrapper = vm.runInThisContext(
+    `(function(exports, require, module) {\n${transpiled.outputText}\n})`
+  ) as (
+    exportsArg: Record<string, unknown>,
+    requireArg: (specifier: string) => unknown,
+    moduleArg: { exports: unknown }
+  ) => void;
+
+  wrapper(exportsObj, customRequire, moduleObj);
+  return moduleObj.exports as AdminPlansViewModule;
+}
+
+const { buildAdminPlanRowActions } = loadAdminPlansViewModule();
+
+interface PlanEditorModalModule {
+  PlanEditorModal: React.ComponentType<{
+    plan: AdminVpsPlan | null;
+    onClose: () => void;
+    onSaved: () => void;
+  }>;
+}
+
+function loadPlanEditorModalModule(options: {
+  allowVm: boolean;
+  allowContainers: boolean;
+  skipLoadingDetails?: boolean;
+}): PlanEditorModalModule {
+  const modalPath = fileURLToPath(
+    new URL("../../../src/components/plans/PlanEditorModal.tsx", import.meta.url)
+  );
+  const sourceText = fs.readFileSync(modalPath, "utf8");
+  const transpiled = ts.transpileModule(sourceText, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      jsx: ts.JsxEmit.React,
+      esModuleInterop: true,
+    },
+  });
+
+  const exportsObj: Record<string, unknown> = {};
+  const moduleObj: { exports: unknown } = { exports: exportsObj };
+
+  const reactStub = options.skipLoadingDetails
+    ? {
+        ...React,
+        useState: (initial: unknown) =>
+          React.useState(initial === true ? false : initial),
+      }
+    : React;
+
+  const customRequire = (specifier: string) => {
+    if (specifier === "react") return reactStub;
+    if (specifier === "lucide-react") return lucideReact;
+    if (specifier === "@/lib/api") return { ApiError, vpsPlansApi };
+    if (specifier === "@/components/ui/ConfirmModal") return { ConfirmModal: () => null };
+    if (specifier === "@/lib/auth/AuthContext") {
+      return {
+        useAuth: () => ({
+          allowVm: options.allowVm,
+          allowContainers: options.allowContainers,
+        }),
+      };
+    }
+    if (specifier === "@/lib/i18n/I18nContext") {
+      return {
+        useI18n: () => ({
+          locale: "en",
+          preference: "en",
+          setPreference: () => {},
+          t: (key: string, params?: Record<string, string | number>) =>
+            interpolate((en as Record<string, string>)[key] || key, params),
+        }),
+      };
+    }
+    if (specifier === "@/lib/toast/ToastContext") {
+      return { useToast: () => ({ toast: { success: () => {}, error: () => {}, info: () => {} } }) };
+    }
+    if (specifier === "@/lib/hooks/useModalEscape") return { useModalEscape: () => {} };
+    if (specifier === "./VpsPlanCard") {
+      return {
+        formatNetworkLimit,
+        formatPlanRam,
+        getPlanStatusBadgeStyle: () => "",
+        getPlanStatusTranslationKey: () => "vpsPlanPublishedBadge",
+      };
+    }
+    throw new Error(`Unexpected import in PlanEditorModal.tsx: ${specifier}`);
+  };
+
+  const wrapper = vm.runInThisContext(
+    `(function(exports, require, module) {\n${transpiled.outputText}\n})`
+  ) as (
+    exportsArg: Record<string, unknown>,
+    requireArg: (specifier: string) => unknown,
+    moduleArg: { exports: unknown }
+  ) => void;
+
+  wrapper(exportsObj, customRequire, moduleObj);
+  return moduleObj.exports as PlanEditorModalModule;
+}
+
 describe("VPS Plans Frontend Tests", () => {
   beforeEach(() => {
     clearSlotRegistry();
@@ -128,10 +322,10 @@ describe("VPS Plans Frontend Tests", () => {
   });
 
   describe("2. VpsPlanCard rendering & formatting", () => {
-    it("formats RAM in GiB and MiB and formats network limits with Unlimited fallback", () => {
-      assert.equal(formatPlanRam(512), "0.5 GiB (512 MiB)");
-      assert.equal(formatPlanRam(2048), "2 GiB (2048 MiB)");
-      assert.equal(formatPlanRam(1536), "1.5 GiB (1536 MiB)");
+    it("formats RAM in MB/GB and formats network limits with Unlimited fallback", () => {
+      assert.equal(formatPlanRam(512), "512 MB");
+      assert.equal(formatPlanRam(2048), "2 GB");
+      assert.equal(formatPlanRam(1536), "1.5 GB");
 
       assert.equal(
         formatNetworkLimit(null, "Unlimited", (v) => `${v} Mbps`),
@@ -172,8 +366,8 @@ describe("VPS Plans Frontend Tests", () => {
       assert.match(html, /v3/);
       assert.match(html, /Virtual Machine/);
       assert.match(html, /4 vCPU/);
-      assert.match(html, /4 GiB \(4096 MiB\)/);
-      assert.match(html, /80 GiB/);
+      assert.match(html, /4 GB/);
+      assert.match(html, /80 GB/);
       assert.match(html, /1000 Mbps/);
       assert.match(html, /Unlimited/);
     });
@@ -203,8 +397,8 @@ describe("VPS Plans Frontend Tests", () => {
 
       assert.match(html, /Micro LXC/);
       assert.match(html, /Container/);
-      assert.match(html, /0\.5 GiB \(512 MiB\)/);
-      assert.match(html, /10 GiB/);
+      assert.match(html, /512 MB/);
+      assert.match(html, /10 GB/);
       assert.match(html, /Unlimited/);
     });
   });
@@ -349,6 +543,175 @@ describe("VPS Plans Frontend Tests", () => {
       } finally {
         globalThis.fetch = originalFetch;
       }
+    });
+  });
+
+  describe("5. AdminPlansView rowActions & Plan Changes trigger", () => {
+    it("places Edit and Plan Changes inline and splits lifecycle/critical actions into the overflow menu", () => {
+      const tEn = (key: string, params?: Record<string, string | number>) =>
+        interpolate((en as Record<string, string>)[key] || key, params);
+
+      const openedIds: number[] = [];
+      const noop = () => {};
+
+      const publishedWithDraft: AdminVpsPlan = {
+        id: 7,
+        name: "Business 4vCPU",
+        slug: "business-4vcpu",
+        description: null,
+        status: "published",
+        sort_order: 2,
+        current_version_id: 70,
+        current_version: {
+          id: 70,
+          vps_plan_id: 7,
+          version: 1,
+          status: "published",
+          cpu_cores: 4,
+          ram_mb: 8192,
+          disk_gb: 80,
+          instance_type: "virtual-machine",
+          net_download_mbps: 1000,
+          net_upload_mbps: 1000,
+          change_summary: null,
+          created_by: 1,
+          published_by: 1,
+          created_at: "2026-01-01T00:00:00Z",
+          published_at: "2026-01-01T00:00:00Z",
+        },
+        draft_version: {
+          id: 71,
+          vps_plan_id: 7,
+          version: null,
+          status: "draft",
+          cpu_cores: 4,
+          ram_mb: 16384,
+          disk_gb: 100,
+          instance_type: "virtual-machine",
+          net_download_mbps: 2000,
+          net_upload_mbps: 2000,
+          change_summary: "RAM upgrade",
+          created_by: 1,
+          published_by: null,
+          created_at: "2026-01-02T00:00:00Z",
+          published_at: null,
+        },
+        created_by: 1,
+        updated_by: 1,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-02T00:00:00Z",
+      };
+
+      const actions = buildAdminPlanRowActions(publishedWithDraft, tEn, null, {
+        onEdit: noop,
+        onOpenPlanChanges: (p) => {
+          openedIds.push(p.id);
+        },
+        onPublish: noop,
+        onPublishDraft: noop,
+        onUnarchive: noop,
+        onUnpublish: noop,
+        onArchive: noop,
+        onDiscardDraft: noop,
+      });
+
+      const split = splitRowActions(actions, 2);
+      assert.deepStrictEqual(
+        split.inline.map((a) => a.id),
+        ["edit", "planChanges"]
+      );
+      assert.deepStrictEqual(
+        split.menu.map((a) => a.id),
+        ["publishDraft", "unpublish", "archive", "discardDraft"]
+      );
+      assert.equal(split.dividerBeforeId, "discardDraft");
+
+      const planChangesAction = split.inline.find((a) => a.id === "planChanges");
+      assert.ok(planChangesAction);
+      assert.equal(planChangesAction.label, "Plan Changes");
+      planChangesAction.onSelect();
+      assert.deepStrictEqual(openedIds, [7]);
+    });
+  });
+
+  describe("6. PlanEditorModal virtualization mode gating", () => {
+    it("defaults new plans to an enabled mode and disables the globally disabled option", () => {
+      const { PlanEditorModal } = loadPlanEditorModalModule({
+        allowVm: false,
+        allowContainers: true,
+      });
+
+      const html = renderToStaticMarkup(
+        React.createElement(PlanEditorModal, {
+          plan: null,
+          onClose: () => {},
+          onSaved: () => {},
+        })
+      );
+
+      assert.match(
+        html,
+        /<option value="virtual-machine"[^>]*disabled[^>]*>Virtual Machine \(Disabled in Settings\)<\/option>/
+      );
+      assert.match(
+        html,
+        /<option value="container"[^>]*selected[^>]*>Container<\/option>/
+      );
+      assert.equal(html.includes(enVpsPlans.vpsPlanInstanceTypeDisabledHint), false);
+    });
+
+    it("shows the disabled warning hint when editing an existing plan whose selected mode is disabled in Settings", () => {
+      const { PlanEditorModal } = loadPlanEditorModalModule({
+        allowVm: false,
+        allowContainers: true,
+        skipLoadingDetails: true,
+      });
+
+      const existingVmPlan: AdminVpsPlan = {
+        id: 15,
+        name: "Legacy VM Plan",
+        slug: "legacy-vm-plan",
+        description: null,
+        status: "published",
+        sort_order: 1,
+        current_version_id: 150,
+        current_version: {
+          id: 150,
+          vps_plan_id: 15,
+          version: 1,
+          status: "published",
+          cpu_cores: 2,
+          ram_mb: 2048,
+          disk_gb: 20,
+          instance_type: "virtual-machine",
+          net_download_mbps: null,
+          net_upload_mbps: null,
+          change_summary: null,
+          created_by: 1,
+          published_by: 1,
+          created_at: "2026-01-01T00:00:00Z",
+          published_at: "2026-01-01T00:00:00Z",
+        },
+        draft_version: null,
+        created_by: 1,
+        updated_by: 1,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(PlanEditorModal, {
+          plan: existingVmPlan,
+          onClose: () => {},
+          onSaved: () => {},
+        })
+      );
+
+      assert.ok(html.includes(enVpsPlans.vpsPlanInstanceTypeDisabledHint));
+      assert.match(
+        html,
+        /<option value="virtual-machine"[^>]*disabled[^>]*>Virtual Machine \(Disabled in Settings\)<\/option>/
+      );
     });
   });
 });

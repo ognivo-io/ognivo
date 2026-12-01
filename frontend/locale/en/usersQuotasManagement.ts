@@ -15,7 +15,6 @@ export default {
   colWorkloadsCount: "Workloads",
   colIpsCount: "IPs",
   colQuotas: "Quotas (VMs / vCPU / RAM / Disk / IPs)",
-  unlimitedCheckbox: "Unlimited (∞)",
   saveUser: "Save User",
   saveDefaultQuota: "Save Default Quotas",
   saveQuotaGroup: "Save Quota Group",

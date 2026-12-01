@@ -62,10 +62,6 @@ use Throwable;
  */
 final class VpsPlanChangeService
 {
-    private const int BYTES_PER_MIB = 1048576;
-
-    private const int BYTES_PER_GIB = 1073741824;
-
     public function __construct(
         private readonly VpsPlanChangeValidator $validator = new VpsPlanChangeValidator,
         private readonly HypervisorManager $hypervisorManager = new HypervisorManager,
@@ -750,16 +746,15 @@ final class VpsPlanChangeService
     }
 
     /**
-     * Compare an observed hypervisor InstanceResourceSpec against a stored resource snapshot
-     * using exact byte units (MiB * 2^20, GiB * 2^30).
+     * Compare an observed hypervisor InstanceResourceSpec against a stored resource snapshot.
      *
      * @param  array<string, mixed>  $resources
      */
     public function matchesResources(InstanceResourceSpec $observed, array $resources): bool
     {
         $expectedCpu = Cast::int($resources['cpu_cores'] ?? 0);
-        $expectedRamBytes = Cast::int($resources['ram_mb'] ?? 0) * self::BYTES_PER_MIB;
-        $expectedDiskBytes = Cast::int($resources['disk_gb'] ?? 0) * self::BYTES_PER_GIB;
+        $expectedRamMb = Cast::int($resources['ram_mb'] ?? 0);
+        $expectedDiskGb = Cast::int($resources['disk_gb'] ?? 0);
         $expectedDownload = array_key_exists('net_download_mbps', $resources) && $resources['net_download_mbps'] !== null
             ? Cast::int($resources['net_download_mbps'])
             : null;
@@ -767,14 +762,12 @@ final class VpsPlanChangeService
             ? Cast::int($resources['net_upload_mbps'])
             : null;
 
-        $observedRamBytes = $observed->ramMb * self::BYTES_PER_MIB;
-        $observedDiskBytes = $observed->diskGb * self::BYTES_PER_GIB;
         $observedDownload = $observed->network?->downloadMbps;
         $observedUpload = $observed->network?->uploadMbps;
 
         return $observed->cpuCores === $expectedCpu
-            && $observedRamBytes === $expectedRamBytes
-            && $observedDiskBytes === $expectedDiskBytes
+            && $observed->ramMb === $expectedRamMb
+            && $observed->diskGb === $expectedDiskGb
             && $observedDownload === $expectedDownload
             && $observedUpload === $expectedUpload;
     }

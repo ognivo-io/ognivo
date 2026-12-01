@@ -48,29 +48,6 @@ export const hostsApi = {
     return request<PaginatedResponse<HostNode>>(`/admin/hosts${query}`);
   },
 
-  async adminCreateHost(params: {
-    name: string;
-    region?: string | null;
-    endpoint_url: string;
-    driver?: string;
-    token?: string | null;
-    is_active?: boolean;
-    total_cpu_cores?: number;
-    total_ram_mb?: number;
-    total_storage_gb?: number;
-    cpu_overcommit?: number;
-    ram_overcommit?: number;
-    disk_overcommit?: number;
-    settings?: Record<string, unknown> | null;
-    auto_attach_images?: boolean;
-    images?: ImageSelectionPayload;
-  }): Promise<{ message: string; host: HostNode }> {
-    return request<{ message: string; host: HostNode }>("/admin/hosts", {
-      method: "POST",
-      body: JSON.stringify(params),
-    });
-  },
-
   async adminUpdateHost(
     hostId: number,
     params: {

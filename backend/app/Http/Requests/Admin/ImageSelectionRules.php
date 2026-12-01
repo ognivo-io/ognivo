@@ -75,16 +75,6 @@ final class ImageSelectionRules
     }
 
     /**
-     * Get rules for host creation or update requests.
-     *
-     * @return array<string, mixed>
-     */
-    public static function forHostRequest(string $prefix = 'images'): array
-    {
-        return self::rules(prefix: $prefix, required: false, includeAutoAttach: true);
-    }
-
-    /**
      * Get rules for image selection preview requests.
      *
      * @return array<string, mixed>

@@ -103,10 +103,6 @@ export const adminApi = {
     });
   },
 
-  async adminGetUser(userId: number): Promise<{ user: AdminUserItem }> {
-    return request<{ user: AdminUserItem }>(`/admin/users/${userId}`);
-  },
-
   async adminDeleteUser(userId: number): Promise<{ message: string; status?: string }> {
     return request<{ message: string; status?: string }>(`/admin/users/${userId}`, {
       method: "DELETE",

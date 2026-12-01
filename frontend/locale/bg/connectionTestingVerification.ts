@@ -1,9 +1,6 @@
 export default {
-  testConnection: "Потвърди връзката",
-  testingConnection: "Проверява се...",
   verifyConnection: "Потвърди връзката",
   verifyingConnection: "Проверка на връзката...",
-  connectionSuccessful: "Връзката е потвърдена",
   connectionFailed: "Проверката бе неуспешна",
   authTrustedBadge: "Оторизиран и Доверен (mTLS)",
   authUntrustedBadge: "Неоторизиран (Untrusted)",
@@ -16,11 +13,7 @@ export default {
   panelCertificate: "mTLS Клиентски Сертификат на Панела",
   downloadPublicCertificate: "Изтегли публичен сертификат",
   rotateCertificate: "Ротирай сертификата",
-  revokeOldCertificate: "Анулирай стария сертификат",
   trustToken: "Incus / LXD Тоукън за Достъп",
-  trustTokenDesc: "Еднократен тоукън за удостоверяване, генериран на хоста чрез `incus config trust add panel` или `lxc config trust add --name panel` (за първоначално асоцииране на клиент)",
   trustTokenPlaceholder: "напр. eyJjbGllbnRfbmFtZSI6IndlYi1jbGllbnQiLCJmaW5nZXJwcmludCI...",
   fillRequiredFieldsToTest: "Попълнете коректно Име на Нода, API URL адрес (http:// или https://) и капацитет, за да активирате теста на връзката",
-  tokenConfigured: "Тоукънът е конфигуриран (оставете празно, за да го запазите)",
-  tokenActive: "Конфигуриран Тоукън",
 }

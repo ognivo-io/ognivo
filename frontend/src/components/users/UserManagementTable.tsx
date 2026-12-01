@@ -4,6 +4,7 @@ import React from "react";
 import { UserPlus, Sliders, Edit2, Trash2, Shield, User, Layers, Sparkles, PauseCircle, PlayCircle, CheckCircle2, Ban, Clock, Loader2, AlertTriangle, LogIn } from "lucide-react";
 import { AdminUserItem } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { formatPlanRam } from "@/components/plans/VpsPlanCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { RowActions } from "@/components/ui/rowActions/RowActions";
 import { type RowAction } from "@/components/ui/rowActions/types";
@@ -283,11 +284,11 @@ export function UserManagementTable({
                         </span>
                         <span className="text-gray-300 dark:text-gray-700">|</span>
                         <span title="Max RAM">
-                          {quota?.max_ram_mb === -1 ? "∞" : `${Math.round((quota?.max_ram_mb || 0) / 1024)}GB`}
+                          {quota?.max_ram_mb === -1 ? "∞" : formatPlanRam(quota?.max_ram_mb || 0)}
                         </span>
                         <span className="text-gray-300 dark:text-gray-700">|</span>
                         <span title="Max Disk">
-                          {formatQuotaLimit(quota?.max_storage_gb)}GB
+                          {formatQuotaLimit(quota?.max_storage_gb, "GB")}
                         </span>
                         <span className="text-gray-300 dark:text-gray-700">|</span>
                         <span title="Max IPs">

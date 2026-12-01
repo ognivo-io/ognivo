@@ -24,20 +24,6 @@ class FakeIncusEventTransport implements IncusEventTransportInterface
     protected static mixed $activeCallback = null;
 
     /**
-     * Push a simulated lifecycle event to the queue or trigger it immediately if listening.
-     *
-     * @param  array<string, mixed>  $event
-     */
-    public static function pushEvent(array $event): void
-    {
-        if (self::$activeCallback !== null) {
-            (self::$activeCallback)($event);
-        } else {
-            self::$queuedEvents[] = $event;
-        }
-    }
-
-    /**
      * Set the queue of events.
      *
      * @param  list<array<string, mixed>>  $events

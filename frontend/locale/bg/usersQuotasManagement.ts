@@ -15,7 +15,6 @@ export default {
   colWorkloadsCount: "Машини",
   colIpsCount: "IP Адреси",
   colQuotas: "Квоти (VMs / vCPU / RAM / Диск / IPs)",
-  unlimitedCheckbox: "Безкрайна (∞)",
   saveUser: "Запази Потребител",
   saveDefaultQuota: "Запази Квотите по Подразбиране",
   saveQuotaGroup: "Запази Групата с Квоти",

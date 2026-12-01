@@ -24,6 +24,7 @@ import {
 import { HostNode } from "@/lib/api";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { formatPlanRam } from "@/components/plans/VpsPlanCard";
 import { RowActions } from "@/components/ui/rowActions/RowActions";
 import { type RowAction } from "@/components/ui/rowActions/types";
 import { StickyActionsTh, StickyActionsTd } from "@/components/ui/rowActions/StickyActionsCell";
@@ -234,8 +235,7 @@ export function NodesTable({
                 const isRetrusting = retrustLoadingId === host.id;
                 const capacitySource = host.capacity_source || host.capacity?.source;
                 const committedCpu = host.capacity?.cpu?.committed ?? 0;
-                const committedRamGb = Math.round((host.capacity?.ram?.committed ?? 0) / 1024);
-                const totalRamGb = Math.round(host.total_ram_mb / 1024);
+                const committedRamMb = host.capacity?.ram?.committed ?? 0;
                 const committedDisk = host.capacity?.disk?.committed ?? 0;
 
                 const actions: RowAction[] = [
@@ -416,7 +416,7 @@ export function NodesTable({
                           <div>
                             <span className="text-[10px] text-gray-400 block">RAM</span>
                             <span className="font-mono font-semibold text-gray-900 dark:text-white">
-                              {committedRamGb} / {totalRamGb} GB
+                              {formatPlanRam(committedRamMb)} / {formatPlanRam(host.total_ram_mb)}
                             </span>
                             {(host.ram_overcommit ?? 1) > 1 && (
                               <span className="ml-1 text-[10px] text-indigo-500 font-mono">

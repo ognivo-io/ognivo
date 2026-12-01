@@ -101,6 +101,41 @@ it('parses binary and decimal specs accurately via parseSpec', function (): void
     ));
 });
 
+it('parses decimal and binary bandwidth units accurately via parseSpec', function (string $rawLimit, ?int $expectedMbps): void {
+    $builder = new InstanceConfigPatchBuilder;
+
+    $spec = $builder->parseSpec([
+        'type' => 'container',
+        'config' => [
+            'limits.cpu' => '1',
+            'limits.memory' => '512MiB',
+        ],
+        'devices' => [
+            'root' => [
+                'type' => 'disk',
+                'path' => '/',
+                'size' => '10GiB',
+            ],
+            'eth0' => [
+                'type' => 'nic',
+                'nictype' => 'routed',
+                'limits.ingress' => $rawLimit,
+            ],
+        ],
+    ]);
+
+    expect($spec->network?->downloadMbps)->toBe($expectedMbps);
+})->with([
+    'decimal Mbit' => ['100Mbit', 100],
+    'binary Mibit' => ['100Mibit', 105],
+    'binary Gibit' => ['1Gibit', 1074],
+    'binary Kibit' => ['1000Kibit', 1],
+    'binary Tibit' => ['1Tibit', 1_099_512],
+    'zero Mibit' => ['0Mibit', null],
+    'negative Mbit' => ['-100Mbit', null],
+    'invalid unit' => ['100Pbit', null],
+]);
+
 it('preserves unrelated config and device keys while formatting target resources', function (): void {
     $builder = new InstanceConfigPatchBuilder;
 

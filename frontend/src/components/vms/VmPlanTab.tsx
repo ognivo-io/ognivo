@@ -379,15 +379,15 @@ export function VmPlanTab({ vm, onVmUpdated }: VmTabComponentProps) {
                             </span>
                           </div>
                           <div>
-                            {change.old_resources.ram_mb} &rarr;{" "}
+                            {formatPlanRam(change.old_resources.ram_mb)} &rarr;{" "}
                             <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                              {change.new_resources.ram_mb} MiB
+                              {formatPlanRam(change.new_resources.ram_mb)}
                             </span>
                           </div>
                           <div>
                             {change.old_resources.disk_gb} &rarr;{" "}
                             <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                              {change.new_resources.disk_gb} GiB
+                              {change.new_resources.disk_gb} GB
                             </span>
                           </div>
                         </td>
