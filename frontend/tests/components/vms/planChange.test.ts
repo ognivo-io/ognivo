@@ -1083,7 +1083,7 @@ describe("VPS Plan Change Frontend Tests", () => {
       assert.match(versionsHtml, /pro/);
       assert.match(versionsHtml, /Plan Versions/);
       assert.match(versionsHtml, /VM Migrations/);
-      assert.match(versionsHtml, /Edit \/ Versions/);
+      assert.match(versionsHtml, /Edit Plan/);
       assert.match(versionsHtml, /Version \(e\.g\. v3, draft\), notes, or specs\.\.\./);
       assert.match(versionsHtml, /All statuses/);
       assert.match(versionsHtml, /Published/);

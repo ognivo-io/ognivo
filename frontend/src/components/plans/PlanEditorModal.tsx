@@ -7,7 +7,6 @@ import {
   ArchiveRestore,
   CheckCircle2,
   EyeOff,
-  History,
   Info,
   Loader2,
   Rocket,
@@ -19,8 +18,6 @@ import {
   AdminVpsPlan,
   ApiError,
   VpsPlanInstanceType,
-  VpsPlanUsageResponse,
-  VpsPlanVersion,
   vpsPlansApi,
 } from "@/lib/api";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
@@ -29,7 +26,6 @@ import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 import {
-  formatNetworkLimit,
   formatPlanRam,
   getPlanStatusBadgeStyle,
   getPlanStatusTranslationKey,
@@ -74,16 +70,9 @@ export function extractPlanErrorMessage(err: unknown, fallback: string): string 
   return fallback;
 }
 
-export function isPlanSlugLocked(
-  plan: AdminVpsPlan | null,
-  versions: VpsPlanVersion[]
-): boolean {
+export function isPlanSlugLocked(plan: AdminVpsPlan | null): boolean {
   if (!plan) return false;
-  return (
-    plan.status === "published" ||
-    plan.current_version_id !== null ||
-    versions.some((v) => v.version !== null)
-  );
+  return plan.status === "published" || plan.current_version_id !== null;
 }
 
 interface ProfileFormState {
@@ -138,8 +127,6 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
   const isEditMode = plan !== null;
 
   const [currentPlan, setCurrentPlan] = useState<AdminVpsPlan | null>(plan);
-  const [versions, setVersions] = useState<VpsPlanVersion[]>([]);
-  const [usage, setUsage] = useState<VpsPlanUsageResponse | null>(null);
   const [loadingDetails, setLoadingDetails] = useState(isEditMode);
 
   // Metadata state
@@ -166,16 +153,10 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
     async (planId: number, signal?: AbortSignal) => {
       try {
         setLoadingDetails(true);
-        const [freshPlan, versionList, usageData] = await Promise.all([
-          vpsPlansApi.getAdminPlan(planId, { signal }),
-          vpsPlansApi.listVersions(planId, { signal }),
-          vpsPlansApi.getPlanUsage(planId, { signal }),
-        ]);
+        const freshPlan = await vpsPlansApi.getAdminPlan(planId, { signal });
         if (signal?.aborted) return;
 
         setCurrentPlan(freshPlan);
-        setVersions(versionList);
-        setUsage(usageData);
 
         setName(freshPlan.name);
         setSlug(freshPlan.slug);
@@ -210,20 +191,7 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
     return () => controller.abort();
   }, [plan, loadPlanDetails]);
 
-  const slugLocked = useMemo(
-    () => isPlanSlugLocked(currentPlan, versions),
-    [currentPlan, versions]
-  );
-
-  const usageByVersionId = useMemo(() => {
-    const map = new Map<number, number>();
-    if (usage) {
-      for (const item of usage.versions) {
-        map.set(item.vps_plan_version_id, item.active_vms_count);
-      }
-    }
-    return map;
-  }, [usage]);
+  const slugLocked = useMemo(() => isPlanSlugLocked(currentPlan), [currentPlan]);
 
   const ramPreview = useMemo(() => {
     const parsed = Number.parseInt(profile.ramMb, 10);
@@ -1006,95 +974,6 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
 
               {renderProfileFields()}
             </form>
-
-            {/* Version History & Usage */}
-            <section className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <History className="w-4 h-4 text-gray-400" />
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    {t("vpsPlanVersionsSection")}
-                  </h3>
-                </div>
-                {usage && (
-                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                    {t("vpsPlanTotalActiveVms")}: {usage.total_active_vms}
-                  </span>
-                )}
-              </div>
-
-              {versions.length === 0 ? (
-                <p className="text-xs text-gray-500 dark:text-gray-400 py-4">
-                  {t("vpsPlanNoVersionsYet")}
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {versions.map((ver) => {
-                    const activeCount =
-                      usageByVersionId.get(ver.id) ?? ver.active_vms_count ?? 0;
-                    const versionLabel =
-                      ver.version !== null
-                        ? t("vpsPlanVersionLabel", { version: ver.version })
-                        : t("vpsPlanDraftBadge");
-                    const dl = formatNetworkLimit(
-                      ver.net_download_mbps,
-                      t("vpsPlanUnlimited"),
-                      (mbps) => t("vpsPlanMbpsValue", { mbps })
-                    );
-                    const ul = formatNetworkLimit(
-                      ver.net_upload_mbps,
-                      t("vpsPlanUnlimited"),
-                      (mbps) => t("vpsPlanMbpsValue", { mbps })
-                    );
-
-                    return (
-                      <div
-                        key={ver.id}
-                        className="p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-950/60 border border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex items-center flex-wrap gap-2">
-                            <span className="text-xs font-mono font-bold text-gray-900 dark:text-white">
-                              {versionLabel}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${getPlanStatusBadgeStyle(
-                                ver.status
-                              )}`}
-                            >
-                              {t(getPlanStatusTranslationKey(ver.status))}
-                            </span>
-                            <span className="text-xs text-gray-700 dark:text-gray-300 font-medium">
-                              {ver.cpu_cores} vCPU · {formatPlanRam(ver.ram_mb)} ·{" "}
-                              {ver.disk_gb} GB ·{" "}
-                              {ver.instance_type === "virtual-machine"
-                                ? t("vpsPlanInstanceTypeVm")
-                                : t("vpsPlanInstanceTypeContainer")}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-3 gap-y-1">
-                            <span>
-                              {t("vpsPlanDownloadLabel")}: {dl} / {t("vpsPlanUploadLabel")}: {ul}
-                            </span>
-                            {ver.change_summary && (
-                              <span className="italic truncate max-w-md">
-                                &ldquo;{ver.change_summary}&rdquo;
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-3 flex-shrink-0">
-                          <span className="px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-gray-700 dark:text-gray-300">
-                            {t("vpsPlanActiveVmsCount", { count: activeCount })}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
           </div>
         )}
       </div>
