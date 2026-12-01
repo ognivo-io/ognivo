@@ -249,29 +249,6 @@ class VmLifecycleService
     }
 
     /**
-     * Authorize and dispatch virtual machine reinstallation.
-     *
-     * @param  array<string, mixed>|null  $cloudInit
-     *
-     * @throws ValidationException
-     */
-    public function handleReinstallRequest(
-        VirtualMachine $vm,
-        ?string $osImage = null,
-        ?array $cloudInit = null,
-        ?User $user = null,
-    ): void {
-        $this->handleActionRequest(
-            vm: $vm,
-            action: 'reinstall',
-            force: false,
-            user: $user,
-            osImage: $osImage,
-            cloudInit: $cloudInit,
-        );
-    }
-
-    /**
      * Issue an interactive console ticket for a virtual machine.
      */
     public function issueConsoleTicket(VirtualMachine $vm, ?User $user = null): string

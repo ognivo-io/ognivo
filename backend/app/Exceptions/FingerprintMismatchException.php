@@ -10,8 +10,8 @@ use Throwable;
 class FingerprintMismatchException extends ConnectionException
 {
     public function __construct(
-        protected readonly string $actualFingerprint = '',
-        protected readonly string $expectedFingerprint = '',
+        string $actualFingerprint = '',
+        string $expectedFingerprint = '',
         string $message = '',
         int $code = 0,
         ?Throwable $previous = null,
@@ -29,15 +29,5 @@ class FingerprintMismatchException extends ConnectionException
         }
 
         parent::__construct($message, $code, $previous);
-    }
-
-    public function getActualFingerprint(): string
-    {
-        return $this->actualFingerprint;
-    }
-
-    public function getExpectedFingerprint(): string
-    {
-        return $this->expectedFingerprint;
     }
 }

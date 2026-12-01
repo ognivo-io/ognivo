@@ -268,23 +268,6 @@ final class PanelCertificateService
     }
 
     /**
-     * Get the public certificate PEM of the active certificate.
-     */
-    public function getPublicCertificatePem(): string
-    {
-        $active = $this->getActiveCertificate();
-        if ($active === null) {
-            throw new RuntimeException('No active panel certificate exists.');
-        }
-
-        if ($active->isExpired()) {
-            throw new RuntimeException('The active panel certificate has expired.');
-        }
-
-        return $active->certificate;
-    }
-
-    /**
      * Revoke the retiring certificate once all hosts are confirmed re-trusted.
      * Returns the command instruction for the administrator.
      */
@@ -343,13 +326,5 @@ final class PanelCertificateService
         ));
 
         return $active;
-    }
-
-    /**
-     * Mark a host as having confirmed trust for the current active certificate.
-     */
-    public function confirmHostRetrusted(Host $host): void
-    {
-        $host->update(['needs_retrust' => false]);
     }
 }

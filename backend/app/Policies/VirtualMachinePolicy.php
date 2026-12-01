@@ -46,22 +46,6 @@ final class VirtualMachinePolicy
     }
 
     /**
-     * Determine whether the user can view snapshots for the virtual machine.
-     */
-    public function viewSnapshots(User $user, VirtualMachine $vm): Response
-    {
-        return $this->view($user, $vm);
-    }
-
-    /**
-     * Determine whether the user can create, restore, or delete snapshots for the virtual machine.
-     */
-    public function manageSnapshots(User $user, VirtualMachine $vm): Response
-    {
-        return $this->executeAction($user, $vm);
-    }
-
-    /**
      * Determine whether the user can preview or request a plan change for the virtual machine.
      */
     public function changePlan(User $user, VirtualMachine $vm): Response

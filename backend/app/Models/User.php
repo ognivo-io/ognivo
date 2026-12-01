@@ -155,16 +155,6 @@ final class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Snapshots owned by this user (alias).
-     *
-     * @return HasMany<VmSnapshot, $this>
-     */
-    public function vmSnapshots(): HasMany
-    {
-        return $this->hasMany(VmSnapshot::class, 'user_id');
-    }
-
-    /**
      * Ensure this user has an assigned UUID-based project name for hypervisor isolation.
      */
     public function ensureProjectName(): string

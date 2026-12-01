@@ -1108,13 +1108,6 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
         return $this;
     }
 
-    public function setOperationStatus(string $operationId, OperationStatus $status): self
-    {
-        $this->forcedOperationStatuses[$operationId] = $status;
-
-        return $this;
-    }
-
     #[Override]
     public function getInstanceResourceSpec(VirtualMachine $vm): InstanceResourceSpec
     {
