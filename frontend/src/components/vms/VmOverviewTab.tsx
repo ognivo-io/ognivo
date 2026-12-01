@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { VirtualMachine, User } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { formatPlanRam } from "@/components/plans/VpsPlanCard";
 
 interface VmOverviewTabProps {
   vm: VirtualMachine;
@@ -163,7 +164,7 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
               {t("ram")}
             </div>
             <div className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              {Math.round((vm.ram_mb / 1024) * 10) / 10} GB
+              {formatPlanRam(vm.ram_mb)}
             </div>
           </div>
         </div>

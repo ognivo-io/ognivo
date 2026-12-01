@@ -8,6 +8,7 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
+import { formatPlanRam } from "@/components/plans/VpsPlanCard";
 
 interface QuotaGroupsModalProps {
   quotaGroups: QuotaGroup[];
@@ -233,7 +234,7 @@ export function QuotaGroupsModal({
                         {t("allocatedRam")}
                       </span>
                       <span className="font-mono font-bold text-gray-900 dark:text-white">
-                        {group.max_ram_mb === -1 ? "∞" : `${Math.round(group.max_ram_mb / 1024)} GB`}
+                        {group.max_ram_mb === -1 ? "∞" : formatPlanRam(group.max_ram_mb)}
                       </span>
                     </div>
 

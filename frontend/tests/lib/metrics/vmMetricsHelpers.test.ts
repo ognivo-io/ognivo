@@ -183,25 +183,25 @@ describe("vmMetricsHelpers - buildSvgChartSegments", () => {
 });
 
 describe("vmMetricsHelpers - formatting", () => {
-  it("formats byte values with binary IEC units and handles missing/NaN inputs", () => {
+  it("formats byte values with binary 1024-based math and KB/MB/GB/TB labels and handles missing/NaN inputs", () => {
     assert.equal(formatMetricBytes(null), "—");
     assert.equal(formatMetricBytes(undefined), "—");
     assert.equal(formatMetricBytes(Number.NaN), "—");
     assert.equal(formatMetricBytes(0), "0 B");
     assert.equal(formatMetricBytes(512), "512 B");
-    assert.equal(formatMetricBytes(1536), "1.5 KiB");
-    assert.equal(formatMetricBytes(1024 * 1024 * 2.5), "2.5 MiB");
-    assert.equal(formatMetricBytes(1024 ** 3 * 1.25), "1.25 GiB");
-    assert.equal(formatMetricBytes(1024 ** 4 * 2), "2.00 TiB");
+    assert.equal(formatMetricBytes(1536), "1.5 KB");
+    assert.equal(formatMetricBytes(1024 * 1024 * 2.5), "2.5 MB");
+    assert.equal(formatMetricBytes(1024 ** 3 * 1.25), "1.25 GB");
+    assert.equal(formatMetricBytes(1024 ** 4 * 2), "2.00 TB");
   });
 
-  it("formats throughput rates in B/s with binary IEC units", () => {
+  it("formats throughput rates in B/s with binary 1024-based math and KB/s, MB/s labels", () => {
     assert.equal(formatMetricRateBps(null), "—");
     assert.equal(formatMetricRateBps(undefined), "—");
     assert.equal(formatMetricRateBps(Number.NaN), "—");
     assert.equal(formatMetricRateBps(500), "500 B/s");
-    assert.equal(formatMetricRateBps(2048), "2.0 KiB/s");
-    assert.equal(formatMetricRateBps(1024 * 1024), "1.0 MiB/s");
+    assert.equal(formatMetricRateBps(2048), "2.0 KB/s");
+    assert.equal(formatMetricRateBps(1024 * 1024), "1.0 MB/s");
   });
 
   it("formats timestamps according to selected range", () => {

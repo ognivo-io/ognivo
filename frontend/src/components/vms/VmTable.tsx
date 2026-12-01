@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { VirtualMachine } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { formatPlanRam } from "@/components/plans/VpsPlanCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { RowActions } from "@/components/ui/rowActions/RowActions";
 import { type RowAction } from "@/components/ui/rowActions/types";
@@ -447,7 +448,7 @@ export const VmTableRow = React.memo(function VmTableRow({
           </div>
           <div className="flex items-center space-x-1" title="RAM">
             <Layers className="w-3.5 h-3.5 text-purple-500" />
-            <span>{Math.round(vm.ram_mb / 1024 * 10) / 10} GB</span>
+            <span>{formatPlanRam(vm.ram_mb)}</span>
           </div>
           <div className="flex items-center space-x-1" title="Disk">
             <HardDrive className="w-3.5 h-3.5 text-amber-500" />
