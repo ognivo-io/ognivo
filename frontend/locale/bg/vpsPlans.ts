@@ -16,6 +16,8 @@ export default {
   vpsPlanArchivedBadge: "Архивиран",
   vpsPlanInstanceTypeVm: "Виртуална машина",
   vpsPlanInstanceTypeContainer: "Контейнер",
+  vpsPlanInstanceTypeDisabledSuffix: "Изключен в настройките",
+  vpsPlanInstanceTypeDisabledHint: "Този тип инстанция в момента е изключен в общите настройки и не може да се създава, докато не бъде включен отново.",
   vpsPlanCpuLabel: "vCPU",
   vpsPlanCpuValue: ":count vCPU",
   vpsPlanRamLabel: "Памет",

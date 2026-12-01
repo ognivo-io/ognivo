@@ -19,6 +19,7 @@ import {
   registerSlotComponent,
   type SlotId,
 } from "../../../src/lib/registry/slotRegistry.ts";
+import { ApiError } from "../../../src/lib/api/client.ts";
 import { vpsPlansApi } from "../../../src/lib/api/vpsPlans.ts";
 import { splitRowActions } from "../../../src/components/ui/rowActions/splitRowActions.ts";
 import type { RowAction } from "../../../src/components/ui/rowActions/types.ts";
@@ -191,6 +192,94 @@ function loadAdminPlansViewModule(): AdminPlansViewModule {
 }
 
 const { buildAdminPlanRowActions } = loadAdminPlansViewModule();
+
+interface PlanEditorModalModule {
+  PlanEditorModal: React.ComponentType<{
+    plan: AdminVpsPlan | null;
+    onClose: () => void;
+    onSaved: () => void;
+  }>;
+}
+
+function loadPlanEditorModalModule(options: {
+  allowVm: boolean;
+  allowContainers: boolean;
+  skipLoadingDetails?: boolean;
+}): PlanEditorModalModule {
+  const modalPath = fileURLToPath(
+    new URL("../../../src/components/plans/PlanEditorModal.tsx", import.meta.url)
+  );
+  const sourceText = fs.readFileSync(modalPath, "utf8");
+  const transpiled = ts.transpileModule(sourceText, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      jsx: ts.JsxEmit.React,
+      esModuleInterop: true,
+    },
+  });
+
+  const exportsObj: Record<string, unknown> = {};
+  const moduleObj: { exports: unknown } = { exports: exportsObj };
+
+  const reactStub = options.skipLoadingDetails
+    ? {
+        ...React,
+        useState: (initial: unknown) =>
+          React.useState(initial === true ? false : initial),
+      }
+    : React;
+
+  const customRequire = (specifier: string) => {
+    if (specifier === "react") return reactStub;
+    if (specifier === "lucide-react") return lucideReact;
+    if (specifier === "@/lib/api") return { ApiError, vpsPlansApi };
+    if (specifier === "@/components/ui/ConfirmModal") return { ConfirmModal: () => null };
+    if (specifier === "@/lib/auth/AuthContext") {
+      return {
+        useAuth: () => ({
+          allowVm: options.allowVm,
+          allowContainers: options.allowContainers,
+        }),
+      };
+    }
+    if (specifier === "@/lib/i18n/I18nContext") {
+      return {
+        useI18n: () => ({
+          locale: "en",
+          preference: "en",
+          setPreference: () => {},
+          t: (key: string, params?: Record<string, string | number>) =>
+            interpolate((en as Record<string, string>)[key] || key, params),
+        }),
+      };
+    }
+    if (specifier === "@/lib/toast/ToastContext") {
+      return { useToast: () => ({ toast: { success: () => {}, error: () => {}, info: () => {} } }) };
+    }
+    if (specifier === "@/lib/hooks/useModalEscape") return { useModalEscape: () => {} };
+    if (specifier === "./VpsPlanCard") {
+      return {
+        formatNetworkLimit,
+        formatPlanRam,
+        getPlanStatusBadgeStyle: () => "",
+        getPlanStatusTranslationKey: () => "vpsPlanPublishedBadge",
+      };
+    }
+    throw new Error(`Unexpected import in PlanEditorModal.tsx: ${specifier}`);
+  };
+
+  const wrapper = vm.runInThisContext(
+    `(function(exports, require, module) {\n${transpiled.outputText}\n})`
+  ) as (
+    exportsArg: Record<string, unknown>,
+    requireArg: (specifier: string) => unknown,
+    moduleArg: { exports: unknown }
+  ) => void;
+
+  wrapper(exportsObj, customRequire, moduleObj);
+  return moduleObj.exports as PlanEditorModalModule;
+}
 
 describe("VPS Plans Frontend Tests", () => {
   beforeEach(() => {
@@ -542,6 +631,87 @@ describe("VPS Plans Frontend Tests", () => {
       assert.equal(planChangesAction.label, "Plan Changes");
       planChangesAction.onSelect();
       assert.deepStrictEqual(openedIds, [7]);
+    });
+  });
+
+  describe("6. PlanEditorModal virtualization mode gating", () => {
+    it("defaults new plans to an enabled mode and disables the globally disabled option", () => {
+      const { PlanEditorModal } = loadPlanEditorModalModule({
+        allowVm: false,
+        allowContainers: true,
+      });
+
+      const html = renderToStaticMarkup(
+        React.createElement(PlanEditorModal, {
+          plan: null,
+          onClose: () => {},
+          onSaved: () => {},
+        })
+      );
+
+      assert.match(
+        html,
+        /<option value="virtual-machine"[^>]*disabled[^>]*>Virtual Machine \(Disabled in Settings\)<\/option>/
+      );
+      assert.match(
+        html,
+        /<option value="container"[^>]*selected[^>]*>Container<\/option>/
+      );
+      assert.equal(html.includes(enVpsPlans.vpsPlanInstanceTypeDisabledHint), false);
+    });
+
+    it("shows the disabled warning hint when editing an existing plan whose selected mode is disabled in Settings", () => {
+      const { PlanEditorModal } = loadPlanEditorModalModule({
+        allowVm: false,
+        allowContainers: true,
+        skipLoadingDetails: true,
+      });
+
+      const existingVmPlan: AdminVpsPlan = {
+        id: 15,
+        name: "Legacy VM Plan",
+        slug: "legacy-vm-plan",
+        description: null,
+        status: "published",
+        sort_order: 1,
+        current_version_id: 150,
+        current_version: {
+          id: 150,
+          vps_plan_id: 15,
+          version: 1,
+          status: "published",
+          cpu_cores: 2,
+          ram_mb: 2048,
+          disk_gb: 20,
+          instance_type: "virtual-machine",
+          net_download_mbps: null,
+          net_upload_mbps: null,
+          change_summary: null,
+          created_by: 1,
+          published_by: 1,
+          created_at: "2026-01-01T00:00:00Z",
+          published_at: "2026-01-01T00:00:00Z",
+        },
+        draft_version: null,
+        created_by: 1,
+        updated_by: 1,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      };
+
+      const html = renderToStaticMarkup(
+        React.createElement(PlanEditorModal, {
+          plan: existingVmPlan,
+          onClose: () => {},
+          onSaved: () => {},
+        })
+      );
+
+      assert.ok(html.includes(enVpsPlans.vpsPlanInstanceTypeDisabledHint));
+      assert.match(
+        html,
+        /<option value="virtual-machine"[^>]*disabled[^>]*>Virtual Machine \(Disabled in Settings\)<\/option>/
+      );
     });
   });
 });

@@ -16,6 +16,8 @@ export default {
   vpsPlanArchivedBadge: "Archived",
   vpsPlanInstanceTypeVm: "Virtual Machine",
   vpsPlanInstanceTypeContainer: "Container",
+  vpsPlanInstanceTypeDisabledSuffix: "Disabled in Settings",
+  vpsPlanInstanceTypeDisabledHint: "This instance type is currently disabled in general settings and cannot be provisioned until re-enabled.",
   vpsPlanCpuLabel: "vCPU",
   vpsPlanCpuValue: ":count vCPU",
   vpsPlanRamLabel: "Memory",

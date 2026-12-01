@@ -24,6 +24,7 @@ import {
   vpsPlansApi,
 } from "@/lib/api";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { useAuth } from "@/lib/auth/AuthContext";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
@@ -97,11 +98,14 @@ interface ProfileFormState {
   changeSummary: string;
 }
 
-function buildInitialProfileState(plan: AdminVpsPlan | null): ProfileFormState {
+function buildInitialProfileState(
+  plan: AdminVpsPlan | null,
+  defaultInstanceType: VpsPlanInstanceType = "virtual-machine"
+): ProfileFormState {
   const source = plan?.draft_version ?? plan?.current_version ?? null;
   if (!source) {
     return {
-      instanceType: "virtual-machine",
+      instanceType: defaultInstanceType,
       cpuCores: "2",
       ramMb: "2048",
       diskGb: "20",
@@ -130,6 +134,7 @@ function buildInitialProfileState(plan: AdminVpsPlan | null): ProfileFormState {
 export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps) {
   const { t } = useI18n();
   const { toast } = useToast();
+  const { allowVm, allowContainers } = useAuth();
   const isEditMode = plan !== null;
 
   const [currentPlan, setCurrentPlan] = useState<AdminVpsPlan | null>(plan);
@@ -145,7 +150,7 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
 
   // Profile state
   const [profile, setProfile] = useState<ProfileFormState>(() =>
-    buildInitialProfileState(plan)
+    buildInitialProfileState(plan, allowVm ? "virtual-machine" : "container")
   );
 
   const [submittingAction, setSubmittingAction] = useState<string | null>(null);
@@ -176,7 +181,12 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
         setSlug(freshPlan.slug);
         setDescription(freshPlan.description ?? "");
         setSortOrder(String(freshPlan.sort_order));
-        setProfile(buildInitialProfileState(freshPlan));
+        setProfile(
+          buildInitialProfileState(
+            freshPlan,
+            allowVm ? "virtual-machine" : "container"
+          )
+        );
       } catch (err: unknown) {
         if (signal?.aborted) return;
         setError(extractPlanErrorMessage(err, t("vpsPlanActionFailed")));
@@ -186,7 +196,7 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
         }
       }
     },
-    [t]
+    [t, allowVm]
   );
 
   useEffect(() => {
@@ -437,6 +447,10 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
     }
   };
 
+  const isSelectedInstanceTypeDisabled =
+    (profile.instanceType === "virtual-machine" && !allowVm) ||
+    (profile.instanceType === "container" && !allowContainers);
+
   const renderProfileFields = () => (
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -455,9 +469,20 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
             disabled={busy}
             className="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 text-xs text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
           >
-            <option value="virtual-machine">{t("vpsPlanInstanceTypeVm")}</option>
-            <option value="container">{t("vpsPlanInstanceTypeContainer")}</option>
+            <option value="virtual-machine" disabled={!allowVm}>
+              {t("vpsPlanInstanceTypeVm")}
+              {!allowVm ? ` (${t("vpsPlanInstanceTypeDisabledSuffix")})` : ""}
+            </option>
+            <option value="container" disabled={!allowContainers}>
+              {t("vpsPlanInstanceTypeContainer")}
+              {!allowContainers ? ` (${t("vpsPlanInstanceTypeDisabledSuffix")})` : ""}
+            </option>
           </select>
+          {isSelectedInstanceTypeDisabled && (
+            <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+              {t("vpsPlanInstanceTypeDisabledHint")}
+            </p>
+          )}
         </div>
 
         <div>
