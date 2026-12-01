@@ -18,8 +18,5 @@ export default {
   resetLinkInvalid: "The reset link is incomplete. Please request a new one.",
   registerAction: "Register & Launch",
   authenticating: "Authenticating...",
-  quickTestAccounts: "Quick Test Accounts",
-  demoCustomer: "Demo Customer",
-  rootAdmin: "Root Administrator",
   connecting: "Connecting to Ognivo...",
 }

@@ -18,8 +18,5 @@ export default {
   resetLinkInvalid: "Линкът за смяна е непълен. Моля, поискайте нов.",
   registerAction: "Регистрирай се и Стартирай",
   authenticating: "Автентикация...",
-  quickTestAccounts: "Акаунти за Тест",
-  demoCustomer: "Демо Клиент",
-  rootAdmin: "Главен Администратор",
   connecting: "Свързване с Ognivo...",
 }

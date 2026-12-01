@@ -47,7 +47,7 @@ export { CreateIpPoolModal } from "./networking/CreateIpPoolModal";
 export { QuotaOverview } from "./quotas/QuotaOverview";
 export { DashboardQuotaSection } from "./quotas/DashboardQuotaSection";
 export { QuotaLimitsFormSection, quotaRecordToFormValue, quotaFormValueToPayload } from "./quotas/QuotaLimitsFormSection";
-export type { QuotaLimitsFormValue, QuotaLimitsFormSectionProps } from "./quotas/QuotaLimitsFormSection";
+export type { QuotaLimitsFormValue } from "./quotas/QuotaLimitsFormSection";
 export { DefaultQuotaModal } from "./quotas/DefaultQuotaModal";
 export { QuotaGroupsModal } from "./quotas/QuotaGroupsModal";
 export { CreateQuotaGroupModal } from "./quotas/CreateQuotaGroupModal";
@@ -76,7 +76,6 @@ export { SettingsModal } from "./settings/SettingsModal";
 
 // Audit & Activity Logs
 export { AuditLogTab } from "./audit/AuditLogTab";
-export type { AuditLogTabProps } from "./audit/AuditLogTab";
 export { AuditTable } from "./audit/AuditTable";
 export { AuditFiltersBar } from "./audit/AuditFiltersBar";
 export { AuditDetailDrawer } from "./audit/AuditDetailDrawer";

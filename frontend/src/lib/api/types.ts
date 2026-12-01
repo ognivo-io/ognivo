@@ -360,13 +360,6 @@ export interface MetaPaginatedResponse<T> {
   meta: PaginationMeta;
 }
 
-export interface TenantIpPool {
-  id: number;
-  name: string;
-  host_id: number | null;
-  free: boolean;
-}
-
 export interface IpPool {
   id: number;
   name: string;
@@ -507,14 +500,6 @@ export interface SystemSettings {
     rollup_5m_days: number;
     rollup_1h_days: number;
   };
-}
-
-export interface UpdateSystemSettingsPayload {
-  registration_enabled?: boolean;
-  allow_virtual_machines?: boolean;
-  allow_containers?: boolean;
-  frontend_url?: string;
-  smtp?: Partial<SmtpSettings>;
 }
 
 export interface ImageItem {
@@ -997,6 +982,8 @@ export interface AdminVpsPlanChange {
 
 export interface AdminVpsPlanChangeFilters {
   status?: "all" | VpsPlanChangeStatus | string | null;
+  direction?: "all" | "incoming" | "outgoing" | "internal" | string | null;
+  search?: string | null;
   plan_id?: number | null;
   user_id?: number | null;
   vm_id?: number | null;

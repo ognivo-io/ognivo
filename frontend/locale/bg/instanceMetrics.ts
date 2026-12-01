@@ -26,5 +26,4 @@ export default {
   metricsVcpuCount: ":count vCPU",
   hostMetricsOk: "Колектор ОК (:ms ms)",
   hostMetricsError: "Грешка при метрики (:count неуспеха)",
-  auditActionVmMetricsViewed: "Прегледани метрики на чужда инстанция",
 }

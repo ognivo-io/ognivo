@@ -1,9 +1,6 @@
 export default {
-  testConnection: "Verify connection",
-  testingConnection: "Verifying...",
   verifyConnection: "Verify connection",
   verifyingConnection: "Verifying connection...",
-  connectionSuccessful: "Connection Verified",
   connectionFailed: "Verification Failed",
   authTrustedBadge: "Authorized & Trusted (mTLS)",
   authUntrustedBadge: "Unauthorized / Untrusted",
@@ -16,11 +13,7 @@ export default {
   panelCertificate: "Panel Client Certificate (mTLS)",
   downloadPublicCertificate: "Download public certificate",
   rotateCertificate: "Rotate certificate",
-  revokeOldCertificate: "Revoke old certificate",
   trustToken: "Incus / LXD Trust Token",
-  trustTokenDesc: "One-time trust token generated on the compute node via `incus config trust add panel` or `lxc config trust add --name panel` (used to pair untrusted clients for the first time)",
   trustTokenPlaceholder: "e.g. eyJjbGllbnRfbmFtZSI6IndlYi1jbGllbnQiLCJmaW5nZXJwcmludCI...",
   fillRequiredFieldsToTest: "Fill in valid Node Name, Endpoint URL (http:// or https://), and Node Capacity to enable connection test",
-  tokenConfigured: "Trust Token Configured (leave empty to keep unchanged)",
-  tokenActive: "Token Configured",
 }

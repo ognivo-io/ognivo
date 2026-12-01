@@ -95,7 +95,6 @@ export function hostRamMbToGb(mb?: number | null): number {
 }
 
 export type HostDriver = "incus" | "lxd" | "fake";
-export type HostFormMode = "token" | "cert" | "edit";
 
 export interface HostFormCapacityValues {
   totalCpuCores: number;
@@ -138,11 +137,6 @@ export interface EditHostFormValues<TImages = undefined>
   token?: string;
   tokenModified?: boolean;
 }
-
-export type HostFormValues<TImages = undefined> =
-  | CreateHostWithTokenFormValues<TImages>
-  | CreateHostWithCertFormValues<TImages>
-  | EditHostFormValues<TImages>;
 
 export type HostFormValidationValues =
   | Pick<
