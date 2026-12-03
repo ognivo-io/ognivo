@@ -37,11 +37,11 @@ final class CreateIpPoolRequest extends FormRequest
             'network_mode' => ['nullable', 'string', Rule::in(['routed', 'bridged', 'macvlan', 'manual'])],
             'gateway' => ['nullable', 'ip'],
             'dns_servers' => ['nullable', 'array'],
-            'dns_servers.*' => ['ipv4'],
+            'dns_servers.*' => ['ip'],
             'excluded_ips' => ['nullable', 'array'],
-            'excluded_ips.*' => ['ipv4'],
+            'excluded_ips.*' => ['ip'],
             'cooldown_seconds' => ['nullable', 'integer', 'min:60', 'max:86400'],
-            'ip_version' => ['nullable', 'integer'],
+            'ip_version' => ['sometimes', 'nullable', 'integer', 'in:4,6'],
             'is_public' => ['nullable', 'boolean'],
             'active' => ['nullable', 'boolean'],
             'description' => ['nullable', 'string', 'max:255'],
@@ -54,13 +54,17 @@ final class CreateIpPoolRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $v): void {
-            if ($this->has('ip_version')) {
-                $ver = (int) $this->input('ip_version');
-                if ($ver !== 4) {
-                    $v->errors()->add('ip_version', __('messages.ip.ipv6_not_supported_v1'));
-
+            $ipVersion = 4;
+            if ($this->has('ip_version') && $this->input('ip_version') !== null && $this->input('ip_version') !== '') {
+                if ($v->errors()->has('ip_version')) {
                     return;
                 }
+
+                $ipVersion = (int) $this->input('ip_version');
+            }
+
+            if ($ipVersion !== 4 && $ipVersion !== 6) {
+                return;
             }
 
             $cidr = (string) ($this->input('cidr') ?: $this->input('subnet'));
@@ -82,7 +86,15 @@ final class CreateIpPoolRequest extends FormRequest
             $rawLast = $this->input('last_usable');
             $lastUsable = is_string($rawLast) && trim($rawLast) !== '' ? $rawLast : null;
 
-            $errors = IpPoolConfigValidator::validate($networkMode, $cidr, $gateway, $excludedIps, $firstUsable, $lastUsable);
+            $errors = IpPoolConfigValidator::validate(
+                $networkMode,
+                $cidr,
+                $gateway,
+                $excludedIps,
+                $firstUsable,
+                $lastUsable,
+                $ipVersion,
+            );
             foreach ($errors as $field => $messages) {
                 foreach ($messages as $msg) {
                     $v->errors()->add($field, $msg);

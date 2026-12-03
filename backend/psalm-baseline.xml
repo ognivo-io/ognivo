@@ -102,11 +102,6 @@
       <code><![CDATA[empty($recipientInput)]]></code>
     </RiskyTruthyFalsyComparison>
   </file>
-  <file src="app/Http/Requests/Admin/CreateIpPoolRequest.php">
-    <PossiblyInvalidArgument>
-      <code><![CDATA[__('messages.ip.ipv6_not_supported_v1')]]></code>
-    </PossiblyInvalidArgument>
-  </file>
   <file src="app/Http/Requests/Admin/UpdateHostRequest.php">
     <RiskyTruthyFalsyComparison>
       <code><![CDATA[app()->environment(['local', 'testing'])]]></code>

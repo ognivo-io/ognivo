@@ -12,6 +12,7 @@ use App\Jobs\PurgeVmMetricsJob;
 use App\States\Vm\Deleted;
 use App\States\Vm\VmState;
 use Database\Factories\VirtualMachineFactory;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -44,6 +45,8 @@ use Spatie\ModelStates\HasStates;
  * @property-read string|null $mac_address
  * @property NetworkStatus|null $network_status
  * @property Carbon|null $network_wait_started_at
+ * @property NetworkStatus|null $ipv6_network_status
+ * @property Carbon|null $ipv6_network_wait_started_at
  * @property array<string, mixed>|null $cloud_init
  * @property array<string, mixed>|null $metadata
  * @property Carbon|null $created_at
@@ -76,6 +79,8 @@ final class VirtualMachine extends Model
         'ipv6_address',
         'network_status',
         'network_wait_started_at',
+        'ipv6_network_status',
+        'ipv6_network_wait_started_at',
         'cloud_init',
         'metadata',
     ];
@@ -102,6 +107,8 @@ final class VirtualMachine extends Model
             'status' => VmState::class,
             'network_status' => NetworkStatus::class,
             'network_wait_started_at' => 'datetime',
+            'ipv6_network_status' => NetworkStatus::class,
+            'ipv6_network_wait_started_at' => 'datetime',
         ];
     }
 
@@ -156,26 +163,93 @@ final class VirtualMachine extends Model
     }
 
     /**
-     * Primary active IP allocation assigned to this virtual machine.
+     * Active IPv4 allocation assigned to this virtual machine.
+     *
+     * @return HasOne<IpAllocation, $this>
+     */
+    public function ipv4Allocation(): HasOne
+    {
+        return $this->hasOne(IpAllocation::class, 'virtual_machine_id')
+            ->where('status', IpAllocationStatus::Allocated->value)
+            ->where('ip_version', 4);
+    }
+
+    /**
+     * Active IPv6 allocation assigned to this virtual machine.
+     *
+     * @return HasOne<IpAllocation, $this>
+     */
+    public function ipv6Allocation(): HasOne
+    {
+        return $this->hasOne(IpAllocation::class, 'virtual_machine_id')
+            ->where('status', IpAllocationStatus::Allocated->value)
+            ->where('ip_version', 6);
+    }
+
+    /**
+     * Primary active IP allocation assigned to this virtual machine (IPv4).
+     *
+     * Legacy alias for ipv4Allocation(). Prefer ipv4Allocation() or ipv6Allocation().
      *
      * @return HasOne<IpAllocation, $this>
      */
     public function primaryAllocation(): HasOne
     {
-        return $this->hasOne(IpAllocation::class, 'virtual_machine_id')->where('status', IpAllocationStatus::Allocated->value);
+        return $this->ipv4Allocation();
     }
 
     /**
-     * MAC address derived from primary active allocation.
+     * MAC address derived from any active allocation ordered by id ASC.
      */
     public function getMacAddressAttribute(): ?string
     {
-        /** @var IpAllocation|null $allocation */
-        $allocation = $this->relationLoaded('primaryAllocation')
-            ? $this->getRelation('primaryAllocation')
-            : $this->primaryAllocation()->first();
+        /** @var list<IpAllocation> $loaded */
+        $loaded = [];
 
-        return $allocation?->mac_address;
+        foreach (['ipv4Allocation', 'ipv6Allocation', 'primaryAllocation'] as $relation) {
+            if ($this->relationLoaded($relation)) {
+                $item = $this->getRelation($relation);
+                if ($item instanceof IpAllocation) {
+                    $loaded[] = $item;
+                }
+            }
+        }
+
+        if ($loaded !== []) {
+            usort($loaded, static fn (IpAllocation $a, IpAllocation $b): int => $a->id <=> $b->id);
+
+            foreach ($loaded as $item) {
+                if ($item->mac_address !== null) {
+                    return $item->mac_address;
+                }
+            }
+
+            return null;
+        }
+
+        if ($this->relationLoaded('allocations')) {
+            $allocations = $this->getRelation('allocations');
+            if ($allocations instanceof Collection) {
+                /** @var Collection<int, IpAllocation> $allocations */
+                $firstAllocated = $allocations
+                    ->filter(static fn (IpAllocation $allocation): bool => $allocation->status === IpAllocationStatus::Allocated)
+                    ->sortBy('id')
+                    ->first();
+
+                return $firstAllocated?->mac_address;
+            }
+        }
+
+        if ($this->relationLoaded('ipv4Allocation') && $this->relationLoaded('ipv6Allocation')) {
+            return null;
+        }
+
+        $macAddress = $this->allocations()
+            ->where('status', IpAllocationStatus::Allocated->value)
+            ->orderBy('id')
+            ->value('mac_address');
+
+        return is_string($macAddress) ? $macAddress : null;
     }
 
     /**
@@ -210,8 +284,8 @@ final class VirtualMachine extends Model
     protected static function booted(): void
     {
         self::saving(function (self $vm): void {
-            $runtimeKeys = ['status', 'ipv4_address', 'network_status', 'metadata'];
-            $structuralKeys = ['name', 'host_id', 'cpu_cores', 'ram_mb', 'disk_gb', 'ipv6_address', 'os_image', 'incus_project', 'instance_type'];
+            $runtimeKeys = ['status', 'ipv4_address', 'ipv6_address', 'network_status', 'ipv6_network_status', 'metadata'];
+            $structuralKeys = ['name', 'host_id', 'cpu_cores', 'ram_mb', 'disk_gb', 'os_image', 'incus_project', 'instance_type'];
 
             if (! $vm->exists || $vm->isDirty($structuralKeys)) {
                 $vm->wsBroadcastType = 'full';

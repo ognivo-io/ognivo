@@ -6,6 +6,10 @@ namespace App\Models;
 
 use App\Audit\Auditable;
 use App\Services\Network\CidrHelper;
+use App\Support\Network\Cidr;
+use App\Support\Network\Exceptions\InvalidCidrException;
+use App\Support\Network\Exceptions\InvalidIpAddressException;
+use App\Support\Network\IpAddress;
 use App\Support\Network\NetworkConstants;
 use Database\Factories\IpPoolFactory;
 use Illuminate\Database\Eloquent\Collection;
@@ -130,15 +134,29 @@ final class IpPool extends Model
                 $pool->cidr = $pool->subnet;
             }
 
-            if ((empty($pool->first_usable) || empty($pool->last_usable)) && ! empty($pool->cidr)) {
-                $usable = CidrHelper::calculateUsableRange((string) $pool->cidr);
-                if ($usable !== null) {
-                    if (empty($pool->first_usable)) {
-                        $pool->first_usable = $usable['first'];
+            if (! empty($pool->cidr)) {
+                $originalCidr = (string) $pool->cidr;
+
+                try {
+                    $parsedCidr = Cidr::fromString($originalCidr);
+                    $normalizedCidr = $parsedCidr->toString();
+                    $pool->cidr = $normalizedCidr;
+
+                    if ($pool->subnet === null || $pool->subnet === '' || $pool->subnet === $originalCidr) {
+                        $pool->subnet = $normalizedCidr;
                     }
-                    if (empty($pool->last_usable)) {
-                        $pool->last_usable = $usable['last'];
+
+                    if (empty($pool->first_usable) || empty($pool->last_usable)) {
+                        $usable = $parsedCidr->defaultUsableRange();
+                        if (empty($pool->first_usable)) {
+                            $pool->first_usable = $usable['first']->toString();
+                        }
+                        if (empty($pool->last_usable)) {
+                            $pool->last_usable = $usable['last']->toString();
+                        }
                     }
+                } catch (InvalidCidrException) {
+                    // Leave invalid CIDR untouched for validation layers to reject cleanly.
                 }
             }
         });
@@ -162,6 +180,63 @@ final class IpPool extends Model
     public function host(): BelongsTo
     {
         return $this->belongsTo(Host::class);
+    }
+
+    /**
+     * Compute effective excluded IP addresses as normalized packed-byte IpAddress objects,
+     * sorted by packed bytes and de-duplicated.
+     *
+     * @return list<IpAddress>
+     */
+    public function effectiveExcludedAddresses(): array
+    {
+        try {
+            $first = IpAddress::fromString((string) $this->first_usable);
+            $last = IpAddress::fromString((string) $this->last_usable);
+        } catch (InvalidIpAddressException) {
+            return [];
+        }
+
+        if ($first->family() !== $last->family() || $first->compare($last) > 0) {
+            return [];
+        }
+
+        $candidates = [];
+
+        if (is_string($this->gateway) && trim($this->gateway) !== '') {
+            $candidates[] = $this->gateway;
+        }
+
+        if (is_array($this->excluded_ips)) {
+            foreach ($this->excluded_ips as $entry) {
+                if (trim($entry) !== '') {
+                    $candidates[] = $entry;
+                }
+            }
+        }
+
+        /** @var array<string, IpAddress> $byPacked */
+        $byPacked = [];
+
+        foreach ($candidates as $candidate) {
+            try {
+                $addr = IpAddress::fromString($candidate);
+            } catch (InvalidIpAddressException) {
+                continue;
+            }
+
+            if ($addr->family() !== $first->family() || $addr->isLinkLocal()) {
+                continue;
+            }
+
+            if ($addr->compare($first) >= 0 && $addr->compare($last) <= 0) {
+                $byPacked[$addr->packed()] = $addr;
+            }
+        }
+
+        ksort($byPacked, SORT_STRING);
+
+        return array_values($byPacked);
     }
 
     /**
