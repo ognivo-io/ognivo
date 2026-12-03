@@ -2,8 +2,8 @@
 
 **Open-source, multi-tenant control plane for KVM virtual machines and LXC system containers on Incus.**
 
-[![CI](https://img.shields.io/github/actions/workflow/status/schmasterz/ognivo/ci.yml?label=CI)](https://github.com/schmasterz/ognivo/actions)
-[![Release](https://img.shields.io/github/v/release/schmasterz/ognivo?include_prereleases)](CHANGELOG.md)
+[![CI](https://img.shields.io/github/actions/workflow/status/ognivo-io/ognivo/ci.yml?label=CI)](https://github.com/ognivo-io/ognivo/actions)
+[![Release](https://img.shields.io/github/v/release/ognivo-io/ognivo?include_prereleases)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 [![PHP 8.5](https://img.shields.io/badge/PHP-8.5-777BB4?logo=php&logoColor=white)](https://www.php.net/)
 [![Laravel 13](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)](https://laravel.com/)
@@ -131,7 +131,7 @@ docker --version && docker compose version && make --version && openssl version 
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/schmasterz/ognivo.git
+git clone https://github.com/ognivo-io/ognivo.git
 cd ognivo
 ```
 
