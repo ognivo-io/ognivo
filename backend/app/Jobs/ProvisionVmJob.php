@@ -56,11 +56,35 @@ final class ProvisionVmJob implements ShouldQueue
         return now()->addSeconds(is_numeric($deadline) ? (int) $deadline : 900);
     }
 
+    /**
+     * @var list<int>
+     */
+    public array $allocationIds = [];
+
+    /**
+     * @param  list<int>  $allocationIds
+     */
     public function __construct(
         public readonly VirtualMachine $vm,
         public readonly ?int $allocationId = null,
+        array $allocationIds = [],
     ) {
+        $this->allocationIds = $allocationIds;
         $this->onQueue(QueueName::Heavy);
+    }
+
+    /**
+     * Resolve allocation IDs from either the dual-stack array or the legacy single allocationId.
+     *
+     * @return list<int>
+     */
+    public function resolveAllocationIds(): array
+    {
+        if ($this->allocationIds !== []) {
+            return array_map('intval', $this->allocationIds);
+        }
+
+        return $this->allocationId !== null ? [$this->allocationId] : [];
     }
 
     /**
@@ -154,7 +178,8 @@ final class ProvisionVmJob implements ShouldQueue
 
             // Step 3: await_network - check observed IP on instance state
             $state = $driver->getInstanceState($this->vm);
-            $observation = $this->evaluateNetworkObservation($this->vm, $this->allocationId, $state);
+            $primaryAllocationId = $this->allocationId ?? ($this->resolveAllocationIds()[0] ?? null);
+            $observation = $this->evaluateNetworkObservation($this->vm, $primaryAllocationId, $state);
 
             if ($observation['status'] === NetworkStatus::Observed) {
                 $this->completeProvisioning(NetworkStatus::Observed);

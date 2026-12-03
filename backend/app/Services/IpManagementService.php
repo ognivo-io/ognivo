@@ -248,7 +248,9 @@ final class IpManagementService
                 ]);
 
             $vm->ipv4_address = null;
+            $vm->ipv6_address = null;
             $vm->network_status = NetworkStatus::Unassigned;
+            $vm->ipv6_network_status = NetworkStatus::Unassigned;
             $vm->save();
         });
     }
@@ -1609,10 +1611,17 @@ final class IpManagementService
     {
         DB::transaction(function () use ($allocation, $forceDelete): void {
             if ($allocation->virtual_machine_id !== null) {
-                VirtualMachine::where('id', $allocation->virtual_machine_id)->update([
-                    'ipv4_address' => null,
-                    'network_status' => null,
-                ]);
+                $vmUpdates = $allocation->ip_version === 6
+                    ? [
+                        'ipv6_address' => null,
+                        'ipv6_network_status' => NetworkStatus::Unassigned->value,
+                    ]
+                    : [
+                        'ipv4_address' => null,
+                        'network_status' => NetworkStatus::Unassigned->value,
+                    ];
+
+                VirtualMachine::where('id', $allocation->virtual_machine_id)->update($vmUpdates);
             }
 
             $this->logger()->record(new AuditEntry(

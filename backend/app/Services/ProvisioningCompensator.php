@@ -115,7 +115,9 @@ final class ProvisioningCompensator
             $vm->refresh();
             if ($deleteConfirmed) {
                 $vm->network_status = NetworkStatus::Unassigned;
+                $vm->ipv6_network_status = NetworkStatus::Unassigned;
                 $vm->ipv4_address = null;
+                $vm->ipv6_address = null;
             }
             /** @var array<string, mixed> $existingMeta */
             $existingMeta = is_array($vm->metadata) ? $vm->metadata : [];

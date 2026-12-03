@@ -354,7 +354,7 @@ final class IpManagementTest extends TestCase
 
         $vm->refresh();
         $this->assertNull($vm->ipv4_address);
-        $this->assertNull($vm->network_status);
+        $this->assertSame(NetworkStatus::Unassigned, $vm->network_status);
     }
 
     public function test_cidr_prefix_boundary_rules_and_special_prefix_handling(): void

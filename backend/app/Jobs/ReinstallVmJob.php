@@ -63,7 +63,6 @@ final class ReinstallVmJob implements ShouldQueue
         public readonly VirtualMachine $vm,
         public readonly ?string $osImage = null,
         public readonly array|string|null $cloudInit = null,
-        public readonly ?int $allocationId = null,
     ) {
         $this->onQueue(QueueName::Heavy);
     }
@@ -215,7 +214,12 @@ final class ReinstallVmJob implements ShouldQueue
 
             // Step 3: await_network - check observed IP on instance state
             $state = $driver->getInstanceState($this->vm);
-            $observation = $this->evaluateNetworkObservation($this->vm, $this->allocationId, $state);
+            $ipv4Allocation = $this->vm->ipv4Allocation()->first();
+            $ipv6Allocation = $this->vm->ipv6Allocation()->first();
+            $primaryAllocationId = $ipv4Allocation !== null
+                ? $ipv4Allocation->id
+                : ($ipv6Allocation !== null ? $ipv6Allocation->id : null);
+            $observation = $this->evaluateNetworkObservation($this->vm, $primaryAllocationId, $state);
 
             if ($observation['status'] === NetworkStatus::Observed) {
                 $this->completeReinstall(NetworkStatus::Observed);

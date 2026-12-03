@@ -16,6 +16,8 @@ use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
 use App\Enums\Vps\VpsAuthorizationStatus;
 use App\Exceptions\IpPoolExhaustedException;
+use App\Exceptions\Ipv6OnlyNotSupportedException;
+use App\Exceptions\Ipv6PoolUnavailableException;
 use App\Jobs\ProvisionVmJob;
 use App\Models\Host;
 use App\Models\Image;
@@ -35,6 +37,7 @@ use App\States\VpsPlan\Published as PlanPublished;
 use App\States\VpsPlanVersion\Published as VersionPublished;
 use App\Support\Cast;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -80,10 +83,13 @@ final class VmProvisioningService
      *     instance_type?: string|null,
      *     host_id?: int|null,
      *     cloud_init?: array<string, mixed>|null,
-     *     vps_plan_id?: int|null
+     *     vps_plan_id?: int|null,
+     *     ip_families?: mixed
      * } $data
      *
      * @throws ValidationException
+     * @throws Ipv6OnlyNotSupportedException
+     * @throws Ipv6PoolUnavailableException
      */
     public function provision(User $user, array $data): VirtualMachine
     {
@@ -92,6 +98,8 @@ final class VmProvisioningService
                 'user' => [__($user->status->inactiveMessageKey())],
             ]);
         }
+
+        $ipFamilies = $this->extractAndValidateIpFamilies($data);
 
         // 1. Resolve plan snapshot or custom resource specifications
         $vpsPlanId = $data['vps_plan_id'] ?? null;
@@ -183,7 +191,7 @@ final class VmProvisioningService
                 'ram_mb' => $ramMb,
                 'disk_gb' => $diskGb,
                 'requires_network_limits' => $requiresNetworkLimits,
-            ]);
+            ], $ipFamilies);
 
             if ($chosenHost === null) {
                 if ($requiresNetworkLimits) {
@@ -194,7 +202,7 @@ final class VmProvisioningService
                         'ram_mb' => $ramMb,
                         'disk_gb' => $diskGb,
                         'requires_network_limits' => false,
-                    ]);
+                    ], $ipFamilies);
 
                     if ($hostWithoutLimits !== null) {
                         throw $this->validationExceptionWithCode(
@@ -202,6 +210,21 @@ final class VmProvisioningService
                             'Network bandwidth limits are not supported on hosts with only manual-mode IP pools.',
                             'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
                         );
+                    }
+                }
+
+                if (in_array(6, $ipFamilies, true)) {
+                    $hostWithIpv4Only = $this->hostSelector->select([
+                        'os_image' => $data['os_image'],
+                        'instance_type' => $instanceType,
+                        'cpu_cores' => $cpuCores,
+                        'ram_mb' => $ramMb,
+                        'disk_gb' => $diskGb,
+                        'requires_network_limits' => $requiresNetworkLimits,
+                    ], [4]);
+
+                    if ($hostWithIpv4Only !== null) {
+                        throw new Ipv6PoolUnavailableException;
                     }
                 }
 
@@ -230,7 +253,7 @@ final class VmProvisioningService
                 'ram_mb' => $ramMb,
                 'disk_gb' => $diskGb,
                 'requires_network_limits' => $requiresNetworkLimits,
-            ]);
+            ], $ipFamilies);
         }
 
         if ($vpsPlanVersion !== null) {
@@ -288,6 +311,7 @@ final class VmProvisioningService
                 $netDownloadMbps,
                 $netUploadMbps,
                 $requiresNetworkLimits,
+                $ipFamilies,
             ): VirtualMachine {
                 return DB::transaction(function () use (
                     $user,
@@ -301,6 +325,7 @@ final class VmProvisioningService
                     $netDownloadMbps,
                     $netUploadMbps,
                     $requiresNetworkLimits,
+                    $ipFamilies,
                 ): VirtualMachine {
                     // Lock quota row to prevent race conditions during concurrent requests
                     $quota = UserQuota::firstOrCreate(
@@ -355,10 +380,11 @@ final class VmProvisioningService
                     }
 
                     // Check public IP quota (values of -1 represent infinite / unlimited quota)
+                    $ipCountNeeded = count($ipFamilies);
                     $currentIps = IpAllocation::where('user_id', $user->id)
                         ->where('status', IpAllocationStatus::Allocated->value)
                         ->count();
-                    if ($lockedQuota->max_ips !== -1 && $currentIps + 1 > $lockedQuota->max_ips) {
+                    if ($lockedQuota->max_ips !== -1 && $currentIps + $ipCountNeeded > $lockedQuota->max_ips) {
                         throw ValidationException::withMessages([
                             'ip_quota' => [__('messages.quota.ips_exceeded')],
                         ]);
@@ -394,46 +420,8 @@ final class VmProvisioningService
                     // Authoritative capacity check under host row lock
                     $this->capacityGuard->check($lockedHost, $cpuCores, $ramMb, $diskGb);
 
-                    // Iterate the host's active pools ordered by id and take the first suitable one with a free address
-                    $activePools = IpPool::where('host_id', $hostId)
-                        ->where('active', true)
-                        ->orderBy('id', 'asc')
-                        ->get();
-
-                    $this->ipService->attachUtilizationToPools($activePools);
-
-                    $pool = null;
-                    $hasManualPoolWithFreeIps = false;
-                    foreach ($activePools as $poolCandidate) {
-                        /** @var array{total: int, allocated: int, cooling: int, free: int, percent: float}|null $util */
-                        $util = $poolCandidate->utilization;
-                        if ($util === null || $util['free'] <= 0) {
-                            continue;
-                        }
-
-                        if ($requiresNetworkLimits && $poolCandidate->network_mode === 'manual') {
-                            $hasManualPoolWithFreeIps = true;
-
-                            continue;
-                        }
-
-                        $pool = $poolCandidate;
-                        break;
-                    }
-
-                    if ($pool === null) {
-                        if ($requiresNetworkLimits && $hasManualPoolWithFreeIps) {
-                            throw $this->validationExceptionWithCode(
-                                'ip_pool',
-                                'Network bandwidth limits are not supported by manual-mode IP pools.',
-                                'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
-                            );
-                        }
-
-                        throw ValidationException::withMessages([
-                            'ip_pool' => ['no free IP on this compute node (No available IP addresses in pool)'],
-                        ]);
-                    }
+                    // Select eligible pool(s) explicitly filtered by ip_version under the host row lock
+                    $selectedPools = $this->selectProvisioningPools($hostId, $ipFamilies, $requiresNetworkLimits);
 
                     // Tenant isolation project name per user (UUID-based project assigned to user)
                     $incusProject = $user->ensureProjectName();
@@ -446,6 +434,7 @@ final class VmProvisioningService
                         'instance_type' => $instanceType,
                         'status' => Provisioning::class,
                         'network_status' => NetworkStatus::Assigned,
+                        'ipv6_network_status' => in_array(6, $ipFamilies, true) ? NetworkStatus::Assigned : null,
                         'cpu_cores' => $cpuCores,
                         'ram_mb' => $ramMb,
                         'disk_gb' => $diskGb,
@@ -479,19 +468,41 @@ final class VmProvisioningService
                         context: ['spec' => $spec],
                     ));
 
-                    // Dynamically allocate IP address synchronously from the host's pool
-                    try {
-                        $allocation = $this->ipService->allocateIp($pool, $vm, $user);
-                    } catch (IpPoolExhaustedException $e) {
+                    // Dynamically allocate IP address(es) synchronously with one shared NIC MAC (I5, I6)
+                    $sharedMac = $this->ipService->generateMacAddress();
+                    /** @var list<int> $allocationIds */
+                    $allocationIds = [];
+                    $v4Allocation = null;
+
+                    foreach ($selectedPools as $selectedPool) {
+                        try {
+                            $allocation = $this->ipService->allocateIp($selectedPool, $vm, $user, $sharedMac);
+                        } catch (IpPoolExhaustedException) {
+                            if ($selectedPool->ip_version === 6) {
+                                throw new Ipv6PoolUnavailableException;
+                            }
+
+                            throw ValidationException::withMessages([
+                                'ip_pool' => ['no free IP on this compute node (No available IP addresses in pool)'],
+                            ]);
+                        }
+
+                        $allocationIds[] = $allocation->id;
+                        if ($selectedPool->ip_version === 4 && $v4Allocation === null) {
+                            $v4Allocation = $allocation;
+                        }
+                    }
+
+                    if ($v4Allocation === null) {
                         throw ValidationException::withMessages([
                             'ip_pool' => ['no free IP on this compute node (No available IP addresses in pool)'],
                         ]);
                     }
 
                     // Dispatch async creation job after database transaction commits
-                    ProvisionVmJob::dispatch($vm, $allocation->id)->afterCommit();
+                    ProvisionVmJob::dispatch($vm, $v4Allocation->id, $allocationIds)->afterCommit();
 
-                    return $vm->fresh(['primaryAllocation.pool', 'host', 'vpsPlanVersion.vpsPlan']) ?? $vm;
+                    return $vm->fresh(['ipv4Allocation.pool', 'ipv6Allocation.pool', 'primaryAllocation.pool', 'host', 'vpsPlanVersion.vpsPlan']) ?? $vm;
                 });
             });
 
@@ -564,6 +575,188 @@ final class VmProvisioningService
                 pcntl_async_signals($previousAsync);
             }
         }
+    }
+
+    /**
+     * Validate and normalize requested IP families (`[4]` or `[4, 6]`).
+     *
+     * @param  array<string, mixed>  $data
+     * @return list<int>
+     *
+     * @throws ValidationException
+     * @throws Ipv6OnlyNotSupportedException
+     */
+    private function extractAndValidateIpFamilies(array $data): array
+    {
+        if (! array_key_exists('ip_families', $data) || $data['ip_families'] === null) {
+            return [4];
+        }
+
+        $raw = $data['ip_families'];
+        if (! is_array($raw) || $raw === []) {
+            throw ValidationException::withMessages([
+                'ip_families' => ['The ip_families field must be a non-empty list containing 4 or [4, 6].'],
+            ]);
+        }
+
+        $families = [];
+        foreach ($raw as $family) {
+            if (! is_int($family) || ! in_array($family, [4, 6], true)) {
+                throw ValidationException::withMessages([
+                    'ip_families' => ['The ip_families field only supports IP versions 4 and 6.'],
+                ]);
+            }
+
+            if (in_array($family, $families, true)) {
+                throw ValidationException::withMessages([
+                    'ip_families' => ['Duplicate IP families are not allowed in ip_families.'],
+                ]);
+            }
+
+            $families[] = $family;
+        }
+
+        sort($families);
+
+        if ($families === [6]) {
+            throw new Ipv6OnlyNotSupportedException;
+        }
+
+        return $families;
+    }
+
+    /**
+     * Select eligible IP pool(s) for provisioning under the host lock, explicitly filtered by ip_version.
+     *
+     * @param  list<int>  $ipFamilies
+     * @return list<IpPool>
+     *
+     * @throws ValidationException
+     * @throws Ipv6PoolUnavailableException
+     */
+    private function selectProvisioningPools(int $hostId, array $ipFamilies, bool $requiresNetworkLimits): array
+    {
+        /** @var Collection<int, IpPool> $v4Pools */
+        $v4Pools = IpPool::where('host_id', $hostId)
+            ->where('active', true)
+            ->where('ip_version', 4)
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $this->ipService->attachUtilizationToPools($v4Pools);
+
+        /** @var list<IpPool> $eligibleV4 */
+        $eligibleV4 = [];
+        /** @var list<IpPool> $manualV4 */
+        $manualV4 = [];
+
+        foreach ($v4Pools as $candidate) {
+            /** @var array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}|null $util */
+            $util = $candidate->utilization;
+            if ($util === null || ! $util['has_free']) {
+                continue;
+            }
+
+            if ($requiresNetworkLimits && $candidate->network_mode === 'manual') {
+                $manualV4[] = $candidate;
+
+                continue;
+            }
+
+            $eligibleV4[] = $candidate;
+        }
+
+        if ($ipFamilies === [4]) {
+            if ($eligibleV4 === []) {
+                if ($requiresNetworkLimits && $manualV4 !== []) {
+                    throw $this->validationExceptionWithCode(
+                        'ip_pool',
+                        'Network bandwidth limits are not supported by manual-mode IP pools.',
+                        'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
+                    );
+                }
+
+                throw ValidationException::withMessages([
+                    'ip_pool' => ['no free IP on this compute node (No available IP addresses in pool)'],
+                ]);
+            }
+
+            return [$eligibleV4[0]];
+        }
+
+        if ($eligibleV4 === [] && ! ($requiresNetworkLimits && $manualV4 !== [])) {
+            throw ValidationException::withMessages([
+                'ip_pool' => ['no free IP on this compute node (No available IP addresses in pool)'],
+            ]);
+        }
+
+        /** @var Collection<int, IpPool> $v6Pools */
+        $v6Pools = IpPool::where('host_id', $hostId)
+            ->where('active', true)
+            ->where('ip_version', 6)
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $this->ipService->attachUtilizationToPools($v6Pools);
+
+        /** @var list<IpPool> $eligibleV6 */
+        $eligibleV6 = [];
+        /** @var list<IpPool> $manualV6 */
+        $manualV6 = [];
+
+        foreach ($v6Pools as $candidate) {
+            /** @var array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}|null $util */
+            $util = $candidate->utilization;
+            if ($util === null || ! $util['has_free']) {
+                continue;
+            }
+
+            if ($requiresNetworkLimits && $candidate->network_mode === 'manual') {
+                $manualV6[] = $candidate;
+
+                continue;
+            }
+
+            $eligibleV6[] = $candidate;
+        }
+
+        foreach ($eligibleV4 as $v4Pool) {
+            foreach ($eligibleV6 as $v6Pool) {
+                if (
+                    $v4Pool->network_mode === $v6Pool->network_mode
+                    && $v4Pool->parent_interface === $v6Pool->parent_interface
+                ) {
+                    return [$v4Pool, $v6Pool];
+                }
+            }
+        }
+
+        if ($requiresNetworkLimits && $manualV4 !== [] && $manualV6 !== []) {
+            foreach ($manualV4 as $v4Pool) {
+                foreach ($manualV6 as $v6Pool) {
+                    if (
+                        $v4Pool->network_mode === $v6Pool->network_mode
+                        && $v4Pool->parent_interface === $v6Pool->parent_interface
+                    ) {
+                        throw $this->validationExceptionWithCode(
+                            'ip_pool',
+                            'Network bandwidth limits are not supported by manual-mode IP pools.',
+                            'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
+                        );
+                    }
+                }
+            }
+        }
+
+        if ($eligibleV4 === []) {
+            throw $this->validationExceptionWithCode(
+                'ip_pool',
+                'Network bandwidth limits are not supported by manual-mode IP pools.',
+                'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
+            );
+        }
+
+        throw new Ipv6PoolUnavailableException;
     }
 
     /**

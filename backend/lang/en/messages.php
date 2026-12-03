@@ -76,6 +76,8 @@ return [
         'forbidden_ipv6_range' => 'Reserved or special-purpose IPv6 addresses (unspecified, loopback, multicast, link-local, or IPv4-mapped) cannot be used here.',
         'invalid_ipv6_gateway' => 'Gateway must be a valid IPv6 address inside the pool CIDR (or a link-local address for bridged/macvlan/manual modes).',
         'free_listing_not_supported_for_ipv6' => 'Listing free addresses is not supported for IPv6 pools. Search for a specific IPv6 address instead.',
+        'ipv6_only_not_supported' => 'IPv6-only virtual machines are not supported. Request [4] or [4, 6] instead.',
+        'ipv6_pool_unavailable' => 'No compatible IPv4 and IPv6 pool pair with available addresses is available on the selected compute node.',
     ],
     'admin' => [
         'user_created' => 'User created successfully.',

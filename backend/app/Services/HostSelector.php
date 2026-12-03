@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Exceptions\Ipv6PoolUnavailableException;
 use App\Models\Host;
 use App\Models\Image;
 use App\Models\IpPool;
@@ -40,8 +41,9 @@ class HostSelector
      *     disk_gb?: int|null,
      *     requires_network_limits?: bool
      * } $filters
+     * @param  list<int>  $ipFamilies
      */
-    public function select(array $filters = []): ?Host
+    public function select(array $filters = [], array $ipFamilies = [4]): ?Host
     {
         $query = Host::query()
             ->where('is_active', true)
@@ -87,10 +89,10 @@ class HostSelector
         $reqDisk = max(1, $filters['disk_gb'] ?? 10);
         $requiresNetworkLimits = (bool) ($filters['requires_network_limits'] ?? false);
 
-        // Filter candidates that have at least one active pool with free addresses AND sufficient capacity
+        // Filter candidates that have eligible free pools for all requested IP families AND sufficient capacity
         $eligibleHosts = [];
         foreach ($candidateHosts as $host) {
-            if ($this->hostHasFreeIpPool($host, $requiresNetworkLimits) && $this->capacityGuard->canFit($host, $reqCpu, $reqRam, $reqDisk)) {
+            if ($this->hostHasFreeIpPool($host, $requiresNetworkLimits, $ipFamilies) && $this->capacityGuard->canFit($host, $reqCpu, $reqRam, $reqDisk)) {
                 $eligibleHosts[] = $host;
             }
         }
@@ -114,10 +116,12 @@ class HostSelector
      *     disk_gb?: int|null,
      *     requires_network_limits?: bool
      * } $filters
+     * @param  list<int>  $ipFamilies
      *
      * @throws ValidationException
+     * @throws Ipv6PoolUnavailableException
      */
-    public function validateHost(Host $host, array $filters = []): void
+    public function validateHost(Host $host, array $filters = [], array $ipFamilies = [4]): void
     {
         if (! $host->is_active) {
             throw ValidationException::withMessages([
@@ -173,8 +177,8 @@ class HostSelector
         }
 
         $requiresNetworkLimits = (bool) ($filters['requires_network_limits'] ?? false);
-        if ($requiresNetworkLimits && ! $this->hostHasFreeIpPool($host, true)) {
-            if ($this->hostHasFreeIpPool($host, false)) {
+        if ($requiresNetworkLimits && ! $this->hostHasFreeIpPool($host, true, $ipFamilies)) {
+            if ($this->hostHasFreeIpPool($host, false, $ipFamilies)) {
                 $exception = ValidationException::withMessages([
                     'ip_pool' => ['Network bandwidth limits are not supported by any available IP pool on the selected compute node (manual mode).'],
                 ]);
@@ -187,6 +191,20 @@ class HostSelector
                 throw $exception;
             }
 
+            if (in_array(6, $ipFamilies, true) && $this->hostHasFreeIpPool($host, true, [4])) {
+                throw new Ipv6PoolUnavailableException;
+            }
+
+            throw ValidationException::withMessages([
+                'ip_pool' => ['no free IP on this compute node (No available IP addresses in pool)'],
+            ]);
+        }
+
+        if (! $requiresNetworkLimits && in_array(6, $ipFamilies, true) && ! $this->hostHasFreeIpPool($host, false, $ipFamilies)) {
+            if ($this->hostHasFreeIpPool($host, false, [4])) {
+                throw new Ipv6PoolUnavailableException;
+            }
+
             throw ValidationException::withMessages([
                 'ip_pool' => ['no free IP on this compute node (No available IP addresses in pool)'],
             ]);
@@ -194,30 +212,133 @@ class HostSelector
     }
 
     /**
-     * Check if a host has an active IP pool with free addresses.
+     * Check if a host has active IP pool(s) with free addresses for all requested IP families.
+     *
+     * @param  list<int>  $ipFamilies
      */
-    public function hostHasFreeIpPool(Host $host, bool $requiresNetworkLimits = false): bool
+    public function hostHasFreeIpPool(Host $host, bool $requiresNetworkLimits = false, array $ipFamilies = [4]): bool
+    {
+        $families = array_values(array_unique($ipFamilies));
+        if ($families === []) {
+            return false;
+        }
+
+        if ($families === [4] || $families === [6]) {
+            $family = $families[0];
+            $query = IpPool::where('host_id', $host->id)
+                ->where('active', true)
+                ->where('ip_version', $family);
+
+            if ($requiresNetworkLimits) {
+                $query->where('network_mode', '!=', 'manual');
+            }
+
+            /** @var Collection<int, IpPool> $activePools */
+            $activePools = $query->orderBy('id', 'asc')->get();
+            if ($activePools->isEmpty()) {
+                return false;
+            }
+
+            $this->ipService->attachUtilizationToPools($activePools);
+
+            foreach ($activePools as $pool) {
+                /** @var array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}|null $util */
+                $util = $pool->utilization;
+                if ($util !== null && $util['has_free']) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return $this->hasCompatibleDualStackPair($host, $requiresNetworkLimits);
+    }
+
+    /**
+     * Determine which IP families are currently available for provisioning on the given host.
+     *
+     * @return list<int>
+     */
+    public function availableIpFamilies(Host $host, bool $requiresNetworkLimits = false): array
+    {
+        [$freeV4Pools, $freeV6Pools] = $this->loadFreePoolsByFamily($host, $requiresNetworkLimits);
+
+        if ($freeV4Pools === []) {
+            return [];
+        }
+
+        if ($this->hasCompatiblePoolPair($freeV4Pools, $freeV6Pools)) {
+            return [4, 6];
+        }
+
+        return [4];
+    }
+
+    private function hasCompatibleDualStackPair(Host $host, bool $requiresNetworkLimits): bool
+    {
+        [$freeV4Pools, $freeV6Pools] = $this->loadFreePoolsByFamily($host, $requiresNetworkLimits);
+
+        return $this->hasCompatiblePoolPair($freeV4Pools, $freeV6Pools);
+    }
+
+    /**
+     * @return array{0: list<IpPool>, 1: list<IpPool>}
+     */
+    private function loadFreePoolsByFamily(Host $host, bool $requiresNetworkLimits): array
     {
         $query = IpPool::where('host_id', $host->id)
-            ->where('active', true);
+            ->where('active', true)
+            ->whereIn('ip_version', [4, 6]);
 
         if ($requiresNetworkLimits) {
             $query->where('network_mode', '!=', 'manual');
         }
 
+        /** @var Collection<int, IpPool> $activePools */
         $activePools = $query->orderBy('id', 'asc')->get();
-
         if ($activePools->isEmpty()) {
-            return false;
+            return [[], []];
         }
 
         $this->ipService->attachUtilizationToPools($activePools);
 
+        /** @var list<IpPool> $freeV4 */
+        $freeV4 = [];
+        /** @var list<IpPool> $freeV6 */
+        $freeV6 = [];
+
         foreach ($activePools as $pool) {
-            /** @var array{total: int, allocated: int, cooling: int, free: int, percent: float}|null $util */
+            /** @var array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}|null $util */
             $util = $pool->utilization;
-            if ($util !== null && $util['free'] > 0) {
-                return true;
+            if ($util === null || ! $util['has_free']) {
+                continue;
+            }
+
+            if ($pool->ip_version === 4) {
+                $freeV4[] = $pool;
+            } elseif ($pool->ip_version === 6) {
+                $freeV6[] = $pool;
+            }
+        }
+
+        return [$freeV4, $freeV6];
+    }
+
+    /**
+     * @param  list<IpPool>  $freeV4Pools
+     * @param  list<IpPool>  $freeV6Pools
+     */
+    private function hasCompatiblePoolPair(array $freeV4Pools, array $freeV6Pools): bool
+    {
+        foreach ($freeV4Pools as $v4Pool) {
+            foreach ($freeV6Pools as $v6Pool) {
+                if (
+                    $v4Pool->network_mode === $v6Pool->network_mode
+                    && $v4Pool->parent_interface === $v6Pool->parent_interface
+                ) {
+                    return true;
+                }
             }
         }
 
