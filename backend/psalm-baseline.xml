@@ -278,9 +278,6 @@
     <ClassMustBeFinal>
       <code><![CDATA[InstanceSpecBuilder]]></code>
     </ClassMustBeFinal>
-    <RiskyTruthyFalsyComparison>
-      <code><![CDATA[$macAddress]]></code>
-    </RiskyTruthyFalsyComparison>
   </file>
   <file src="app/Services/Hypervisor/TenantProjectProvisioner.php">
     <ClassMustBeFinal>

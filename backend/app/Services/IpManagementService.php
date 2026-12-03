@@ -2032,13 +2032,14 @@ final class IpManagementService
     /**
      * Run preflight checks on an IP pool.
      *
-     * @return array{ok: bool, checks: list<array{name: string, ok: bool, hint: string}>}
+     * @return array{ok: bool, checks: list<array{name: string, ok: bool, hint: string, advisory: bool}>}
      */
     public function preflightPool(IpPool $pool): array
     {
         $pool->loadMissing('host');
+        $ipVersion = $pool->ip_version === 6 ? 6 : 4;
+        /** @var list<array{name: string, ok: bool, hint: string, advisory: bool}> $checks */
         $checks = [];
-        $overallOk = true;
 
         // 1. Host reachable via HypervisorGateway
         $hostReachable = false;
@@ -2074,21 +2075,22 @@ final class IpManagementService
                     'name' => 'Host reachable',
                     'ok' => true,
                     'hint' => sprintf("Hypervisor host '%s' responded successfully via Incus API.", $pool->host->name),
+                    'advisory' => false,
                 ];
             } else {
-                $overallOk = false;
                 $checks[] = [
                     'name' => 'Host reachable',
                     'ok' => false,
                     'hint' => sprintf('Host returned HTTP status %d: %s', $res->status(), $res->body()),
+                    'advisory' => false,
                 ];
             }
         } catch (\Throwable $e) {
-            $overallOk = false;
             $checks[] = [
                 'name' => 'Host reachable',
                 'ok' => false,
                 'hint' => sprintf("Failed to connect to host '%s': %s", $pool->host->name, $e->getMessage()),
+                'advisory' => false,
             ];
         }
 
@@ -2103,20 +2105,21 @@ final class IpManagementService
                 'name' => 'Parent interface exists',
                 'ok' => true,
                 'hint' => 'Parent interface is not used in manual network mode.',
+                'advisory' => false,
             ];
         } elseif ($parentInterface === '') {
-            $overallOk = false;
             $checks[] = [
                 'name' => 'Parent interface exists',
                 'ok' => false,
                 'hint' => sprintf("Parent interface is required for '%s' network mode and is currently empty.", $networkMode),
+                'advisory' => false,
             ];
         } elseif (! $hostReachable) {
-            $overallOk = false;
             $checks[] = [
                 'name' => 'Parent interface exists',
                 'ok' => false,
                 'hint' => sprintf("Cannot verify parent interface '%s' because host is unreachable.", $parentInterface),
+                'advisory' => false,
             ];
         } else {
             if (array_key_exists($parentInterface, $networks)) {
@@ -2124,34 +2127,36 @@ final class IpManagementService
                     'name' => 'Parent interface exists',
                     'ok' => true,
                     'hint' => sprintf("Parent interface '%s' confirmed on host '%s'.", $parentInterface, $pool->host->name),
+                    'advisory' => false,
                 ];
             } else {
-                $overallOk = false;
                 $checks[] = [
                     'name' => 'Parent interface exists',
                     'ok' => false,
                     'hint' => sprintf("Parent interface '%s' not found on host '%s'. Available networks: %s.", $parentInterface, $pool->host->name, implode(', ', $networkNames) ?: 'none'),
+                    'advisory' => false,
                 ];
             }
         }
 
         // 3. Parent interface type compatibility with network mode
-        $typeCheck = $this->evaluateParentInterfaceTypeCheck(
+        $checks[] = $this->evaluateParentInterfaceTypeCheck(
             $networkMode,
             $parentInterface,
             $hostReachable,
             $networks[$parentInterface] ?? null,
         );
-        if (! $typeCheck['ok']) {
-            $overallOk = false;
-        }
-        $checks[] = $typeCheck;
 
-        // 4. Pool range and configuration validation via shared IpPoolConfigValidator
-        $parsedCidr = CidrHelper::parse((string) $pool->cidr);
-        $cidrPrefix = $parsedCidr !== null ? $parsedCidr[1] : null;
+        // 4. Pool range and configuration validation via shared family-aware IpPoolConfigValidator
+        $cidrPrefix = null;
+        try {
+            $cidrPrefix = Cidr::fromString((string) $pool->cidr)->prefix();
+        } catch (InvalidCidrException) {
+            // Leave null; validator below reports CIDR error.
+        }
+
         $requiresGateway = in_array($networkMode, ['bridged', 'macvlan'], true)
-            || ($networkMode === 'manual' && $cidrPrefix !== null && $cidrPrefix <= 30);
+            || ($ipVersion === 4 && $networkMode === 'manual' && $cidrPrefix !== null && $cidrPrefix <= 30);
 
         $validationErrors = in_array($networkMode, ['routed', 'bridged', 'macvlan', 'manual'], true)
             ? IpPoolConfigValidator::validate(
@@ -2161,6 +2166,7 @@ final class IpManagementService
                 is_array($pool->excluded_ips) ? $pool->excluded_ips : [],
                 $pool->first_usable,
                 $pool->last_usable,
+                $ipVersion,
             )
             : [];
 
@@ -2178,46 +2184,65 @@ final class IpManagementService
                 'name' => 'Pool range consistent',
                 'ok' => true,
                 'hint' => 'Usable IP range is consistent with CIDR block.',
+                'advisory' => false,
             ];
         } else {
-            $overallOk = false;
             $checks[] = [
                 'name' => 'Pool range consistent',
                 'ok' => false,
                 'hint' => implode(' ', $rangeHints),
+                'advisory' => false,
             ];
         }
 
-        // 5. Gateway configured (required for bridged/macvlan and manual /16-/30; optional for routed and manual /31-/32)
+        // 5. Gateway configured
         $gatewayIp = $pool->gateway !== null ? trim($pool->gateway) : '';
         $gatewayErrors = $validationErrors['gateway'] ?? [];
         if ($requiresGateway || $gatewayIp !== '' || $gatewayErrors !== []) {
             if ($gatewayErrors !== []) {
-                $overallOk = false;
                 $checks[] = [
                     'name' => 'Gateway configured',
                     'ok' => false,
                     'hint' => implode(' ', $gatewayErrors),
+                    'advisory' => false,
                 ];
             } else {
                 $checks[] = [
                     'name' => 'Gateway configured',
                     'ok' => true,
-                    'hint' => sprintf("Gateway IP '%s' is configured and within CIDR %s.", $gatewayIp, $pool->cidr),
+                    'hint' => $this->formatValidGatewayHint($gatewayIp, (string) $pool->cidr, $ipVersion),
+                    'advisory' => false,
                 ];
             }
         }
 
-        // 6. Host kernel routing & proxy ARP hint
-        $checks[] = [
-            'name' => 'Host sysctl & proxy ARP',
-            'ok' => true,
-            'hint' => 'Host sysctl (net.ipv4.ip_forward=1, proxy_arp) cannot be verified remotely via Incus API. The operator must ensure IP forwarding and proxy ARP are configured on the hypervisor host.',
-        ];
+        // 6. Kernel routing / family-specific readiness checks
+        if ($ipVersion === 6) {
+            foreach ($this->buildIpv6AdvisoryChecks($networkMode, $parentInterface) as $advisoryCheck) {
+                $checks[] = $advisoryCheck;
+            }
+        } else {
+            $checks[] = [
+                'name' => 'Host sysctl & proxy ARP',
+                'ok' => true,
+                'hint' => 'Host sysctl (net.ipv4.ip_forward=1, proxy_arp) cannot be verified remotely via Incus API. The operator must ensure IP forwarding and proxy ARP are configured on the hypervisor host.',
+                'advisory' => false,
+            ];
+        }
+
+        // Advisory checks never cause overall_ok / ok to become false.
+        $overallOk = true;
+        foreach ($checks as $check) {
+            if (! $check['advisory'] && ! $check['ok']) {
+                $overallOk = false;
+                break;
+            }
+        }
 
         $auditChecks = array_map(static fn (array $c): array => [
             'name' => $c['name'],
             'ok' => (bool) $c['ok'],
+            'advisory' => (bool) $c['advisory'],
         ], $checks);
 
         $this->logger()->record(new AuditEntry(
@@ -2239,10 +2264,78 @@ final class IpManagementService
     }
 
     /**
+     * Format a human-readable hint for a valid configured gateway across IPv4 and IPv6.
+     */
+    private function formatValidGatewayHint(string $gatewayIp, string $cidr, int $ipVersion): string
+    {
+        if ($ipVersion === 6 && $gatewayIp !== '') {
+            try {
+                if (IpAddress::fromString($gatewayIp)->isLinkLocal()) {
+                    return sprintf("Link-local gateway IP '%s' is configured for CIDR %s.", $gatewayIp, $cidr);
+                }
+            } catch (InvalidIpAddressException) {
+                // Fall back to standard hint below.
+            }
+        }
+
+        return sprintf("Gateway IP '%s' is configured and within CIDR %s.", $gatewayIp, $cidr);
+    }
+
+    /**
+     * Build IPv6 advisory preflight checks (advisory: true never flips overall preflight ok to false).
+     *
+     * @return list<array{name: string, ok: bool, hint: string, advisory: bool}>
+     */
+    private function buildIpv6AdvisoryChecks(string $networkMode, string $parentInterface): array
+    {
+        if ($networkMode === 'routed') {
+            $iface = $parentInterface !== '' ? $parentInterface : '<parent>';
+
+            return [
+                [
+                    'name' => 'Host IPv6 sysctls & proxy NDP',
+                    'ok' => false,
+                    'hint' => sprintf(
+                        'Ognivo cannot read host sysctls via the Incus API and cannot verify host IPv6 readiness. Ensure on the hypervisor host: net.ipv6.conf.all.forwarding=1, net.ipv6.conf.%s.forwarding=1, net.ipv6.conf.all.proxy_ndp=1, net.ipv6.conf.%s.proxy_ndp=1.',
+                        $iface,
+                        $iface,
+                    ),
+                    'advisory' => true,
+                ],
+            ];
+        }
+
+        if ($networkMode === 'bridged') {
+            // UNVERIFIED (Spike S1): bridged IPv6 anti-spoofing filtering semantics pending Spike S1.
+            return [
+                [
+                    'name' => 'Upstream IPv6 & Neighbor Discovery',
+                    'ok' => false,
+                    'hint' => 'Ognivo cannot verify upstream L2 IPv6 readiness via the Incus API. Ensure the upstream network carries IPv6 and Neighbor Discovery. Anti-spoofing (security.ipv6_filtering / security.mac_filtering) is unverified pending Spike S1 and is not applied to bridged NICs.',
+                    'advisory' => true,
+                ],
+            ];
+        }
+
+        if ($networkMode === 'macvlan') {
+            return [
+                [
+                    'name' => 'Upstream IPv6 & Neighbor Discovery',
+                    'ok' => false,
+                    'hint' => 'Ognivo cannot verify upstream L2 IPv6 readiness via the Incus API. Ensure the upstream network carries IPv6 and Neighbor Discovery. Macvlan does not support Incus security.* filtering; L2 tenant isolation (port security / VLAN design) is the operator\'s responsibility.',
+                    'advisory' => true,
+                ],
+            ];
+        }
+
+        return [];
+    }
+
+    /**
      * Evaluate whether the discovered host interface type matches the pool's network mode.
      *
      * @param  array{type: string|null, managed: bool}|null  $interfaceInfo
-     * @return array{name: string, ok: bool, hint: string}
+     * @return array{name: string, ok: bool, hint: string, advisory: bool}
      */
     private function evaluateParentInterfaceTypeCheck(
         string $networkMode,
@@ -2257,6 +2350,7 @@ final class IpManagementService
                 'name' => $checkName,
                 'ok' => true,
                 'hint' => 'Parent interface type check is not applicable in manual network mode.',
+                'advisory' => false,
             ];
         }
 
@@ -2265,6 +2359,7 @@ final class IpManagementService
                 'name' => $checkName,
                 'ok' => false,
                 'hint' => sprintf("Cannot verify parent interface type because parent_interface is empty for '%s' network mode.", $networkMode),
+                'advisory' => false,
             ];
         }
 
@@ -2273,6 +2368,7 @@ final class IpManagementService
                 'name' => $checkName,
                 'ok' => false,
                 'hint' => sprintf("Cannot verify parent interface '%s' type because host is unreachable.", $parentInterface),
+                'advisory' => false,
             ];
         }
 
@@ -2281,6 +2377,7 @@ final class IpManagementService
                 'name' => $checkName,
                 'ok' => false,
                 'hint' => sprintf("Cannot verify interface type because parent interface '%s' was not found on the host.", $parentInterface),
+                'advisory' => false,
             ];
         }
 
@@ -2290,6 +2387,7 @@ final class IpManagementService
                 'name' => $checkName,
                 'ok' => true,
                 'hint' => sprintf("Interface type for '%s' could not be verified from hypervisor response; ensure it matches '%s' mode.", $parentInterface, $networkMode),
+                'advisory' => false,
             ];
         }
 
@@ -2301,6 +2399,7 @@ final class IpManagementService
                     'name' => $checkName,
                     'ok' => true,
                     'hint' => sprintf("Parent interface '%s' is %s (type 'bridge'), compatible with 'bridged' mode.", $parentInterface, $bridgeKind),
+                    'advisory' => false,
                 ];
             }
 
@@ -2312,6 +2411,7 @@ final class IpManagementService
                 'name' => $checkName,
                 'ok' => false,
                 'hint' => sprintf("Parent interface '%s' has type '%s', which is incompatible with 'bridged' mode (requires 'bridge'). %s", $parentInterface, $type, $recommendation),
+                'advisory' => false,
             ];
         }
 
@@ -2321,6 +2421,7 @@ final class IpManagementService
                     'name' => $checkName,
                     'ok' => true,
                     'hint' => sprintf("Parent interface '%s' has type '%s', compatible with 'macvlan' mode.", $parentInterface, $type),
+                    'advisory' => false,
                 ];
             }
 
@@ -2332,6 +2433,7 @@ final class IpManagementService
                 'name' => $checkName,
                 'ok' => false,
                 'hint' => sprintf("Parent interface '%s' has type '%s', which is incompatible with 'macvlan' mode (requires 'physical', 'bond', or 'vlan'). %s", $parentInterface, $type, $recommendation),
+                'advisory' => false,
             ];
         }
 
@@ -2340,6 +2442,7 @@ final class IpManagementService
                 'name' => $checkName,
                 'ok' => true,
                 'hint' => sprintf("Parent interface '%s' has type '%s', which is supported in 'routed' mode.", $parentInterface, $type),
+                'advisory' => false,
             ];
         }
 
@@ -2347,6 +2450,7 @@ final class IpManagementService
             'name' => $checkName,
             'ok' => true,
             'hint' => sprintf("Parent interface '%s' reports type '%s'. Routed mode typically uses 'physical', 'bond', 'vlan', or 'bridge' interfaces; verify host routing.", $parentInterface, $type),
+            'advisory' => false,
         ];
     }
 

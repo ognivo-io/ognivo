@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Hypervisor\GuestOs\Adapters;
 
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
+use App\Support\Cast;
 use App\Support\Network\NetworkConstants;
+use App\ValueObjects\Hypervisor\GuestNetworkSpec;
 use Override;
 use Symfony\Component\Yaml\Yaml;
 
@@ -61,52 +63,80 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
         return [];
     }
 
-    /**
-     * @param  array<string>|null  $dnsServers
-     */
     #[Override]
-    public function buildRoutedNetworkConfig(
-        string $macAddress,
-        string $ipAddress,
-        ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
-    ): ?string {
-        return $this->buildNetplanConfig(
-            macAddress: $macAddress,
-            cidr: "{$ipAddress}/32",
-            routes: $this->routedRoutes(),
-            dnsServers: $dnsServers,
-            instanceType: $instanceType,
-        );
-    }
+    public function buildNetworkConfig(GuestNetworkSpec $spec): ?string
+    {
+        if ($spec->addresses === []) {
+            return null;
+        }
 
-    /**
-     * @param  array<string>|null  $dnsServers
-     */
-    #[Override]
-    public function buildSubnetNetworkConfig(
-        string $macAddress,
-        string $ipAddress,
-        int $prefix = 24,
-        ?string $gateway = null,
-        ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
-    ): ?string {
+        $addresses = [];
         $routes = [];
-        if ($gateway !== null && trim($gateway) !== '') {
-            $routes[] = [
-                'to' => '0.0.0.0/0',
-                'via' => trim($gateway),
-            ];
+        $hasIpv6 = false;
+
+        foreach ($spec->addresses as $address) {
+            $addresses[] = sprintf('%s/%d', $address->address, $address->prefix);
+
+            if ($address->family === 6) {
+                $hasIpv6 = true;
+            }
+
+            if ($spec->mode === 'routed') {
+                if ($address->family === 4) {
+                    array_push($routes, ...$this->routedRoutes());
+                } else {
+                    // UNVERIFIED (Spike S2 / S4): IPv6 routed Netplan route and accept-ra semantics pending guest OS spike.
+                    $gateway = $address->gateway !== null && trim($address->gateway) !== ''
+                        ? trim($address->gateway)
+                        : NetworkConstants::ROUTED_GUEST_GATEWAY_V6;
+                    $routes[] = [
+                        'to' => '::/0',
+                        'via' => $gateway,
+                        'on-link' => true,
+                    ];
+                }
+
+                continue;
+            }
+
+            if ($address->gateway !== null && trim($address->gateway) !== '') {
+                $route = [
+                    'to' => $address->family === 6 ? '::/0' : '0.0.0.0/0',
+                    'via' => trim($address->gateway),
+                ];
+                if ($address->onLink) {
+                    $route['on-link'] = true;
+                }
+                $routes[] = $route;
+            }
+        }
+
+        $acceptRa = null;
+        if ($hasIpv6) {
+            // UNVERIFIED (Spike S2 / S4): Netplan IPv6 accept-ra semantics pending guest OS spike.
+            $acceptRa = $spec->mode === 'routed'
+                ? false
+                : $this->resolveIpv6AcceptRa();
         }
 
         return $this->buildNetplanConfig(
-            macAddress: $macAddress,
-            cidr: "{$ipAddress}/{$prefix}",
+            macAddress: $spec->mac,
+            addresses: $addresses,
             routes: $routes,
-            dnsServers: $dnsServers,
-            instanceType: $instanceType,
+            dnsServers: $spec->dnsServers,
+            instanceType: $spec->instanceType,
+            acceptRa: $acceptRa,
         );
+    }
+
+    #[Override]
+    public function mergeRoutedUserData(
+        ?string $userData,
+        string $instanceType = 'virtual-machine',
+        ?string $ipv6Address = null,
+        int $ipv6Prefix = 128,
+    ): string {
+        return $userData ?? '';
     }
 
     /**
@@ -123,15 +153,17 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
     /**
      * Build and serialize a Netplan v2 YAML configuration for eth0.
      *
+     * @param  list<string>  $addresses
      * @param  array<int, array<string, mixed>>  $routes
      * @param  array<string>|null  $dnsServers
      */
     private function buildNetplanConfig(
         string $macAddress,
-        string $cidr,
+        array $addresses,
         array $routes,
         ?array $dnsServers,
         string $instanceType,
+        ?bool $acceptRa = null,
     ): string {
         $eth0 = [];
 
@@ -140,10 +172,15 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
             $eth0['set-name'] = 'eth0';
         }
 
-        $eth0['addresses'] = [$cidr];
+        $eth0['addresses'] = $addresses;
 
         if ($routes !== []) {
             $eth0['routes'] = $routes;
+        }
+
+        if ($acceptRa !== null) {
+            // UNVERIFIED (Spike S2 / S4): Static IPAM accept-ra behavior on IPv6 Netplan interfaces.
+            $eth0['accept-ra'] = $acceptRa;
         }
 
         $eth0['nameservers'] = [
@@ -160,6 +197,18 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
         ];
 
         return Yaml::dump($config, inline: 10, indent: 2);
+    }
+
+    /**
+     * Resolve whether IPv6 Router Advertisements should be accepted on bridged/macvlan interfaces.
+     */
+    private function resolveIpv6AcceptRa(): bool
+    {
+        if (function_exists('app') && app()->bound('config')) {
+            return Cast::bool(config('network.ipv6_accept_ra', false), false);
+        }
+
+        return false;
     }
 
     /**

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Contracts;
 
+use App\ValueObjects\Hypervisor\GuestNetworkSpec;
+
 /**
  * Contract for guest OS-specific hypervisor configuration and cloud-init networking adapters.
  */
@@ -39,30 +41,19 @@ interface GuestOsAdapterInterface
     public function extraDevices(string $instanceType): array;
 
     /**
-     * Build the cloud-init network configuration for routed networking mode.
-     *
-     * @param  array<string>|null  $dnsServers
+     * Build the cloud-init network configuration for single-stack or dual-stack guests.
      */
-    public function buildRoutedNetworkConfig(
-        string $macAddress,
-        string $ipAddress,
-        ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
-    ): ?string;
+    public function buildNetworkConfig(GuestNetworkSpec $spec): ?string;
 
     /**
-     * Build the cloud-init network configuration for subnet-based networking modes (bridged / macvlan).
-     *
-     * @param  array<string>|null  $dnsServers
+     * Merge routed-mode kernel/interface routing configuration into cloud-init user-data when required by the guest OS.
      */
-    public function buildSubnetNetworkConfig(
-        string $macAddress,
-        string $ipAddress,
-        int $prefix = 24,
-        ?string $gateway = null,
-        ?array $dnsServers = null,
+    public function mergeRoutedUserData(
+        ?string $userData,
         string $instanceType = 'virtual-machine',
-    ): ?string;
+        ?string $ipv6Address = null,
+        int $ipv6Prefix = 128,
+    ): string;
 
     /**
      * Build optional cloud-init vendor-data configuration for the guest OS.

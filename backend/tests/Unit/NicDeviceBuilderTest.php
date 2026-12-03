@@ -27,12 +27,12 @@ final class NicDeviceBuilderTest extends TestCase
         ], NicDeviceBuilder::LIMIT_KEYS);
     }
 
-    public function test_builds_routed_nic_device_with_and_without_bandwidth_limits(): void
+    public function test_builds_routed_ipv4_only_nic_device_with_and_without_bandwidth_limits(): void
     {
         $withoutLimits = $this->builder->build(
             networkMode: 'routed',
             parentInterface: 'bond0',
-            ipAddress: '203.0.113.25',
+            ipv4: '203.0.113.25',
             macAddress: '02:54:cb:00:71:19',
         );
 
@@ -47,7 +47,7 @@ final class NicDeviceBuilderTest extends TestCase
         $withLimits = $this->builder->build(
             networkMode: 'routed',
             parentInterface: 'bond0',
-            ipAddress: '203.0.113.25',
+            ipv4: '203.0.113.25',
             macAddress: '02:54:cb:00:71:19',
             downloadMbps: 1000,
             uploadMbps: 500,
@@ -64,29 +64,56 @@ final class NicDeviceBuilderTest extends TestCase
         ], $withLimits);
     }
 
-    public function test_builds_routed_nic_device_omitting_empty_ip_and_mac(): void
+    public function test_builds_routed_dual_stack_and_ipv6_only_nic_devices(): void
     {
-        $nic = $this->builder->build(
+        $dualStack = $this->builder->build(
             networkMode: 'routed',
             parentInterface: 'eth0',
-            ipAddress: '',
-            macAddress: null,
+            ipv4: '203.0.113.25',
+            ipv6: '2001:db8:100::25',
+            macAddress: '02:54:cb:00:71:19',
+            downloadMbps: 500,
+            uploadMbps: 250,
         );
 
         $this->assertSame([
             'type' => 'nic',
             'nictype' => 'routed',
             'parent' => 'eth0',
-        ], $nic);
+            'ipv4.address' => '203.0.113.25',
+            'ipv6.address' => '2001:db8:100::25',
+            'hwaddr' => '02:54:cb:00:71:19',
+            'limits.ingress' => '500Mbit',
+            'limits.egress' => '250Mbit',
+        ], $dualStack);
+        $this->assertArrayNotHasKey('ipv4.gateway', $dualStack);
+        $this->assertArrayNotHasKey('ipv6.gateway', $dualStack);
+
+        $ipv6Only = $this->builder->build(
+            networkMode: 'routed',
+            parentInterface: 'eth0',
+            ipv4: null,
+            ipv6: '2001:db8:100::26',
+            macAddress: '02:54:cb:00:71:1a',
+        );
+
+        $this->assertSame([
+            'type' => 'nic',
+            'nictype' => 'routed',
+            'parent' => 'eth0',
+            'ipv6.address' => '2001:db8:100::26',
+            'hwaddr' => '02:54:cb:00:71:1a',
+        ], $ipv6Only);
     }
 
-    public function test_builds_bridged_and_macvlan_nic_devices_without_ipv4_address_and_with_optional_limits(): void
+    public function test_builds_bridged_and_macvlan_nic_devices_without_address_keys_and_with_mandatory_mac(): void
     {
         foreach (['bridged', 'macvlan'] as $mode) {
             $withoutLimits = $this->builder->build(
                 networkMode: $mode,
                 parentInterface: 'incusbr0',
-                ipAddress: '10.241.79.50',
+                ipv4: '10.241.79.50',
+                ipv6: '2001:db8:200::50',
                 macAddress: '02:54:0a:f1:4f:32',
             );
 
@@ -96,27 +123,16 @@ final class NicDeviceBuilderTest extends TestCase
                 'parent' => 'incusbr0',
                 'hwaddr' => '02:54:0a:f1:4f:32',
             ], $withoutLimits);
+            $this->assertArrayNotHasKey('ipv4.address', $withoutLimits);
+            $this->assertArrayNotHasKey('ipv6.address', $withoutLimits);
 
-            $downloadOnly = $this->builder->build(
+            $withLimits = $this->builder->build(
                 networkMode: $mode,
                 parentInterface: 'incusbr0',
-                ipAddress: '10.241.79.50',
-                macAddress: null,
+                ipv4: '10.241.79.50',
+                ipv6: '2001:db8:200::50',
+                macAddress: '02:54:0a:f1:4f:32',
                 downloadMbps: 250,
-            );
-
-            $this->assertSame([
-                'type' => 'nic',
-                'nictype' => $mode,
-                'parent' => 'incusbr0',
-                'limits.ingress' => '250Mbit',
-            ], $downloadOnly);
-
-            $uploadOnly = $this->builder->build(
-                networkMode: $mode,
-                parentInterface: 'incusbr0',
-                ipAddress: null,
-                macAddress: '',
                 uploadMbps: 100,
             );
 
@@ -124,8 +140,27 @@ final class NicDeviceBuilderTest extends TestCase
                 'type' => 'nic',
                 'nictype' => $mode,
                 'parent' => 'incusbr0',
+                'hwaddr' => '02:54:0a:f1:4f:32',
+                'limits.ingress' => '250Mbit',
                 'limits.egress' => '100Mbit',
-            ], $uploadOnly);
+            ], $withLimits);
+        }
+    }
+
+    public function test_throws_when_mac_address_is_missing_or_empty(): void
+    {
+        foreach ([null, '', '   '] as $missingMac) {
+            try {
+                $this->builder->build(
+                    networkMode: 'routed',
+                    parentInterface: 'eth0',
+                    ipv4: '203.0.113.25',
+                    macAddress: $missingMac,
+                );
+                $this->fail('Expected InvalidArgumentException when MAC address is missing.');
+            } catch (InvalidArgumentException $e) {
+                $this->assertStringContainsString('MAC address', $e->getMessage());
+            }
         }
     }
 
@@ -136,6 +171,7 @@ final class NicDeviceBuilderTest extends TestCase
         $this->builder->build(
             networkMode: 'manual',
             parentInterface: 'eth0',
+            macAddress: '02:54:00:00:00:01',
         );
     }
 }

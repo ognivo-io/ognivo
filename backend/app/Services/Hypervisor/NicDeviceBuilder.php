@@ -7,7 +7,7 @@ namespace App\Services\Hypervisor;
 use InvalidArgumentException;
 
 /**
- * Builds Incus/LXD `eth0` NIC device specifications with optional ingress/egress bandwidth limits.
+ * Builds Incus/LXD `eth0` NIC device specifications with mandatory MAC and optional ingress/egress bandwidth limits.
  */
 final class NicDeviceBuilder
 {
@@ -29,7 +29,8 @@ final class NicDeviceBuilder
     public function build(
         string $networkMode,
         string $parentInterface,
-        ?string $ipAddress = null,
+        ?string $ipv4 = null,
+        ?string $ipv6 = null,
         ?string $macAddress = null,
         ?int $downloadMbps = null,
         ?int $uploadMbps = null,
@@ -38,19 +39,32 @@ final class NicDeviceBuilder
             throw new InvalidArgumentException(sprintf('Unsupported NIC network mode "%s".', $networkMode));
         }
 
+        $trimmedMac = $macAddress !== null ? trim($macAddress) : '';
+        if ($trimmedMac === '') {
+            throw new InvalidArgumentException('NIC device requires a non-empty MAC address (Invariant I5).');
+        }
+
         $nic = [
             'type' => 'nic',
             'nictype' => $networkMode,
             'parent' => $parentInterface,
         ];
 
-        if ($networkMode === 'routed' && $ipAddress !== null && $ipAddress !== '') {
-            $nic['ipv4.address'] = $ipAddress;
+        if ($networkMode === 'routed') {
+            $trimmedIpv4 = $ipv4 !== null ? trim($ipv4) : '';
+            if ($trimmedIpv4 !== '') {
+                $nic['ipv4.address'] = $trimmedIpv4;
+            }
+
+            $trimmedIpv6 = $ipv6 !== null ? trim($ipv6) : '';
+            if ($trimmedIpv6 !== '') {
+                $nic['ipv6.address'] = $trimmedIpv6;
+            }
+        } else {
+            // UNVERIFIED (Spike S1): bridged/macvlan omit ipv4.address/ipv6.address and security.*_filtering until Spike S1 verifies unmanaged bridge behavior.
         }
 
-        if ($macAddress !== null && $macAddress !== '') {
-            $nic['hwaddr'] = $macAddress;
-        }
+        $nic['hwaddr'] = $trimmedMac;
 
         if ($downloadMbps !== null) {
             $nic[self::LIMIT_KEYS['download']] = sprintf('%dMbit', $downloadMbps);

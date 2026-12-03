@@ -15,6 +15,9 @@ use App\Services\Hypervisor\GuestOs\Adapters\SuseOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\UbuntuOsAdapter;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
+use App\Support\Network\NetworkConstants;
+use App\ValueObjects\Hypervisor\GuestAddress;
+use App\ValueObjects\Hypervisor\GuestNetworkSpec;
 use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
@@ -219,12 +222,13 @@ final class GuestOsResolverTest extends TestCase
     {
         $adapter = $this->resolver->resolve('alpine/3.20');
 
-        $vmYaml = $adapter->buildRoutedNetworkConfig(
-            macAddress: '02:54:00:00:00:23',
-            ipAddress: '198.51.100.113',
-            dnsServers: ['1.1.1.1'],
+        $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
+            mac: '02:54:00:00:00:23',
             instanceType: 'virtual-machine',
-        );
+            mode: 'routed',
+            addresses: [new GuestAddress(4, '198.51.100.113', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
+            dnsServers: ['1.1.1.1'],
+        ));
 
         $this->assertAlpineV1Config(
             yaml: $vmYaml,
@@ -234,12 +238,13 @@ final class GuestOsResolverTest extends TestCase
             expectedMacAddress: '02:54:00:00:00:23',
         );
 
-        $containerYaml = $adapter->buildRoutedNetworkConfig(
-            macAddress: '02:54:00:00:00:23',
-            ipAddress: '198.51.100.113',
-            dnsServers: null,
+        $containerYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
+            mac: '02:54:00:00:00:23',
             instanceType: 'container',
-        );
+            mode: 'routed',
+            addresses: [new GuestAddress(4, '198.51.100.113', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
+            dnsServers: [],
+        ));
 
         $this->assertAlpineV1Config(
             yaml: $containerYaml,
@@ -260,12 +265,13 @@ final class GuestOsResolverTest extends TestCase
             ],
         ];
 
-        $vmYaml = $adapter->buildRoutedNetworkConfig(
-            macAddress: '02:54:00:00:00:20',
-            ipAddress: '198.51.100.110',
-            dnsServers: ['1.1.1.1'],
+        $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
+            mac: '02:54:00:00:00:20',
             instanceType: 'virtual-machine',
-        );
+            mode: 'routed',
+            addresses: [new GuestAddress(4, '198.51.100.110', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
+            dnsServers: ['1.1.1.1'],
+        ));
 
         $this->assertNetplanV2Config(
             yaml: $vmYaml,
@@ -275,12 +281,13 @@ final class GuestOsResolverTest extends TestCase
             expectedMacAddress: '02:54:00:00:00:20',
         );
 
-        $containerYaml = $adapter->buildRoutedNetworkConfig(
-            macAddress: '02:54:00:00:00:20',
-            ipAddress: '198.51.100.110',
-            dnsServers: null,
+        $containerYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
+            mac: '02:54:00:00:00:20',
             instanceType: 'container',
-        );
+            mode: 'routed',
+            addresses: [new GuestAddress(4, '198.51.100.110', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
+            dnsServers: [],
+        ));
 
         $this->assertNetplanV2Config(
             yaml: $containerYaml,
@@ -298,12 +305,13 @@ final class GuestOsResolverTest extends TestCase
             ['to' => '0.0.0.0/0', 'via' => '169.254.0.1'],
         ];
 
-        $vmYaml = $adapter->buildRoutedNetworkConfig(
-            macAddress: '02:54:00:00:00:21',
-            ipAddress: '198.51.100.111',
-            dnsServers: ['1.1.1.1', '9.9.9.9'],
+        $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
+            mac: '02:54:00:00:00:21',
             instanceType: 'virtual-machine',
-        );
+            mode: 'routed',
+            addresses: [new GuestAddress(4, '198.51.100.111', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
+            dnsServers: ['1.1.1.1', '9.9.9.9'],
+        ));
 
         $this->assertNetplanV2Config(
             yaml: $vmYaml,
@@ -313,12 +321,13 @@ final class GuestOsResolverTest extends TestCase
             expectedMacAddress: '02:54:00:00:00:21',
         );
 
-        $containerYaml = $adapter->buildRoutedNetworkConfig(
-            macAddress: '02:54:00:00:00:21',
-            ipAddress: '198.51.100.111',
-            dnsServers: ['1.1.1.1'],
+        $containerYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
+            mac: '02:54:00:00:00:21',
             instanceType: 'container',
-        );
+            mode: 'routed',
+            addresses: [new GuestAddress(4, '198.51.100.111', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
+            dnsServers: ['1.1.1.1'],
+        ));
 
         $this->assertNetplanV2Config(
             yaml: $containerYaml,
@@ -335,12 +344,13 @@ final class GuestOsResolverTest extends TestCase
             ['to' => '0.0.0.0/0', 'via' => '169.254.0.1'],
         ];
 
-        $vmYaml = $adapter->buildRoutedNetworkConfig(
-            macAddress: '02:54:00:00:00:22',
-            ipAddress: '198.51.100.112',
-            dnsServers: ['1.1.1.1'],
+        $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
+            mac: '02:54:00:00:00:22',
             instanceType: 'virtual-machine',
-        );
+            mode: 'routed',
+            addresses: [new GuestAddress(4, '198.51.100.112', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
+            dnsServers: ['1.1.1.1'],
+        ));
 
         $this->assertNetplanV2Config(
             yaml: $vmYaml,
@@ -350,12 +360,13 @@ final class GuestOsResolverTest extends TestCase
             expectedMacAddress: '02:54:00:00:00:22',
         );
 
-        $containerYaml = $adapter->buildRoutedNetworkConfig(
-            macAddress: '02:54:00:00:00:22',
-            ipAddress: '198.51.100.112',
-            dnsServers: [],
+        $containerYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
+            mac: '02:54:00:00:00:22',
             instanceType: 'container',
-        );
+            mode: 'routed',
+            addresses: [new GuestAddress(4, '198.51.100.112', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
+            dnsServers: [],
+        ));
 
         $this->assertNetplanV2Config(
             yaml: $containerYaml,
@@ -370,12 +381,14 @@ final class GuestOsResolverTest extends TestCase
         $adapter = $this->resolver->resolve('freebsd/15.1');
         $this->assertInstanceOf(BsdOsAdapter::class, $adapter);
 
-        $routedYaml = $adapter->buildRoutedNetworkConfig(
-            macAddress: '02:54:00:00:00:24',
-            ipAddress: '198.51.100.114',
-            dnsServers: ['1.1.1.1', '9.9.9.9'],
+        $routedYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
+            mac: '02:54:00:00:00:24',
             instanceType: 'virtual-machine',
-        );
+            mode: 'routed',
+            addresses: [new GuestAddress(4, '198.51.100.114', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
+            dnsServers: ['1.1.1.1', '9.9.9.9'],
+        ));
+        $this->assertNotNull($routedYaml);
 
         $parsedRouted = Yaml::parse($routedYaml);
         $this->assertIsArray($parsedRouted);
@@ -393,14 +406,14 @@ final class GuestOsResolverTest extends TestCase
         ], $vtnet0Routed['routes'] ?? null);
         $this->assertSame(['addresses' => ['1.1.1.1', '9.9.9.9']], $vtnet0Routed['nameservers'] ?? null);
 
-        $subnetYaml = $adapter->buildSubnetNetworkConfig(
-            macAddress: '02:54:00:00:00:24',
-            ipAddress: '10.241.79.50',
-            prefix: 24,
-            gateway: '10.241.79.1',
-            dnsServers: ['1.1.1.1'],
+        $subnetYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
+            mac: '02:54:00:00:00:24',
             instanceType: 'virtual-machine',
-        );
+            mode: 'bridged',
+            addresses: [new GuestAddress(4, '10.241.79.50', 24, '10.241.79.1', false)],
+            dnsServers: ['1.1.1.1'],
+        ));
+        $this->assertNotNull($subnetYaml);
 
         $parsedSubnet = Yaml::parse($subnetYaml);
         $this->assertIsArray($parsedSubnet);
