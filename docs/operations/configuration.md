@@ -148,6 +148,14 @@ Read by `HostSelector` (placement) and `HostCapacityGuard` (hard capacity limits
 
 A compute node is offered for placement only when it is active, healthy (`status=ok`), has known capacity, has the requested image, has an active IP pool with a free address, and fits the requested resources. Among eligible nodes the least loaded one is chosen.
 
+### Networking & IPAM
+Read from `backend/config/network.php`. Details: [Network Modes & Host IPAM Architecture](../features/networking.md).
+
+| Variable | Code default | In `.env.production.example` | Description |
+| :--- | :--- | :--- | :--- |
+| `NETWORK_MAX_EXCLUDED_IPS` | `1024` | `1024` | Maximum number of administrator-defined single-address entries allowed in an IP pool's `excluded_ips` list |
+| `NETWORK_IPV6_ACCEPT_RA` | `false` | `false` | Controls the `accept-ra` setting generated in `cloud-init` guest network configurations for IPv6 (`false` enforces static IPAM addressing without Router Advertisements) |
+
 ### Rate Limiting
 | Variable | Code default | In `.env.production.example` | Description |
 | :--- | :--- | :--- | :--- |

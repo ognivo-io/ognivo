@@ -317,13 +317,13 @@ Alternative flow with a pre-trusted certificate and full details: [Host Onboardi
 
 ## Known limitations
 
-- **IPv4 only.** IPAM supports IPv4 pools and allocation. IPv6 and dual-stack guests are planned for 1.1.
-- **Standalone nodes.** Each Incus endpoint is one compute node. Cross-cluster migration, cluster-wide storage pools, SSO/OIDC and object storage buckets are out of scope for 1.0.
+- **Dual-stack IPv6 only (IPv4 mandatory).** IPAM supports IPv4 and dual-stack (`IPv4 + IPv6`) pools and guest provisioning across `routed`, `bridged`, `macvlan`, and `manual` modes. IPv4 remains mandatory; IPv6-only instances, SLAAC/DHCPv6/Prefix Delegation, and per-VM `/64` routed subnets are out of scope and remain future work.
+- **Standalone nodes.** Each Incus endpoint is one compute node. Cross-cluster migration, cluster-wide storage pools, SSO/OIDC and object storage buckets are out of scope.
 - **First-party web interface only.** Browser sessions use `httpOnly`, `Secure` (in production), `SameSite=Strict` cookies (`__Host-ognivo_session` in production) with CSRF and same-origin verification. There is no public Bearer token authentication for external clients yet (Bearer tokens are rejected with `401`).
 
 ## Roadmap
 
-Planned work is tracked [`CHANGELOG.md`](CHANGELOG.md). Current priorities: finishing 1.0 (instance access provisioning, VM metrics), IPv6 IPAM, storage pool selection and more backup targets.
+Planned work is tracked in [`CHANGELOG.md`](CHANGELOG.md). Current priorities: instance access provisioning, storage pool selection, more backup targets, and future IPv6 enhancements (IPv6-only instances, SLAAC/DHCPv6, Prefix Delegation).
 
 ### Planned, not scheduled
 
