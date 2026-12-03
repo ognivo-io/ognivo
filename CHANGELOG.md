@@ -32,9 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Production OPcache & PHP-FPM Pool Tuning:** Added production `opcache.ini` (`validate_timestamps=0`, 256MB memory, 20,000 accelerated files) and `fpm-pool.conf` with configurable concurrency (`pm.max_children = ${PHP_FPM_MAX_CHILDREN:-30}`, `pm.max_requests = 1000`).
 - **Pcntl Composer Requirement:** Explicitly declared `"ext-pcntl": "*"` dependency in `backend/composer.json` for resilient Unix signal handling in long-running CLI daemons.
 
-### Changed- **Exact 
+### Changed
 
-- `MiB`/`GiB` Unit Alignment:** Standardized memory and disk sizing and hypervisor verification on exact binary units (`1 MiB = 1,048,576 bytes`, `1 GiB = 1,073,741,824 bytes`) across `VpsPlanChangeService::matchesResources()` and hypervisor drivers.
+- **Exact `MiB`/`GiB` Unit Alignment:** Standardized memory and disk sizing and hypervisor verification on exact binary units (`1 MiB = 1,048,576 bytes`, `1 GiB = 1,073,741,824 bytes`) across `VpsPlanChangeService::matchesResources()` and hypervisor drivers.
 - **Per-User Idempotency Key Scoping:** Scoped `IdempotencyMiddleware` and `idempotency_keys` lookups by `(user_id, key)` so distinct tenants using the same `Idempotency-Key` header do not collide.
 - **Single-Instance Physical Hardware Cap:** `HostCapacityGuard` now enforces that a single virtual machine or container cannot request more vCPU cores, RAM, or disk than the compute node's physical capacity (minus host reserves), even when per-node overcommit multipliers exceed `1.0x`.
 - **Auto-Discovered Onboarding Capacity & Physical Cap Validation:** Onboarding a compute node now auto-discovers hardware capacity from the hypervisor by default instead of pre-filling placeholder values. Manual capacity overrides act strictly as a cap (`<=` physical hypervisor resources); values exceeding physical hardware capacity are rejected with HTTP 422 (`messages.host.capacity_exceeds_physical`).

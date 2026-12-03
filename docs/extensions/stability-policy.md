@@ -62,7 +62,7 @@ Unlike the frozen surfaces above, experimental contracts are provided as archite
 
 - Removing or renaming any public interface, method, class, or slot ID in the frozen extension surface.
 - Adding required parameters to an existing interface method or narrowing parameter types / widening return types incompatibly.
-- Removing or renaming any of the 17 domain event names or removing/changing the type of existing payload keys.
+- Removing or renaming any of the 17 stable domain event names or removing/changing the type of existing payload keys.
 - Removing or renaming required fields in `ognivo-extension.json`.
 - Changing the webhook HMAC algorithm, signature header format (`sha256=<hex>`), or `srv_` token prefix.
 - Changing HTTP status codes or error semantics of `Idempotency-Key` handling.

@@ -96,6 +96,9 @@ If a virtual machine is still booting when the user opens the console, the initi
 3. Once the guest agent comes online, a non-disruptive banner appears above the terminal: **`"⚡ Guest agent is now online. [Switch to Shell]"`** (and live boot capture in the Boot Log tab freezes automatically).
 4. Clicking **Switch to Shell** closes the serial session and explicitly opens a new `driver: "exec"` session (`bash -l`). Ognivo **never** performs silent driver switching mid-session, so any in-progress serial login or diagnostic output is preserved until the user chooses to switch.
 
+> [!NOTE]
+> On Incus versions earlier than 6.23 (including Incus 6.0 LTS), `instance-agent-started` is not emitted and Ognivo does not poll for guest-agent readiness in the background. The terminal still falls back to the serial console during boot, but the automatic online banner does not appear; once `incus-agent` is running, click **Reconnect** (or reopen the modal) to open an `exec` shell. The Boot Log tab still freezes automatically on a `login:` prompt or at the 50 KB HEAD cap.
+
 ### Guest agent and serial console requirements
 
 - `exec` on a virtual machine needs the Incus agent running inside the guest (images with the `/agent` variant, or the agent installed manually).

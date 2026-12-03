@@ -79,7 +79,7 @@ The project does not publish tested minimums. As a starting point, plan for at l
 
 ### Incus node (optional at first)
 
-You do not need an Incus server to try Ognivo. The development stack seeds fake nodes. To manage real instances you need **Incus 6.0 LTS or newer** (LXD is experimental). See [Connect Your First Incus Node](#6-connect-your-first-incus-node).
+You do not need an Incus server to try Ognivo. The development stack seeds fake nodes. To manage real instances you need **Incus 6.0+ LTS** (LXD is experimental). Automatic live guest-agent startup detection in the web terminal requires Incus 6.23+, while earlier versions fall back to the serial console during boot until you click **Reconnect**. See [Connect Your First Incus Node](#6-connect-your-first-incus-node).
 
 ---
 
