@@ -102,7 +102,7 @@ Administrators can inspect discovered extensions and their compatibility status 
 
 | Extension Area | Purpose | Documentation |
 | --- | --- | --- |
-| **Domain Events** | React to 17 post-commit lifecycle, host, storage, and access events. | [Domain Events Catalog](./events-catalog.md) |
+| **Domain Events** | React to 17 stable domain events (lifecycle, host, storage, and access), plus 14 experimental VPS plan events, all dispatched post-commit and forwarded to webhooks. | [Domain Events Catalog](./events-catalog.md) |
 | **Service Contracts** | Swap or implement DNS, notification, billing, and backup providers. | [Service Contracts](./service-contracts.md) |
 | **Frontend Slots & Theming** | Inject UI tabs, actions, widgets, sidebar links, brand logos, and CSS tokens. | [Frontend Slots & Theming](./frontend-slots.md) |
 | **Webhooks & Service Tokens** | Subscribe external systems over signed HTTP POST and authenticate with `srv_` tokens. | [Webhooks & Service Tokens](./webhooks-and-tokens.md) |

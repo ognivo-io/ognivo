@@ -6,7 +6,7 @@ Ognivo Core provides signed outbound webhooks for event-driven external integrat
 
 ## Outbound Webhooks
 
-All 17 [Domain Events](./events-catalog.md) are automatically forwarded to matching active webhook endpoints by `App\Listeners\WebhookEventSubscriber` via queued `App\Jobs\DeliverWebhookJob` jobs. Because domain events implement `ShouldDispatchAfterCommit`, webhooks are only queued once the originating database transaction commits.
+All 17 stable domain events, plus the 14 experimental VPS plan events (all [Domain Events](./events-catalog.md) implementing `OgnivoEventInterface`), are automatically forwarded to matching active webhook endpoints by `App\Listeners\WebhookEventSubscriber` via queued `App\Jobs\DeliverWebhookJob` jobs. Because domain events implement `ShouldDispatchAfterCommit`, webhooks are only queued once the originating database transaction commits.
 
 ### Subscription Matching
 

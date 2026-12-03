@@ -6,7 +6,7 @@ Ognivo Core emits **17 stable domain events** covering instance lifecycles, comp
 
 ## Event Contract & Base Class
 
-All 17 domain events implement `App\Events\Contracts\OgnivoEventInterface` (`backend/app/Events/Contracts/OgnivoEventInterface.php`) and extend `App\Events\AbstractOgnivoEvent` (`backend/app/Events/AbstractOgnivoEvent.php`).
+All 17 stable domain events, plus the 14 experimental VPS plan events, implement `App\Events\Contracts\OgnivoEventInterface` (`backend/app/Events/Contracts/OgnivoEventInterface.php`) and extend `App\Events\AbstractOgnivoEvent` (`backend/app/Events/AbstractOgnivoEvent.php`).
 
 ### `OgnivoEventInterface`
 
@@ -44,7 +44,7 @@ Core services (such as `VmLifecycleService`, `HostNodeService`, and `VmSnapshotS
 
 ## Listening to Events in an Extension
 
-You can listen to a specific event class or subscribe to `OgnivoEventInterface` to handle all 17 domain events uniformly:
+You can listen to a specific event class or subscribe to `OgnivoEventInterface` to handle all 17 stable domain events, plus the 14 experimental VPS plan events, uniformly:
 
 ```php
 <?php
