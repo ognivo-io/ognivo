@@ -26,14 +26,20 @@ interface CidrRangeResult {
 
 interface CreateModalHelpers {
   parseIpv4ToNum: (ip: string) => number | null;
-  parseCidrPrefix: (cidr: string) => number | null;
+  parseCidrPrefix: (cidr: string, family?: 4 | 6) => number | null;
   parseCidrRange: (cidr: string) => CidrRangeResult | null;
-  calculateUsableRange: (cidr: string, networkMode: PoolNetworkMode) => UsableRangeResult | null;
-  validateGatewayField: (gatewayInput: string, cidrInput: string, mode: PoolNetworkMode) => string | null;
-  isGatewayRequiredFor: (networkMode: PoolNetworkMode, cidr: string) => boolean;
+  calculateUsableRange: (cidr: string, networkMode: PoolNetworkMode, ipVersion?: 4 | 6) => UsableRangeResult | null;
+  validateGatewayField: (
+    gatewayInput: string,
+    cidrInput: string,
+    mode: PoolNetworkMode,
+    ipVersion?: 4 | 6
+  ) => string | null;
+  isGatewayRequiredFor: (networkMode: PoolNetworkMode, cidr: string, ipVersion?: 4 | 6) => boolean;
 }
 
 interface EditPoolInput {
+  ip_version?: 4 | 6;
   network_mode?: string;
   cidr?: string;
   subnet?: string;
@@ -74,9 +80,14 @@ interface EditModeChangeResult {
 
 interface EditModalHelpers {
   parseIpv4ToNum: (ip: string) => number | null;
-  parseCidrPrefix: (cidr: string) => number | null;
+  parseCidrPrefix: (cidr: string, family?: 4 | 6) => number | null;
   parseCidrRange: (cidr: string) => CidrRangeResult | null;
-  validateGatewayField: (gatewayInput: string, cidrInput: string, mode: string) => string | null;
+  validateGatewayField: (
+    gatewayInput: string,
+    cidrInput: string,
+    mode: string,
+    ipVersion?: 4 | 6
+  ) => string | null;
   evaluateEditGatewayFlags: (pool: EditPoolInput, networkMode: string) => EditModalStateEval;
   simulateEditModeChange: (input: EditModeChangeInput) => EditModeChangeResult;
 }
@@ -125,22 +136,6 @@ function findNodeText(sourceText: string, fileName: string, predicate: (node: ts
   return sourceText.slice(match.getStart(sourceFile), match.getEnd());
 }
 
-function getTopLevelFunctionSnippet(sourceText: string, fileName: string, fnName: string): string {
-  return findNodeText(
-    sourceText,
-    fileName,
-    (node) => ts.isFunctionDeclaration(node) && node.name?.text === fnName,
-  );
-}
-
-function getTypeAliasSnippet(sourceText: string, fileName: string, typeName: string): string {
-  return findNodeText(
-    sourceText,
-    fileName,
-    (node) => ts.isTypeAliasDeclaration(node) && node.name.text === typeName,
-  );
-}
-
 function getVariableDeclarationSnippet(sourceText: string, fileName: string, varName: string): string {
   return findNodeText(
     sourceText,
@@ -179,16 +174,15 @@ function runTranspiledSnippet<T>(
   return moduleObj.exports as T;
 }
 
+const cidrUtilsBody = cidrUtilsSource
+  .replace(/^import\s+\{[^}]*\}\s+from\s+[^;]+;\s*$/m, "")
+  .replace(/\bexport\s+/g, "");
+
 function loadCreateModalHelpers(): CreateModalHelpers {
   const snippets = [
-    getTypeAliasSnippet(cidrUtilsSource, "cidrUtils.ts", "PoolNetworkMode"),
-    getTopLevelFunctionSnippet(cidrUtilsSource, "cidrUtils.ts", "parseIpv4ToNum"),
-    getTopLevelFunctionSnippet(cidrUtilsSource, "cidrUtils.ts", "parseCidrPrefix"),
-    getTopLevelFunctionSnippet(cidrUtilsSource, "cidrUtils.ts", "parseCidrRange"),
-    getTopLevelFunctionSnippet(cidrUtilsSource, "cidrUtils.ts", "calculateUsableRange"),
-    getTopLevelFunctionSnippet(cidrUtilsSource, "cidrUtils.ts", "validateGatewayField"),
-    `function isGatewayRequiredFor(networkMode: PoolNetworkMode, cidr: string): boolean {
-      const cidrPrefix = parseCidrPrefix(cidr);
+    cidrUtilsBody,
+    `function isGatewayRequiredFor(networkMode: PoolNetworkMode, cidr: string, ipVersion: IpFamily = 4): boolean {
+      const cidrPrefix = parseCidrPrefix(cidr, ipVersion);
       const isL2Mode = networkMode === "bridged" || networkMode === "macvlan";
       ${getVariableDeclarationSnippet(createModalSource, "CreateIpPoolModal.tsx", "isGatewayRequired")}
       return isGatewayRequired;
@@ -198,8 +192,8 @@ function loadCreateModalHelpers(): CreateModalHelpers {
       parseCidrPrefix,
       parseCidrRange,
       calculateUsableRange,
-      validateGatewayField: (gatewayInput: string, cidrInput: string, mode: PoolNetworkMode) =>
-        validateGatewayField(gatewayInput, cidrInput, mode, t),
+      validateGatewayField: (gatewayInput: string, cidrInput: string, mode: PoolNetworkMode, ipVersion?: IpFamily) =>
+        validateGatewayField(gatewayInput, cidrInput, mode, t, ipVersion),
       isGatewayRequiredFor,
     };`,
   ].join("\n\n");
@@ -209,12 +203,10 @@ function loadCreateModalHelpers(): CreateModalHelpers {
 
 function loadEditModalHelpers(): EditModalHelpers {
   const snippets = [
-    getTopLevelFunctionSnippet(cidrUtilsSource, "cidrUtils.ts", "parseIpv4ToNum"),
-    getTopLevelFunctionSnippet(cidrUtilsSource, "cidrUtils.ts", "parseCidrPrefix"),
-    getTopLevelFunctionSnippet(cidrUtilsSource, "cidrUtils.ts", "parseCidrRange"),
-    getTopLevelFunctionSnippet(cidrUtilsSource, "cidrUtils.ts", "validateGatewayField"),
+    cidrUtilsBody,
     `function evaluateEditGatewayFlags(
       pool: {
+        ip_version?: 4 | 6;
         cidr?: string;
         subnet?: string;
         allocated_ips?: number;
@@ -223,6 +215,7 @@ function loadEditModalHelpers(): EditModalHelpers {
       },
       networkMode: string
     ) {
+      ${getVariableDeclarationSnippet(editModalSource, "EditIpPoolModal.tsx", "ipVersion")}
       ${getVariableDeclarationSnippet(editModalSource, "EditIpPoolModal.tsx", "hasAllocations")}
       ${getVariableDeclarationSnippet(editModalSource, "EditIpPoolModal.tsx", "isL2Mode")}
       ${getVariableDeclarationSnippet(editModalSource, "EditIpPoolModal.tsx", "isGatewayLocked")}
@@ -232,7 +225,7 @@ function loadEditModalHelpers(): EditModalHelpers {
       return { hasAllocations, isL2Mode, isGatewayLocked, isGatewayRequired };
     }`,
     `function simulateEditModeChange(input: {
-      pool: { cidr?: string; subnet?: string };
+      pool: { ip_version?: 4 | 6; cidr?: string; subnet?: string };
       initialMode: string;
       initialParentInterface: string;
       initialGateway: string;
@@ -241,6 +234,7 @@ function loadEditModalHelpers(): EditModalHelpers {
       nextMode: string;
     }) {
       const pool = input.pool;
+      const ipVersion: IpFamily = pool.ip_version === 6 ? 6 : 4;
       let networkMode = input.initialMode;
       let parentInterface = input.initialParentInterface;
       let gateway = input.initialGateway;
@@ -270,8 +264,8 @@ function loadEditModalHelpers(): EditModalHelpers {
       parseIpv4ToNum,
       parseCidrPrefix,
       parseCidrRange,
-      validateGatewayField: (gatewayInput: string, cidrInput: string, mode: string) =>
-        validateGatewayField(gatewayInput, cidrInput, mode, t),
+      validateGatewayField: (gatewayInput: string, cidrInput: string, mode: string, ipVersion?: IpFamily) =>
+        validateGatewayField(gatewayInput, cidrInput, mode, t, ipVersion),
       evaluateEditGatewayFlags,
       simulateEditModeChange,
     };`,
@@ -648,11 +642,15 @@ describe("IP Pool Modals (Create & Edit) IPAM Tests", () => {
       );
       assert.match(
         editModalSource,
-        /<option\s+value="bridged"\s+disabled=\{cidrPrefix\s*===\s*31\s*\|\|\s*cidrPrefix\s*===\s*32\}>/,
+        /isL2PrefixUnsupported\s*=\s*ipVersion\s*===\s*6\s*\?\s*cidrPrefix\s*===\s*127\s*\|\|\s*cidrPrefix\s*===\s*128\s*:\s*cidrPrefix\s*===\s*31\s*\|\|\s*cidrPrefix\s*===\s*32/,
       );
       assert.match(
         editModalSource,
-        /<option\s+value="macvlan"\s+disabled=\{cidrPrefix\s*===\s*31\s*\|\|\s*cidrPrefix\s*===\s*32\}>/,
+        /<option\s+value="bridged"\s+disabled=\{isL2PrefixUnsupported\}>/,
+      );
+      assert.match(
+        editModalSource,
+        /<option\s+value="macvlan"\s+disabled=\{isL2PrefixUnsupported\}>/,
       );
     });
 
@@ -698,6 +696,87 @@ describe("IP Pool Modals (Create & Edit) IPAM Tests", () => {
       assert.equal(toRouted.networkMode, "routed");
       assert.equal(toRouted.parentInterface, "incusbr0");
       assert.equal(toRouted.gateway, "");
+    });
+  });
+
+  describe("8. IPv6 Create & Edit Modal Support & Immutability (D7)", () => {
+    it("provides EN and BG translations for IPv6 pool management, inspector, and preflight advisories", () => {
+      const ipv6Keys = [
+        "ipVersionLabel",
+        "ipVersionImmutableHint",
+        "validIpv6PrefixHint",
+        "l2ModeIpv6PrefixUnsupported",
+        "forbiddenIpv6Range",
+        "gatewayInvalidIpv6",
+        "gatewayNetworkAddress",
+        "gatewayRoutedIpv6Hint",
+        "gatewayIpv6L2Hint",
+        "poolCapacityVeryLarge",
+        "poolFreeVeryLarge",
+        "poolDetailSearchIpv6Placeholder",
+        "poolDetailIpv6LookupHint",
+        "poolDetailOutOfRange",
+        "preflightAdvisoryBadge",
+        "ipAllocationsTitle",
+        "ipFilterAll",
+      ] as const;
+
+      const enDict = dictionaries.en as Record<string, string>;
+      const bgDict = dictionaries.bg as Record<string, string>;
+
+      for (const key of ipv6Keys) {
+        assert.ok(enDict[key]?.trim().length > 0, `Missing English translation for ${key}`);
+        assert.ok(bgDict[key]?.trim().length > 0, `Missing Bulgarian translation for ${key}`);
+        assert.notEqual(bgDict[key], enDict[key], `Bulgarian translation for ${key} should be localized`);
+      }
+    });
+
+    it("supports IPv6 selection and DNS defaults in CreateIpPoolModal and disables ip_version on EditIpPoolModal", () => {
+      // Create modal has editable ipVersion selector, switches DNS defaults, and submits ip_version
+      assert.match(createModalSource, /const\s+\[ipVersion,\s*setIpVersion\]\s*=\s*useState<IpFamily>\(4\)/);
+      assert.match(createModalSource, /handleIpVersionChange/);
+      assert.match(createModalSource, /ip_version:\s*ipVersion/);
+      assert.match(createModalSource, /DEFAULT_DNS_SERVERS_V6/);
+
+      // Edit modal derives ipVersion from pool, renders a disabled selector, and never submits ip_version
+      assert.match(editModalSource, /const\s+ipVersion:\s*IpFamily\s*=\s*pool\.ip_version\s*===\s*6\s*\?\s*6\s*:\s*4/);
+      assert.match(editModalSource, /<select[\s\S]*?value=\{ipVersion\}[\s\S]*?disabled/);
+      assert.match(editModalSource, /t\("ipVersionImmutableHint"\)/);
+    });
+
+    it("enforces IPv6 gateway rules and mode switching in Create and Edit modal helpers", () => {
+      assert.equal(createHelpers.isGatewayRequiredFor("routed", "2001:db8:100::/64", 6), false);
+      assert.equal(createHelpers.isGatewayRequiredFor("manual", "2001:db8:100::/64", 6), false);
+      assert.equal(createHelpers.isGatewayRequiredFor("bridged", "2001:db8:100::/64", 6), true);
+      assert.equal(createHelpers.isGatewayRequiredFor("macvlan", "2001:db8:100::/64", 6), true);
+
+      // Link-local gateway allowed for bridged/macvlan/manual IPv6 pools
+      assert.equal(createHelpers.validateGatewayField("fe80::1", "2001:db8:100::/64", "bridged", 6), null);
+      assert.equal(editHelpers.validateGatewayField("fe80::1", "2001:db8:100::/64", "macvlan", 6), null);
+      assert.equal(
+        createHelpers.validateGatewayField("fe80::1", "2001:db8:100::/64", "routed", 6),
+        "forbiddenIpv6Range"
+      );
+
+      // Edit modal gateway lock when IPv6 L2 pool has allocations
+      const v6Locked = editHelpers.evaluateEditGatewayFlags(
+        { ip_version: 6, cidr: "2001:db8:100::/64", utilization: { allocated: 1, cooling: 0 } },
+        "bridged"
+      );
+      assert.equal(v6Locked.hasAllocations, true);
+      assert.equal(v6Locked.isGatewayLocked, true);
+      assert.equal(v6Locked.isGatewayRequired, false);
+
+      // Edit modal mode switch to bridged fills IPv6 default gateway using BigInt range
+      const v6ToBridged = editHelpers.simulateEditModeChange({
+        pool: { ip_version: 6, cidr: "2001:db8:100::/64" },
+        initialMode: "routed",
+        initialParentInterface: "eth0",
+        initialGateway: "",
+        nextMode: "bridged",
+      });
+      assert.equal(v6ToBridged.networkMode, "bridged");
+      assert.equal(v6ToBridged.gateway, "2001:db8:100::1");
     });
   });
 });

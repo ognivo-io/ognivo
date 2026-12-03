@@ -53,6 +53,7 @@ export interface TenantHost {
   is_active: boolean;
   status?: HostState;
   max_instance?: HostMaxInstanceLimits;
+  ip_families_available?: (4 | 6)[];
 }
 
 export interface HostDiscoveredNetwork {
@@ -225,9 +226,27 @@ export interface VmNetworkSettings {
   mode?: string | null;
 }
 
+export interface VmNetworkAddress {
+  family: 4 | 6;
+  address: string;
+  status: string | null;
+  prefix: number | null;
+  gateway: string | null;
+}
+
+export interface VmNetworkFamilySettings {
+  prefix: number | null;
+  gateway: string | null;
+  dns: string[];
+  mode: string | null;
+}
+
 export interface VmNetwork {
   primary: VmNetworkPrimary;
+  addresses?: VmNetworkAddress[];
   settings: VmNetworkSettings;
+  settings_by_family?: Record<string, VmNetworkFamilySettings>;
+  summary_status?: string | null;
   observed_at: string | null;
 }
 
@@ -263,6 +282,7 @@ export interface VirtualMachine {
   ipv6_address: string | null;
   mac_address?: string | null;
   network_status?: VmNetworkStatus | null;
+  ipv6_network_status?: string | null;
   network?: VmNetwork;
   created_at: string;
   updated_at: string;
@@ -360,6 +380,24 @@ export interface MetaPaginatedResponse<T> {
   meta: PaginationMeta;
 }
 
+export interface IpPoolUtilization {
+  total: number;
+  allocated: number;
+  cooling: number;
+  free: number;
+  percent: number;
+  has_free: boolean;
+  capped: boolean;
+}
+
+export interface TenantIpPool {
+  id: number;
+  name: string;
+  host_id: number | null;
+  ip_version: 4 | 6;
+  free: boolean;
+}
+
 export interface IpPool {
   id: number;
   name: string;
@@ -372,7 +410,7 @@ export interface IpPool {
   gateway?: string | null;
   dns_servers?: string[] | null;
   excluded_ips?: string[] | null;
-  ip_version?: number;
+  ip_version?: 4 | 6;
   is_public?: boolean;
   active?: boolean;
   cooldown_seconds?: number;
@@ -381,13 +419,7 @@ export interface IpPool {
   vlan_id?: number | null;
   description?: string | null;
   free?: boolean;
-  utilization?: {
-    total: number;
-    allocated: number;
-    cooling: number;
-    free: number;
-    percent: number;
-  };
+  utilization?: IpPoolUtilization;
   total_ips?: number;
   total_usable?: number;
   free_ips?: number;
@@ -396,6 +428,7 @@ export interface IpPool {
 }
 
 export type IpPoolAddressState = "free" | "allocated" | "cooling" | "excluded";
+export type IpPoolAddressEntryState = IpPoolAddressState | "out_of_range";
 
 export interface IpPoolAddressAllocation {
   id: number;
@@ -409,7 +442,7 @@ export interface IpPoolAddressAllocation {
 
 export interface IpPoolAddressEntry {
   ip: string;
-  state: IpPoolAddressState;
+  state: IpPoolAddressEntryState;
   is_gateway: boolean;
   cooldown_remaining_seconds: number;
   allocation: IpPoolAddressAllocation | null;
@@ -421,6 +454,13 @@ export interface IpPoolAddressesResponse {
   meta: PaginationMeta;
 }
 
+export interface PreflightCheck {
+  name: string;
+  ok: boolean;
+  hint: string;
+  advisory?: boolean;
+}
+
 export interface IpAllocation {
   id: number;
   pool_id: number;
@@ -428,6 +468,7 @@ export interface IpAllocation {
   user_id: number | null;
   address: string;
   ip_string?: string;
+  ip_version?: 4 | 6;
   mac_address: string;
   status: "allocated" | "cooling";
   cooldown_remaining_seconds?: number;

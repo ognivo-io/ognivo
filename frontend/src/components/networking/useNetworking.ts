@@ -10,6 +10,7 @@ export interface UseNetworkingParams {
   sessionUserId?: number | null;
   userId?: number | null;
   hostId?: number | null;
+  ipVersion?: 4 | 6 | null;
   status?: string | null;
   search?: string | null;
   perPage?: number;
@@ -21,14 +22,17 @@ export function useNetworking({
   sessionUserId = null,
   userId = null,
   hostId = null,
+  ipVersion,
   status = null,
   search = null,
   perPage = 10,
   enabled = true,
   isAdmin = false,
 }: UseNetworkingParams = {}) {
+  const [localIpVersion, setLocalIpVersion] = useState<4 | 6 | null>(null);
+  const activeIpVersion = ipVersion !== undefined ? ipVersion : localIpVersion;
   const normalizedStatus = normalizeIpStatusFilter(status);
-  const filterKey = JSON.stringify([sessionUserId, userId, hostId, normalizedStatus, search]);
+  const filterKey = JSON.stringify([sessionUserId, userId, hostId, activeIpVersion, normalizedStatus, search]);
   const [prevFilterKey, setPrevFilterKey] = useState<string>(filterKey);
   const [ipsPage, setIpsPage] = useState<number>(1);
   const [poolsPage, setPoolsPage] = useState<number>(1);
@@ -50,8 +54,8 @@ export function useNetworking({
 
   const ipsCacheKey = useMemo(() => {
     if (!enabled) return null;
-    return `uSession:${sessionUserId ?? "anon"}:ips:u${userId ?? ""}:h${hostId ?? ""}:s${normalizedStatus ?? ""}:q${search ?? ""}:p${ipsPage}:pp${perPage}`;
-  }, [enabled, sessionUserId, userId, hostId, normalizedStatus, search, ipsPage, perPage]);
+    return `uSession:${sessionUserId ?? "anon"}:ips:u${userId ?? ""}:h${hostId ?? ""}:v${activeIpVersion ?? ""}:s${normalizedStatus ?? ""}:q${search ?? ""}:p${ipsPage}:pp${perPage}`;
+  }, [enabled, sessionUserId, userId, hostId, activeIpVersion, normalizedStatus, search, ipsPage, perPage]);
 
   const poolsCacheKey = useMemo(() => {
     if (!poolsEnabled) return null;
@@ -64,6 +68,7 @@ export function useNetworking({
         {
           user_id: userId,
           host_id: hostId,
+          ip_version: activeIpVersion,
           status: normalizedStatus,
           search: search?.trim() || null,
           page: ipsPage,
@@ -71,7 +76,7 @@ export function useNetworking({
         },
         { signal }
       ),
-    [userId, hostId, normalizedStatus, search, ipsPage, perPage]
+    [userId, hostId, activeIpVersion, normalizedStatus, search, ipsPage, perPage]
   );
 
   const poolsFetcher = useCallback(
@@ -225,6 +230,8 @@ export function useNetworking({
     ipsPage,
     setIpsPage,
     ipsMeta,
+    ipVersionFilter: activeIpVersion,
+    setIpVersionFilter: setLocalIpVersion,
     pools,
     loadingPools,
     poolsPage,

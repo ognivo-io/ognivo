@@ -1,10 +1,15 @@
 export default {
   networkingTitle: "IPAM & Network Management",
-  networkingSubtitle: "IPv4 address pools and IPAM allocations",
+  networkingSubtitle: "IPv4 & IPv6 address pools and IPAM allocations",
   colAttachedVm: "Attached Workload",
   releaseIp: "Release IP",
   statusFloating: "Allocated",
   confirmRelease: "Are you sure you want to release IP address",
   loadingIps: "Loading IP allocations...",
   saving: "Saving...",
+  ipAllocationsTitle: "IP Allocations",
+  ipFilterAll: "All",
+  ipVersionFilterLabel: "IP Family",
+  noFilteredIpAllocations: "No matching IP allocations",
+  noFilteredIpAllocationsDesc: "No IP allocations match the selected IP version filter on this page.",
 }

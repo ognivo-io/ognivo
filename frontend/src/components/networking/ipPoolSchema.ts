@@ -1,23 +1,37 @@
 import {
-  type PoolNetworkMode,
+  calculateIpv6UsableRange,
+  IPV4_LINK_LOCAL_ERROR,
+  isForbiddenIpv6,
+  isForbiddenIpv6Cidr,
+  isValidIpAddress,
   parseCidrPrefix,
   parseCidrRange,
+  parseIpv4ToNum,
+  parseIpv6CidrRange,
+  parseIpv6ToBigInt,
   validateGatewayField,
+  type IpFamily,
+  type PoolNetworkMode,
 } from "./cidrUtils.ts";
-import type { TranslationKey } from "@/lib/i18n/I18nContext";
+
+type TranslationKey = string;
 
 /** Minimum allowed cooldown (quarantine) in seconds. */
 export const MIN_COOLDOWN_SECONDS = 60;
+
+/** Maximum allowed excluded IP entries per pool. */
+export const MAX_EXCLUDED_IPS = 1024;
 
 export type IpPoolFormMode = "create" | "edit";
 
 export interface IpPoolFormValues {
   /**
    * Form context:
-   * - "create" (default): requires hostId and validates/submits cidr; preserves Create payload semantics.
-   * - "edit": treats host_id and cidr as immutable; skips gateway validation when locked and preserves Edit payload semantics.
+   * - "create" (default): requires hostId and validates/submits cidr & ipVersion; preserves Create payload semantics.
+   * - "edit": treats host_id, cidr, and ip_version as immutable; skips gateway validation when locked and preserves Edit payload semantics.
    */
   mode?: IpPoolFormMode;
+  ipVersion?: IpFamily;
   name: string;
   hostId?: number | null;
   cidr: string;
@@ -39,6 +53,7 @@ export interface IpPoolFormValues {
 
 export interface CreateIpPoolCommonPayload {
   name: string;
+  ip_version?: IpFamily;
   first_usable?: string;
   last_usable?: string;
   parent_interface?: string;
@@ -89,19 +104,7 @@ export function parseExcludedIps(str: string): string[] {
 }
 
 /**
- * Validate IP pool form fields and return a field-error map compatible with modal `fieldErrors`.
- *
- * Documented differences between CreateIpPoolModal and EditIpPoolModal (not silently unified):
- * 1. `host_id`: Create requires `selectedHostId`; Edit treats host node as immutable and omits it.
- * 2. `cidr`: Create has an editable required `cidr` input; Edit reads immutable `pool.cidr || pool.subnet`.
- *    (Neither modal's handleSubmit currently checks `parseCidrRange` directly, relying on backend validation;
- *    this schema validates `parseCidrPrefix`/`parseCidrRange` when CIDR is provided or required in create mode.)
- * 3. `gateway`: Create always calls `validateGatewayField`; Edit skips it when `isGatewayLocked`
- *    (`hasAllocations && isL2Mode`).
- * 4. `name` and `cooldown_seconds`: Currently enforced only via HTML input attributes (`required`, `min={0}`)
- *    in both modals rather than inside `handleSubmit`; collected here for consistent validation.
- * 5. Execution flow: Both modals currently short-circuit on the first JS validation failure, whereas
- *    `validateIpPoolForm` collects all field errors into `Record<string, string[]>`.
+ * Validate IP pool form fields for IPv4 or IPv6 and return a field-error map compatible with modal `fieldErrors`.
  */
 export function validateIpPoolForm(
   values: IpPoolFormValues,
@@ -109,6 +112,7 @@ export function validateIpPoolForm(
 ): Record<string, string[]> {
   const errors: Record<string, string[]> = {};
   const formMode: IpPoolFormMode = values.mode ?? "create";
+  const ipVersion: IpFamily = values.ipVersion === 6 ? 6 : 4;
 
   if (!values.name.trim()) {
     errors.name = [t("poolNameRequired")];
@@ -126,18 +130,112 @@ export function validateIpPoolForm(
 
   const trimmedCidr = values.cidr.trim();
   const isL2Mode = values.networkMode === "bridged" || values.networkMode === "macvlan";
-  const cidrPrefix = parseCidrPrefix(trimmedCidr);
-  const cidrRange = parseCidrRange(trimmedCidr);
 
-  // Difference: Create treats CIDR as an editable required field; Edit reads immutable pool.cidr/subnet.
-  if (!trimmedCidr) {
-    if (formMode === "create") {
+  const ipv4Range = ipVersion === 4 ? parseCidrRange(trimmedCidr) : null;
+  const cidrPrefix = ipVersion === 4 ? parseCidrPrefix(trimmedCidr, 4) : null;
+  const ipv6Range = ipVersion === 6 ? parseIpv6CidrRange(trimmedCidr) : null;
+  const ipv6Prefix = ipVersion === 6 ? parseCidrPrefix(trimmedCidr, 6) : null;
+
+  if (ipVersion === 4) {
+    if (!trimmedCidr) {
+      if (formMode === "create") {
+        errors.cidr = [t("validIpv4PrefixHint")];
+      }
+    } else if (cidrPrefix === null || ipv4Range === null) {
       errors.cidr = [t("validIpv4PrefixHint")];
+    } else if ((ipv4Range.network >>> 16) === 0xa9fe || (ipv4Range.broadcast >>> 16) === 0xa9fe) {
+      errors.cidr = [IPV4_LINK_LOCAL_ERROR];
+    } else if (isL2Mode && (cidrPrefix === 31 || cidrPrefix === 32)) {
+      errors.cidr = [t("l2ModePrefixUnsupported")];
     }
-  } else if (cidrPrefix === null || cidrRange === null) {
-    errors.cidr = [t("validIpv4PrefixHint")];
-  } else if (isL2Mode && (cidrPrefix === 31 || cidrPrefix === 32)) {
-    errors.cidr = [t("l2ModePrefixUnsupported")];
+  } else {
+    if (!trimmedCidr) {
+      if (formMode === "create") {
+        errors.cidr = [t("validIpv6PrefixHint")];
+      }
+    } else if (ipv6Prefix === null || ipv6Range === null) {
+      errors.cidr = [t("validIpv6PrefixHint")];
+    } else if (isForbiddenIpv6Cidr(ipv6Range.network, ipv6Range.last)) {
+      errors.cidr = [t("forbiddenIpv6Range")];
+    } else if (isL2Mode && ipv6Prefix > 126) {
+      errors.cidr = [t("l2ModeIpv6PrefixUnsupported")];
+    }
+  }
+
+  // Validate optional first_usable / last_usable bounds
+  const trimmedFirst = values.firstUsable?.trim() ?? "";
+  const trimmedLast = values.lastUsable?.trim() ?? "";
+
+  if (ipVersion === 4) {
+    let firstNum: number | null = null;
+    let lastNum: number | null = null;
+    if (trimmedFirst !== "") {
+      firstNum = parseIpv4ToNum(trimmedFirst);
+      if (firstNum === null) {
+        errors.first_usable = [t("firstUsableInvalidIpv4")];
+      } else if ((firstNum >>> 16) === 0xa9fe) {
+        errors.first_usable = [IPV4_LINK_LOCAL_ERROR];
+      }
+    }
+    if (trimmedLast !== "") {
+      lastNum = parseIpv4ToNum(trimmedLast);
+      if (lastNum === null) {
+        errors.last_usable = [t("lastUsableInvalidIpv4")];
+      } else if ((lastNum >>> 16) === 0xa9fe) {
+        errors.last_usable = [IPV4_LINK_LOCAL_ERROR];
+      }
+    }
+    if (
+      firstNum !== null &&
+      lastNum !== null &&
+      !errors.first_usable &&
+      !errors.last_usable &&
+      firstNum > lastNum
+    ) {
+      errors.first_usable = [t("firstUsableGreaterThanLast")];
+    }
+  } else {
+    const defaultRange =
+      trimmedCidr !== "" && ipv6Range !== null
+        ? calculateIpv6UsableRange(trimmedCidr, values.networkMode as PoolNetworkMode)
+        : null;
+    const minAllowed = defaultRange ? parseIpv6ToBigInt(defaultRange.first) : null;
+    const maxAllowed = defaultRange ? parseIpv6ToBigInt(defaultRange.last) : null;
+
+    let firstBig: bigint | null = null;
+    let lastBig: bigint | null = null;
+
+    if (trimmedFirst !== "") {
+      firstBig = parseIpv6ToBigInt(trimmedFirst);
+      if (firstBig === null) {
+        errors.first_usable = [t("firstUsableInvalidIpv6")];
+      } else if (isForbiddenIpv6(firstBig)) {
+        errors.first_usable = [t("forbiddenIpv6Range")];
+      } else if (minAllowed !== null && maxAllowed !== null && (firstBig < minAllowed || firstBig > maxAllowed)) {
+        errors.first_usable = [t("firstUsableOutsideCidr")];
+      }
+    }
+
+    if (trimmedLast !== "") {
+      lastBig = parseIpv6ToBigInt(trimmedLast);
+      if (lastBig === null) {
+        errors.last_usable = [t("lastUsableInvalidIpv6")];
+      } else if (isForbiddenIpv6(lastBig)) {
+        errors.last_usable = [t("forbiddenIpv6Range")];
+      } else if (minAllowed !== null && maxAllowed !== null && (lastBig < minAllowed || lastBig > maxAllowed)) {
+        errors.last_usable = [t("lastUsableOutsideCidr")];
+      }
+    }
+
+    if (
+      firstBig !== null &&
+      lastBig !== null &&
+      !errors.first_usable &&
+      !errors.last_usable &&
+      firstBig > lastBig
+    ) {
+      errors.first_usable = [t("firstUsableGreaterThanLast")];
+    }
   }
 
   // Difference: Edit skips gateway validation when isGatewayLocked (hasAllocations && isL2Mode).
@@ -150,10 +248,54 @@ export function validateIpPoolForm(
       values.gateway,
       values.cidr,
       values.networkMode,
-      t
+      t,
+      ipVersion
     );
     if (gatewayErr) {
       errors.gateway = [gatewayErr];
+    }
+  }
+
+  // Validate excluded IPs (max 1024, family-consistent, non-forbidden, inside CIDR for IPv6)
+  const parsedExcluded = parseExcludedIps(values.excludedIps);
+  if (parsedExcluded.length > MAX_EXCLUDED_IPS) {
+    errors.excluded_ips = [t("excludedIpsMaxExceeded")];
+  } else {
+    for (const entry of parsedExcluded) {
+      if (ipVersion === 4) {
+        const v4 = parseIpv4ToNum(entry);
+        if (v4 === null) {
+          errors.excluded_ips = [t("excludedIpsInvalidIpv4")];
+          break;
+        }
+        if ((v4 >>> 16) === 0xa9fe) {
+          errors.excluded_ips = [IPV4_LINK_LOCAL_ERROR];
+          break;
+        }
+      } else {
+        const v6 = parseIpv6ToBigInt(entry);
+        if (v6 === null) {
+          errors.excluded_ips = [t("excludedIpsInvalidIpv6")];
+          break;
+        }
+        if (isForbiddenIpv6(v6)) {
+          errors.excluded_ips = [t("forbiddenIpv6Range")];
+          break;
+        }
+        if (ipv6Range !== null && (v6 < ipv6Range.network || v6 > ipv6Range.last)) {
+          errors.excluded_ips = [t("excludedIpsOutsideCidr")];
+          break;
+        }
+      }
+    }
+  }
+
+  // Validate DNS servers (mixed IPv4/IPv6 families are permitted)
+  const parsedDns = parseDnsServers(values.dnsServers);
+  for (const entry of parsedDns) {
+    if (!isValidIpAddress(entry)) {
+      errors.dns_servers = [t("dnsServersInvalidIp")];
+      break;
     }
   }
 
@@ -168,15 +310,6 @@ export function validateIpPoolForm(
 /**
  * Build the common subset of API payload fields shared by CreateIpPoolModal and EditIpPoolModal.
  * Modal-exclusive fields (`host_id` and `cidr` on Create; `active` on Edit) are omitted.
- *
- * Documented Create vs Edit payload differences preserved via `values.mode`:
- * 1. `name`: both Create and Edit send `name.trim()`.
- * 2. `parent_interface`: Create omits the field when `networkMode === "manual"`; Edit sends `""`.
- * 3. `network_mode`: Create always sends `networkMode`; Edit omits it when `hasAllocations` is true.
- * 4. `gateway`: Create sends `undefined` when empty; Edit omits when `isGatewayLocked` and sends `null` when empty.
- * 5. `dns_servers` / `excluded_ips`: Create sends `undefined` for empty lists; Edit always sends arrays (including `[]`).
- * 6. `description`: Create sends `undefined` when empty; Edit sends `null` when empty.
- * 7. `cooldown_seconds`: values below 60 or invalid fall back to 300.
  */
 export function buildIpPoolPayload(
   values: IpPoolFormValues & { mode?: "create" }
@@ -221,6 +354,7 @@ export function buildIpPoolPayload(values: IpPoolFormValues): IpPoolCommonPayloa
 
   return {
     name: values.name.trim(),
+    ...(values.ipVersion !== undefined ? { ip_version: values.ipVersion } : {}),
     first_usable: firstUsable,
     last_usable: lastUsable,
     ...(values.networkMode !== "manual" ? { parent_interface: trimmedParentInterface } : {}),

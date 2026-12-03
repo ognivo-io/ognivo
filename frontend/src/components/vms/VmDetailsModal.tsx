@@ -8,6 +8,8 @@ import {
   Box,
   Pause,
   AlertCircle,
+  Copy,
+  Check,
 } from "lucide-react";
 import { VirtualMachine, User } from "@/lib/api";
 import { vmsApi } from "@/lib/api/vms";
@@ -154,6 +156,21 @@ export function VmDetailsModal({
   // Handle escape key
   useModalEscape(onClose, isOpen);
 
+  const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!copiedAddress) return;
+    const timer = setTimeout(() => setCopiedAddress(null), 2000);
+    return () => clearTimeout(timer);
+  }, [copiedAddress]);
+
+  const handleCopyAddress = useCallback((address: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(address);
+    }
+    setCopiedAddress(address);
+  }, []);
+
   if (!isOpen || !vm) return null;
 
   const isHostUnavailable = Boolean(vm.host && vm.host.status !== "ok");
@@ -247,6 +264,34 @@ export function VmDetailsModal({
     return action.label;
   };
 
+  const v4Entry = vm.network?.addresses?.find((a) => a.family === 4);
+  const v6Entry = vm.network?.addresses?.find((a) => a.family === 6);
+  const v4Address = v4Entry?.address ?? vm.network?.primary?.address ?? vm.ipv4_address ?? null;
+  const v6Address = v6Entry?.address ?? vm.ipv6_address ?? null;
+  const isDualStack = Boolean(v6Address);
+
+  const v4Status =
+    vm.network_status ??
+    v4Entry?.status ??
+    vm.network?.primary?.status ??
+    (v4Address ? "assigned" : "unassigned");
+  const v6Status = vm.ipv6_network_status ?? v6Entry?.status ?? (v6Address ? "assigned" : "unassigned");
+
+  const getStatusDotClass = (status: string): string => {
+    switch (status.toLowerCase()) {
+      case "observed":
+        return "bg-emerald-500";
+      case "mismatch":
+        return "bg-red-500";
+      case "waiting":
+      case "assigned":
+      case "unverified":
+        return "bg-amber-500";
+      default:
+        return "bg-zinc-400";
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
@@ -275,19 +320,84 @@ export function VmDetailsModal({
                   {vm.instance_type}
                 </span>
               </div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 flex items-center space-x-2">
-                <span>{vm.os_image_alias || vm.os_image.replace("images:", "")}</span>
-                <span>&bull;</span>
-                <span className="font-mono">
-                  {vm.network?.primary?.address ?? vm.ipv4_address ?? "No IP"}
-                </span>
-                {vm.host?.name && (
-                  <>
-                    <span>&bull;</span>
-                    <span>{vm.host.name}</span>
-                  </>
-                )}
-              </p>
+              {isDualStack ? (
+                <div
+                  data-testid="vm-details-header-dual-stack"
+                  className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1"
+                >
+                  <span>{vm.os_image_alias || vm.os_image.replace("images:", "")}</span>
+                  {v4Address && (
+                    <>
+                      <span>&bull;</span>
+                      <span className="inline-flex items-center gap-1 font-mono">
+                        <span className={`w-1.5 h-1.5 rounded-full ${getStatusDotClass(v4Status)}`} />
+                        <span className="text-[10px] font-sans font-semibold text-blue-600 dark:text-blue-400">
+                          {t("ipVersionIpv4")}
+                        </span>
+                        <span>{v4Address}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyAddress(v4Address)}
+                          title={copiedAddress === v4Address ? t("ipCopied") : t("copyIp")}
+                          aria-label={t("copyIp")}
+                          className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition"
+                        >
+                          {copiedAddress === v4Address ? (
+                            <Check className="w-3 h-3 text-emerald-500" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
+                      </span>
+                    </>
+                  )}
+                  {v6Address && (
+                    <>
+                      <span>&bull;</span>
+                      <span className="inline-flex items-center gap-1 font-mono">
+                        <span className={`w-1.5 h-1.5 rounded-full ${getStatusDotClass(v6Status)}`} />
+                        <span className="text-[10px] font-sans font-semibold text-teal-600 dark:text-teal-400">
+                          {t("ipVersionIpv6")}
+                        </span>
+                        <span>{v6Address}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyAddress(v6Address)}
+                          title={copiedAddress === v6Address ? t("ipCopied") : t("copyIp")}
+                          aria-label={t("copyIp")}
+                          className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition"
+                        >
+                          {copiedAddress === v6Address ? (
+                            <Check className="w-3 h-3 text-emerald-500" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
+                      </span>
+                    </>
+                  )}
+                  {vm.host?.name && (
+                    <>
+                      <span>&bull;</span>
+                      <span>{vm.host.name}</span>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 flex items-center space-x-2">
+                  <span>{vm.os_image_alias || vm.os_image.replace("images:", "")}</span>
+                  <span>&bull;</span>
+                  <span className="font-mono">
+                    {vm.network?.primary?.address ?? vm.ipv4_address ?? "No IP"}
+                  </span>
+                  {vm.host?.name && (
+                    <>
+                      <span>&bull;</span>
+                      <span>{vm.host.name}</span>
+                    </>
+                  )}
+                </p>
+              )}
             </div>
           </div>
 

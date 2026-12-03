@@ -68,4 +68,7 @@ export default {
   noGlobalSnapshotsTitle: "Няма намерени снимки",
   noGlobalSnapshotsDesc: "Няма снимки, отговарящи на текущите филтри, или все още не са направени такива.",
   snapshotsUnit: "снимки",
+  networkAddresses: "IP Адреси",
+  networkPrefix: "Префикс",
+  networkSummaryStatus: "Общ мрежов статус",
 }

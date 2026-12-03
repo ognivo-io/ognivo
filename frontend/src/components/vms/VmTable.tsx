@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import {
   Play,
   Square,
@@ -18,6 +18,8 @@ import {
   Box,
   Camera,
   Activity,
+  Copy,
+  Check,
 } from "lucide-react";
 import { VirtualMachine } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -226,6 +228,167 @@ function renderIpNetworkStatus(vm: VirtualMachine, t: TranslateFn) {
   );
 }
 
+function getCompactFamilyStatusMeta(
+  status: string,
+  isManual: boolean,
+  t: TranslateFn
+): { dotClass: string; chipClass: string; label: string; hint?: string } {
+  const normalized = status.toLowerCase();
+  if (isManual && normalized !== "observed") {
+    return {
+      dotClass: "bg-amber-500",
+      chipClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+      label: t("networkOperatorManaged"),
+      hint: t("networkOperatorManagedHint"),
+    };
+  }
+  switch (normalized) {
+    case "observed":
+      return {
+        dotClass: "bg-emerald-500",
+        chipClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+        label: t("networkStatusObserved"),
+      };
+    case "assigned":
+      return {
+        dotClass: "bg-amber-400 animate-pulse",
+        chipClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+        label: t("networkStatusAssigned"),
+        hint: t("networkStatusAssignedHint"),
+      };
+    case "waiting":
+      return {
+        dotClass: "bg-amber-400 animate-pulse",
+        chipClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+        label: t("networkStatusWaiting"),
+        hint: t("networkStatusWaitingHint"),
+      };
+    case "unverified":
+      return {
+        dotClass: "bg-amber-500",
+        chipClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+        label: t("networkStatusUnverified"),
+        hint: t("networkStatusUnverifiedHint"),
+      };
+    case "mismatch":
+      return {
+        dotClass: "bg-red-500",
+        chipClass: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",
+        label: t("networkStatusMismatch"),
+        hint: t("networkStatusMismatchHint"),
+      };
+    case "unassigned":
+    default:
+      return {
+        dotClass: "bg-zinc-400",
+        chipClass: "bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700",
+        label: t("networkStatusUnassigned"),
+      };
+  }
+}
+
+function renderDualStackOrLegacyIpCell(
+  vm: VirtualMachine,
+  t: TranslateFn,
+  copiedAddress: string | null,
+  onCopyAddress: (address: string) => void
+) {
+  const v4Entry = vm.network?.addresses?.find((a) => a.family === 4);
+  const v6Entry = vm.network?.addresses?.find((a) => a.family === 6);
+  const v6Address = v6Entry?.address ?? vm.ipv6_address;
+
+  if (!v6Address) {
+    return renderIpNetworkStatus(vm, t);
+  }
+
+  const v4Address = v4Entry?.address ?? vm.network?.primary?.address ?? vm.ipv4_address;
+  const v4Status =
+    vm.network_status ??
+    v4Entry?.status ??
+    vm.network?.primary?.status ??
+    (v4Address ? "assigned" : "unassigned");
+  const v6Status =
+    vm.ipv6_network_status ??
+    v6Entry?.status ??
+    (v6Address ? "assigned" : "unassigned");
+
+  const mode4 = vm.network?.settings_by_family?.["4"]?.mode ?? vm.network?.settings?.mode;
+  const mode6 = vm.network?.settings_by_family?.["6"]?.mode ?? vm.network?.settings?.mode;
+
+  const rows: Array<{
+    family: 4 | 6;
+    label: string;
+    address: string;
+    status: string;
+    isManual: boolean;
+  }> = [];
+
+  if (v4Address) {
+    rows.push({
+      family: 4,
+      label: t("ipVersionIpv4"),
+      address: v4Address,
+      status: v4Status,
+      isManual: mode4 === "manual",
+    });
+  }
+
+  rows.push({
+    family: 6,
+    label: t("ipVersionIpv6"),
+    address: v6Address,
+    status: v6Status,
+    isManual: mode6 === "manual",
+  });
+
+  return (
+    <div className="flex flex-col gap-1.5" data-testid={`vm-table-dual-stack-${vm.id}`}>
+      {rows.map((row) => {
+        const meta = getCompactFamilyStatusMeta(row.status, row.isManual, t);
+        const isCopied = copiedAddress === row.address;
+        return (
+          <div key={row.family} className="flex items-center gap-1.5" title={meta.hint}>
+            <span className={`w-2 h-2 rounded-full flex-shrink-0 ${meta.dotClass}`} />
+            <span
+              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold border flex-shrink-0 ${
+                row.family === 6
+                  ? "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/20"
+                  : "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20"
+              }`}
+            >
+              {row.label}
+            </span>
+            <span
+              className="font-mono text-xs text-gray-900 dark:text-gray-100 max-w-[230px] truncate"
+              title={row.address}
+            >
+              {row.address}
+            </span>
+            <button
+              type="button"
+              onClick={() => onCopyAddress(row.address)}
+              title={isCopied ? t("ipCopied") : t("copyIp")}
+              aria-label={t("copyIp")}
+              className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition flex-shrink-0"
+            >
+              {isCopied ? (
+                <Check className="w-3.5 h-3.5 text-emerald-500" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+            </button>
+            <span
+              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-sans font-medium border flex-shrink-0 ${meta.chipClass}`}
+            >
+              {meta.label}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 interface VmTableRowProps {
   vm: VirtualMachine;
   isAdmin?: boolean;
@@ -248,6 +411,20 @@ export const VmTableRow = React.memo(function VmTableRow({
   onOpenDetails,
 }: VmTableRowProps) {
   const { t } = useI18n();
+  const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!copiedAddress) return;
+    const timer = setTimeout(() => setCopiedAddress(null), 2000);
+    return () => clearTimeout(timer);
+  }, [copiedAddress]);
+
+  const handleCopyAddress = useCallback((address: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(address);
+    }
+    setCopiedAddress(address);
+  }, []);
   const statusLower = vm.status.toLowerCase();
   const isRunning = statusLower === "running";
   const isStopped = statusLower === "stopped";
@@ -437,7 +614,7 @@ export const VmTableRow = React.memo(function VmTableRow({
       </td>
 
       <td className="px-4 sm:px-6 py-3.5 font-mono text-xs whitespace-nowrap">
-        {renderIpNetworkStatus(vm, t)}
+        {renderDualStackOrLegacyIpCell(vm, t, copiedAddress, handleCopyAddress)}
       </td>
 
       <td className="px-4 sm:px-6 py-3.5 whitespace-nowrap">

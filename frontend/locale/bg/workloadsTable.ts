@@ -48,4 +48,8 @@ export default {
   hostUnreachableTooltip: "Сървърът на тази инстанция е недостъпен. Всички действия са блокирани.",
   hostUnavailable: "Нодът е недостъпен",
   hostUnavailableTooltip: "Сървърът на тази инстанция е недостъпен или не е доверен. Всички действия са блокирани.",
+  ipCopied: "Копирано",
+  networkStatusAssignedHint: "Конфигуриране на мрежов интерфейс...",
+  networkStatusUnverifiedHint: "Инстанцията работи, но агентът все още не докладва наблюдаван адрес.",
+  networkStatusMismatchHint: "Докладваният адрес не съответства на разпределения IP адрес.",
 }

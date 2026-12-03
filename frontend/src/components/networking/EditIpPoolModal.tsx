@@ -6,8 +6,12 @@ import { api, ApiError, IpPool } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 import {
+  DEFAULT_DNS_SERVERS_V4,
+  DEFAULT_DNS_SERVERS_V6,
+  type IpFamily,
   parseCidrPrefix,
   parseCidrRange,
+  parseIpv6CidrRange,
   getFieldError,
 } from "./cidrUtils";
 import { IpPoolFormFields } from "./IpPoolFormFields";
@@ -23,13 +27,16 @@ interface EditIpPoolModalProps {
 export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalProps) {
   const { t } = useI18n();
 
+  const ipVersion: IpFamily = pool.ip_version === 6 ? 6 : 4;
+  const defaultDns = ipVersion === 6 ? DEFAULT_DNS_SERVERS_V6 : DEFAULT_DNS_SERVERS_V4;
+
   const [name, setName] = useState(pool.name);
   const [description, setDescription] = useState(pool.description || "");
   const [networkMode, setNetworkMode] = useState<string>(pool.network_mode || "routed");
   const [parentInterface, setParentInterface] = useState<string>(pool.parent_interface ?? "");
   const [isCustomInterface, setIsCustomInterface] = useState(false);
   const [dnsServers, setDnsServers] = useState(
-    pool.dns_servers && pool.dns_servers.length > 0 ? pool.dns_servers.join(", ") : "1.1.1.1, 8.8.8.8"
+    pool.dns_servers && pool.dns_servers.length > 0 ? pool.dns_servers.join(", ") : defaultDns
   );
   const [excludedIps, setExcludedIps] = useState(
     pool.excluded_ips && pool.excluded_ips.length > 0 ? pool.excluded_ips.join(", ") : ""
@@ -81,7 +88,13 @@ export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalPro
       setNetworkMode(pool.network_mode || "routed");
       setParentInterface(pool.parent_interface ?? "");
       setIsCustomInterface(false);
-      setDnsServers(pool.dns_servers && pool.dns_servers.length > 0 ? pool.dns_servers.join(", ") : "1.1.1.1, 8.8.8.8");
+      setDnsServers(
+        pool.dns_servers && pool.dns_servers.length > 0
+          ? pool.dns_servers.join(", ")
+          : pool.ip_version === 6
+            ? DEFAULT_DNS_SERVERS_V6
+            : DEFAULT_DNS_SERVERS_V4
+      );
       setExcludedIps(pool.excluded_ips && pool.excluded_ips.length > 0 ? pool.excluded_ips.join(", ") : "");
       setCooldownSeconds(pool.cooldown_seconds ?? 300);
       setActive(pool.active ?? true);
@@ -120,9 +133,17 @@ export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalPro
     }
 
     if (mode !== "routed" && !gateway.trim()) {
-      const range = parseCidrRange(pool.cidr || pool.subnet || "");
-      if (range && range.prefix <= 30) {
-        setGateway(range.numToIp(range.network + 1));
+      const targetCidr = pool.cidr || pool.subnet || "";
+      if (ipVersion === 6) {
+        const range6 = parseIpv6CidrRange(targetCidr);
+        if (range6 && range6.prefix < 127) {
+          setGateway(range6.bigIntToIp(range6.network + BigInt(1)));
+        }
+      } else {
+        const range = parseCidrRange(targetCidr);
+        if (range && range.prefix <= 30) {
+          setGateway(range.numToIp(range.network + 1));
+        }
       }
     }
   };
@@ -135,6 +156,7 @@ export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalPro
     const poolCidr = pool.cidr || pool.subnet || "";
     const values = {
       mode: "edit" as const,
+      ipVersion,
       name,
       cidr: poolCidr,
       firstUsable,
@@ -185,10 +207,14 @@ export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalPro
   };
 
   const poolCidr = pool.cidr || pool.subnet || "";
-  const cidrPrefix = parseCidrPrefix(poolCidr);
+  const cidrPrefix = parseCidrPrefix(poolCidr, ipVersion);
+  const isL2PrefixUnsupported =
+    ipVersion === 6
+      ? cidrPrefix === 127 || cidrPrefix === 128
+      : cidrPrefix === 31 || cidrPrefix === 32;
   const isGatewayRequired =
     !isGatewayLocked &&
-    (isL2Mode || (networkMode === "manual" && cidrPrefix !== null && cidrPrefix <= 30));
+    (isL2Mode || (ipVersion === 4 && networkMode === "manual" && cidrPrefix !== null && cidrPrefix <= 30));
 
   const nameError = getFieldError(fieldErrors, "name");
   const networkModeError = getFieldError(fieldErrors, "network_mode");
@@ -263,6 +289,21 @@ export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalPro
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+              {t("ipVersionLabel")}
+            </label>
+            <select
+              value={ipVersion}
+              disabled
+              className="w-full px-3.5 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-gray-500 dark:text-gray-400 cursor-not-allowed"
+            >
+              <option value={4}>{t("ipVersionIpv4")}</option>
+              <option value={6}>{t("ipVersionIpv6")}</option>
+            </select>
+            <span className="text-[11px] text-gray-400 mt-1 block">{t("ipVersionImmutableHint")}</span>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
@@ -277,10 +318,10 @@ export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalPro
                 } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50 disabled:opacity-60`}
               >
                 <option value="routed">{t("modeRoutedOption")}</option>
-                <option value="bridged" disabled={cidrPrefix === 31 || cidrPrefix === 32}>
+                <option value="bridged" disabled={isL2PrefixUnsupported}>
                   {t("modeBridgedOption")}
                 </option>
-                <option value="macvlan" disabled={cidrPrefix === 31 || cidrPrefix === 32}>
+                <option value="macvlan" disabled={isL2PrefixUnsupported}>
                   {t("modeMacvlanOption")}
                 </option>
                 <option value="manual">{t("modeManual")}</option>
@@ -295,7 +336,9 @@ export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalPro
                     ? t("modeBridgedDesc")
                     : networkMode === "macvlan"
                       ? t("modeMacvlanDesc")
-                      : t("modeRoutedDesc")}
+                      : ipVersion === 6
+                        ? t("modeRoutedIpv6Desc")
+                        : t("modeRoutedDesc")}
               </span>
             </div>
 
@@ -379,6 +422,7 @@ export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalPro
           </div>
 
           <IpPoolFormFields
+            ipVersion={ipVersion}
             networkMode={networkMode}
             gateway={gateway}
             onGatewayChange={(v) => {
@@ -423,7 +467,7 @@ export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalPro
             fieldErrors={fieldErrors}
             isGatewayRequired={isGatewayRequired}
             isGatewayLabelRequired={
-              isL2Mode || (networkMode !== "routed" && cidrPrefix !== null && cidrPrefix <= 30)
+              isL2Mode || (ipVersion === 4 && networkMode !== "routed" && cidrPrefix !== null && cidrPrefix <= 30)
             }
             isGatewayLocked={isGatewayLocked}
             includeGatewayDisabledStyles

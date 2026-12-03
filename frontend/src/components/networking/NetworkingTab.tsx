@@ -11,6 +11,8 @@ export interface NetworkingTabProps {
   pools: IpPool[];
   loading: boolean;
   isAdmin: boolean;
+  ipVersionFilter?: 4 | 6 | null;
+  onIpVersionFilterChange?: (version: 4 | 6 | null) => void;
   onAddPool: () => void;
   onRequestRelease: (ip: IpAllocation) => void;
   onRequestDeletePool: (poolId: number, poolName: string) => void;
@@ -38,6 +40,8 @@ export function NetworkingTab({
   pools,
   loading,
   isAdmin,
+  ipVersionFilter,
+  onIpVersionFilterChange,
   onAddPool,
   onRequestRelease,
   onRequestDeletePool,
@@ -72,6 +76,8 @@ export function NetworkingTab({
         pools={pools}
         loading={loading}
         isAdmin={isAdmin}
+        ipVersionFilter={ipVersionFilter}
+        onIpVersionFilterChange={onIpVersionFilterChange}
         onRequestRelease={onRequestRelease}
         onAddPool={onAddPool}
         onRequestDeletePool={onRequestDeletePool}

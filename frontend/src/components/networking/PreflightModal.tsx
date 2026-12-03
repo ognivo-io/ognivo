@@ -1,20 +1,14 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { X, ShieldCheck, CheckCircle2, XCircle, RefreshCw, Loader2 } from "lucide-react";
-import { api, IpPool } from "@/lib/api";
+import { X, ShieldCheck, CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2 } from "lucide-react";
+import { api, IpPool, PreflightCheck } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 
 interface PreflightModalProps {
   pool: IpPool;
   onClose: () => void;
-}
-
-interface PreflightCheck {
-  name: string;
-  ok: boolean;
-  hint: string;
 }
 
 export function PreflightModal({ pool, onClose }: PreflightModalProps) {
@@ -36,12 +30,12 @@ export function PreflightModal({ pool, onClose }: PreflightModalProps) {
       if (err instanceof Error) {
         setError(err.message);
       } else {
-        setError("Failed to run preflight check.");
+        setError(t("preflightGenericError"));
       }
     } finally {
       setLoading(false);
     }
-  }, [pool.id]);
+  }, [pool.id, t]);
 
   useEffect(() => {
     let ignore = false;
@@ -88,9 +82,9 @@ export function PreflightModal({ pool, onClose }: PreflightModalProps) {
           <div className="py-12 text-center">
             <Loader2 className="w-8 h-8 text-teal-500 animate-spin mx-auto mb-3" />
             <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
-              {t("preflightRunning") || "Running preflight checks on hypervisor..."}
+              {t("preflightRunning")}
             </p>
-            <p className="text-xs text-gray-400 mt-1">Verifying host API reachability and network interfaces</p>
+            <p className="text-xs text-gray-400 mt-1">{t("preflightVerifyingHostSubtitle")}</p>
           </div>
         ) : result ? (
           <div className="space-y-4">
@@ -113,45 +107,68 @@ export function PreflightModal({ pool, onClose }: PreflightModalProps) {
                 </p>
                 <p className="text-xs opacity-90 mt-0.5">
                   {result.ok
-                    ? "Hypervisor is reachable, parent interface exists, and CIDR range is consistent."
-                    : "One or more preflight checks failed. Review the details below."}
+                    ? result.checks.some((c) => c.advisory)
+                      ? t("preflightPassedWithAdvisories")
+                      : t("preflightPassedDesc")
+                    : t("preflightFailedDesc")}
                 </p>
               </div>
             </div>
 
             {/* Checklist */}
             <div className="space-y-2.5">
-              {result.checks.map((chk, idx) => (
-                <div
-                  key={idx}
-                  className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700/60"
-                >
-                  <div className="flex items-start space-x-3">
-                    {chk.ok ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0 mt-0.5" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-                    )}
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-gray-900 dark:text-white">{chk.name}</span>
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-medium ${
-                            chk.ok
-                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                              : "bg-red-500/10 text-red-600 dark:text-red-400"
+              {result.checks.map((chk, idx) => {
+                const isAdvisory = Boolean(chk.advisory);
+                return (
+                  <div
+                    key={idx}
+                    className={`p-3.5 rounded-xl border ${
+                      isAdvisory
+                        ? "bg-amber-500/10 border-amber-500/30"
+                        : "bg-gray-50 dark:bg-gray-800/40 border-gray-200 dark:border-gray-700/60"
+                    }`}
+                  >
+                    <div className="flex items-start space-x-3">
+                      {isAdvisory ? (
+                        <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
+                      ) : chk.ok ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
+                      )}
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-gray-900 dark:text-white">{chk.name}</span>
+                          {isAdvisory ? (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold uppercase bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                              {t("preflightAdvisoryBadge")}
+                            </span>
+                          ) : (
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-medium ${
+                                chk.ok
+                                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                  : "bg-red-500/10 text-red-600 dark:text-red-400"
+                              }`}
+                            >
+                              {chk.ok ? t("preflightPassBadge") : t("preflightFailBadge")}
+                            </span>
+                          )}
+                        </div>
+                        <p
+                          className={`text-[11px] mt-1 leading-relaxed ${
+                            isAdvisory
+                              ? "text-amber-800 dark:text-amber-200/90"
+                              : "text-gray-500 dark:text-gray-400"
                           }`}
                         >
-                          {chk.ok ? "PASS" : "FAIL"}
-                        </span>
+                          {chk.hint}
+                        </p>
                       </div>
-                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                        {chk.hint}
-                      </p>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : null}
@@ -164,7 +181,7 @@ export function PreflightModal({ pool, onClose }: PreflightModalProps) {
             className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Re-run Checks</span>
+            <span>{t("preflightRerun")}</span>
           </button>
 
           <button

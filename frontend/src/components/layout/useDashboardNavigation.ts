@@ -10,7 +10,8 @@ import {
   type SetStateAction,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { VirtualMachine, VmNetworkPrimary } from "@/lib/api";
+import { VirtualMachine } from "@/lib/api";
+import { mergeVmUpdateRecord, type VmRealtimeUpdate } from "@/components/vms/vmRealtimeMerge";
 import {
   useDashboardModalActions,
   useDashboardModalSelector,
@@ -188,53 +189,22 @@ export function useDashboardNavigation({
     return () => clearTimeout(timer);
   }, [vms, consoleVmId, setConsoleVm]);
 
-  const mergeRealtimeVm = useCallback(
-    (
-      prevVm: VirtualMachine,
-      updatedVm: Partial<VirtualMachine> & { id: number; ipv4?: string }
-    ): VirtualMachine => {
-      const ipv4Val =
-        updatedVm.ipv4_address ?? updatedVm.ipv4 ?? prevVm.ipv4_address;
-      const networkStatusVal =
-        updatedVm.network_status ?? prevVm.network_status;
-      const updatedNetwork = prevVm.network
-        ? {
-            ...prevVm.network,
-            primary: {
-              ...prevVm.network.primary,
-              address: ipv4Val,
-              status: (networkStatusVal as VmNetworkPrimary["status"]) ?? null,
-            },
-          }
-        : prevVm.network;
-
-      return {
-        ...prevVm,
-        ...updatedVm,
-        ipv4_address: ipv4Val,
-        network_status: networkStatusVal,
-        network: updatedNetwork,
-      };
-    },
-    []
-  );
-
   const handleVmRealtimeUpdate = useCallback(
-    (updatedVm: Partial<VirtualMachine> & { id: number; ipv4?: string }) => {
+    (updatedVm: VmRealtimeUpdate) => {
       setDetailsVm((prev) => {
         if (!prev || prev.vm.id !== updatedVm.id) return prev;
         return {
           ...prev,
-          vm: mergeRealtimeVm(prev.vm, updatedVm),
+          vm: mergeVmUpdateRecord(prev.vm, updatedVm),
         };
       });
 
       setConsoleVm((prev) => {
         if (!prev || prev.id !== updatedVm.id) return prev;
-        return mergeRealtimeVm(prev, updatedVm);
+        return mergeVmUpdateRecord(prev, updatedVm);
       });
     },
-    [mergeRealtimeVm, setConsoleVm]
+    [setConsoleVm]
   );
 
   const handleTabChange = useCallback(

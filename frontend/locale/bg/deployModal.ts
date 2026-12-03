@@ -19,4 +19,7 @@ export default {
   cancel: "Отказ",
   launchInstance: "Стартирай Инстанция",
   provisioningInProgress: "Създаване...",
+  assignIpv6Label: "Присвои и IPv6 адрес",
+  assignIpv6QuotaHint: "Изразходва 2 IP адреса от вашата IP квота",
+  assignIpv6QuotaInsufficient: "Недостатъчна IP квота за dual-stack (изисква 2, налични: :available).",
 }

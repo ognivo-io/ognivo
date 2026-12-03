@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import {
   Cpu,
   Layers,
@@ -12,10 +12,13 @@ import {
   Shield,
   User as UserIcon,
   AlertCircle,
+  Copy,
+  Check,
 } from "lucide-react";
 import { VirtualMachine, User } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { formatPlanRam } from "@/components/plans/VpsPlanCard";
+import { computeVmSummaryStatus } from "./vmRealtimeMerge";
 
 interface VmOverviewTabProps {
   vm: VirtualMachine;
@@ -26,6 +29,20 @@ interface VmOverviewTabProps {
 
 export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
   const { t } = useI18n();
+  const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!copiedAddress) return;
+    const timer = setTimeout(() => setCopiedAddress(null), 2000);
+    return () => clearTimeout(timer);
+  }, [copiedAddress]);
+
+  const handleCopyAddress = useCallback((address: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(address);
+    }
+    setCopiedAddress(address);
+  }, []);
 
   const primaryIp = vm.network?.primary?.address ?? vm.ipv4_address ?? "—";
   const macAddress = vm.network?.primary?.mac_address ?? vm.mac_address ?? "—";
@@ -40,6 +57,63 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
     ? vm.network.settings.dns.join(", ")
     : "—";
   const netMode = vm.network?.settings?.mode ?? "—";
+
+  const v4Entry = vm.network?.addresses?.find((a) => a.family === 4);
+  const v6Entry = vm.network?.addresses?.find((a) => a.family === 6);
+  const v4Address = v4Entry?.address ?? vm.network?.primary?.address ?? vm.ipv4_address ?? null;
+  const v6Address = v6Entry?.address ?? vm.ipv6_address ?? null;
+  const isDualStack = Boolean(v6Address);
+
+  const familySettings4 = vm.network?.settings_by_family?.["4"];
+  const familySettings6 = vm.network?.settings_by_family?.["6"];
+
+  const dualStackRows = isDualStack
+    ? [
+        ...(v4Address
+          ? [
+              {
+                family: 4 as const,
+                label: t("ipVersionIpv4"),
+                address: v4Address,
+                status:
+                  vm.network_status ??
+                  v4Entry?.status ??
+                  vm.network?.primary?.status ??
+                  "assigned",
+                prefix: v4Entry?.prefix ?? familySettings4?.prefix ?? vm.network?.settings?.prefix ?? null,
+                gateway: v4Entry?.gateway ?? familySettings4?.gateway ?? vm.network?.settings?.gateway ?? null,
+                mode: familySettings4?.mode ?? vm.network?.settings?.mode ?? null,
+              },
+            ]
+          : []),
+        ...(v6Address
+          ? [
+              {
+                family: 6 as const,
+                label: t("ipVersionIpv6"),
+                address: v6Address,
+                status: vm.ipv6_network_status ?? v6Entry?.status ?? "assigned",
+                prefix: v6Entry?.prefix ?? familySettings6?.prefix ?? null,
+                gateway: v6Entry?.gateway ?? familySettings6?.gateway ?? null,
+                mode: familySettings6?.mode ?? vm.network?.settings?.mode ?? null,
+              },
+            ]
+          : []),
+      ]
+    : [];
+
+  const summaryStatus = isDualStack
+    ? (vm.network?.summary_status ?? computeVmSummaryStatus(dualStackRows))
+    : netStatus;
+
+  const mergedDnsList = Array.from(
+    new Set([
+      ...(familySettings4?.dns ?? []),
+      ...(familySettings6?.dns ?? []),
+      ...(vm.network?.settings?.dns ?? []),
+    ])
+  );
+  const dualStackDnsDisplay = mergedDnsList.length > 0 ? mergedDnsList.join(", ") : "—";
 
   const getNetworkStatusLabel = (status: string): string => {
     switch (status.toLowerCase()) {
@@ -59,8 +133,9 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
     }
   };
 
-  const getNetworkStatusBadge = (status: string) => {
-    if (isManualNetwork && status.toLowerCase() !== "observed") {
+  const getNetworkStatusBadge = (status: string, manualOverride?: boolean) => {
+    const manual = manualOverride ?? isManualNetwork;
+    if (manual && status.toLowerCase() !== "observed") {
       return (
         <span
           title={t("networkOperatorManagedHint")}
@@ -207,45 +282,154 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
             <Globe className="w-4 h-4 text-blue-500" />
             <span>Network Configuration</span>
           </div>
-          <div>{getNetworkStatusBadge(netStatus)}</div>
-        </div>
-        <div className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-6 text-xs">
           <div>
-            <div className="text-zinc-400 font-medium mb-1">{t("colIp")}</div>
-            <div className="font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              {primaryIp}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-zinc-400 font-medium mb-1">{t("macAddress")}</div>
-            <div className="font-mono text-zinc-800 dark:text-zinc-200">{macAddress}</div>
-          </div>
-
-          <div>
-            <div className="text-zinc-400 font-medium mb-1">{t("networkMode")}</div>
-            <div className="font-mono text-zinc-800 dark:text-zinc-200 uppercase">
-              {netMode}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-zinc-400 font-medium mb-1">{t("networkGateway")}</div>
-            <div className="font-mono text-zinc-800 dark:text-zinc-200">{gateway}</div>
-          </div>
-
-          <div>
-            <div className="text-zinc-400 font-medium mb-1">{t("networkDns")}</div>
-            <div className="font-mono text-zinc-800 dark:text-zinc-200">{dnsServers}</div>
-          </div>
-
-          <div>
-            <div className="text-zinc-400 font-medium mb-1">{t("networkStatus")}</div>
-            <div className="font-medium text-zinc-800 dark:text-zinc-200">
-              {showOperatorManaged ? t("networkOperatorManaged") : getNetworkStatusLabel(netStatus)}
-            </div>
+            {isDualStack
+              ? getNetworkStatusBadge(
+                  summaryStatus,
+                  dualStackRows.length > 0 && dualStackRows.every((r) => r.mode === "manual")
+                )
+              : getNetworkStatusBadge(netStatus)}
           </div>
         </div>
+        {isDualStack ? (
+          <div className="p-5 space-y-5 text-xs" data-testid="vm-overview-dual-stack">
+            <div>
+              <div className="text-zinc-400 font-medium mb-2">{t("networkAddresses")}</div>
+              <div className="space-y-2.5">
+                {dualStackRows.map((row) => {
+                  const isCopied = copiedAddress === row.address;
+                  return (
+                    <div
+                      key={row.family}
+                      data-testid={`vm-overview-address-family-${row.family}`}
+                      className="p-3.5 rounded-xl bg-white dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                              row.family === 6
+                                ? "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/20"
+                                : "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20"
+                            }`}
+                          >
+                            {row.label}
+                          </span>
+                          <span className="font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100 break-all">
+                            {row.address}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyAddress(row.address)}
+                            title={isCopied ? t("ipCopied") : t("copyIp")}
+                            aria-label={t("copyIp")}
+                            className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition flex-shrink-0"
+                          >
+                            {isCopied ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-500" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                        <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {row.prefix !== null && row.prefix !== undefined && (
+                            <span>
+                              {t("networkPrefix")}:{" "}
+                              <span className="font-mono text-zinc-800 dark:text-zinc-200">
+                                /{row.prefix}
+                              </span>
+                            </span>
+                          )}
+                          <span>
+                            {t("networkGateway")}:{" "}
+                            <span className="font-mono text-zinc-800 dark:text-zinc-200">
+                              {row.gateway || "—"}
+                            </span>
+                          </span>
+                          {row.mode && (
+                            <span>
+                              {t("networkMode")}:{" "}
+                              <span className="font-mono uppercase text-zinc-800 dark:text-zinc-200">
+                                {row.mode}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex-shrink-0">
+                        {getNetworkStatusBadge(row.status, row.mode === "manual")}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-y-4 gap-x-6 pt-2 border-t border-zinc-200/70 dark:border-zinc-800/70">
+              <div>
+                <div className="text-zinc-400 font-medium mb-1">{t("macAddress")}</div>
+                <div className="font-mono text-zinc-800 dark:text-zinc-200">{macAddress}</div>
+              </div>
+
+              <div>
+                <div className="text-zinc-400 font-medium mb-1">{t("networkDns")}</div>
+                <div className="font-mono text-zinc-800 dark:text-zinc-200 break-all">
+                  {dualStackDnsDisplay}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-zinc-400 font-medium mb-1">{t("networkSummaryStatus")}</div>
+                <div className="font-medium text-zinc-800 dark:text-zinc-200">
+                  {dualStackRows.length > 0 &&
+                  dualStackRows.every((r) => r.mode === "manual") &&
+                  summaryStatus.toLowerCase() !== "observed"
+                    ? t("networkOperatorManaged")
+                    : getNetworkStatusLabel(summaryStatus)}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-6 text-xs">
+            <div>
+              <div className="text-zinc-400 font-medium mb-1">{t("colIp")}</div>
+              <div className="font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                {primaryIp}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-zinc-400 font-medium mb-1">{t("macAddress")}</div>
+              <div className="font-mono text-zinc-800 dark:text-zinc-200">{macAddress}</div>
+            </div>
+
+            <div>
+              <div className="text-zinc-400 font-medium mb-1">{t("networkMode")}</div>
+              <div className="font-mono text-zinc-800 dark:text-zinc-200 uppercase">
+                {netMode}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-zinc-400 font-medium mb-1">{t("networkGateway")}</div>
+              <div className="font-mono text-zinc-800 dark:text-zinc-200">{gateway}</div>
+            </div>
+
+            <div>
+              <div className="text-zinc-400 font-medium mb-1">{t("networkDns")}</div>
+              <div className="font-mono text-zinc-800 dark:text-zinc-200">{dnsServers}</div>
+            </div>
+
+            <div>
+              <div className="text-zinc-400 font-medium mb-1">{t("networkStatus")}</div>
+              <div className="font-medium text-zinc-800 dark:text-zinc-200">
+                {showOperatorManaged ? t("networkOperatorManaged") : getNetworkStatusLabel(netStatus)}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Host & Platform Metadata */}

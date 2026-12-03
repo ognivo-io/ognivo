@@ -19,4 +19,7 @@ export default {
   cancel: "Cancel",
   launchInstance: "Launch Instance",
   provisioningInProgress: "Provisioning...",
+  assignIpv6Label: "Also assign an IPv6 address",
+  assignIpv6QuotaHint: "Consumes 2 IP addresses from your IP quota",
+  assignIpv6QuotaInsufficient: "Insufficient IP quota for dual-stack (requires 2, :available available).",
 }
