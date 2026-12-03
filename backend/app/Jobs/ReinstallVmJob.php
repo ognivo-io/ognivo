@@ -107,7 +107,7 @@ final class ReinstallVmJob implements ShouldQueue
             }
 
             // If reinstallation was already initiated and VM has finished reinstallation
-            if ($reinstallInProgress && $this->vm->status->equals(Running::class) && in_array($this->vm->network_status, [NetworkStatus::Observed, NetworkStatus::Unverified], true)) {
+            if ($reinstallInProgress && $this->vm->status->equals(Running::class) && $this->areAllRequestedNetworkFamiliesTerminal($this->vm)) {
                 return;
             }
 
@@ -151,7 +151,11 @@ final class ReinstallVmJob implements ShouldQueue
                 $this->vm->metadata = $meta;
 
                 $this->vm->network_wait_started_at = null;
+                $this->vm->ipv6_network_wait_started_at = null;
                 $this->vm->network_status = NetworkStatus::Assigned;
+                $this->vm->ipv6_network_status = ($this->vm->ipv6_address !== null || $this->vm->ipv6Allocation()->exists())
+                    ? NetworkStatus::Assigned
+                    : null;
 
                 if (! $this->vm->status->equals(Provisioning::class)) {
                     $this->vm->status->transitionTo(Provisioning::class);
@@ -212,55 +216,44 @@ final class ReinstallVmJob implements ShouldQueue
                 }
             }
 
-            // Step 3: await_network - check observed IP on instance state
+            // Step 3: await_network - check observed IP per family on instance state
             $state = $driver->getInstanceState($this->vm);
             $ipv4Allocation = $this->vm->ipv4Allocation()->first();
             $ipv6Allocation = $this->vm->ipv6Allocation()->first();
-            $primaryAllocationId = $ipv4Allocation !== null
-                ? $ipv4Allocation->id
-                : ($ipv6Allocation !== null ? $ipv6Allocation->id : null);
-            $observation = $this->evaluateNetworkObservation($this->vm, $primaryAllocationId, $state);
+            /** @var list<int> $allocationIds */
+            $allocationIds = array_values(array_filter(
+                [$ipv4Allocation?->id, $ipv6Allocation?->id],
+                static fn (?int $id): bool => $id !== null,
+            ));
+            $observation = $this->evaluateNetworkObservation($this->vm, $allocationIds, $state);
 
-            if ($observation['status'] === NetworkStatus::Observed) {
-                $this->completeReinstall(NetworkStatus::Observed);
-                Log::info(sprintf('VM #%d (%s) network observed: %s. Reinstallation complete.', $this->vm->id, $this->vm->name, $observation['observed_ip'] ?? ''));
+            $this->applyNetworkObservation($this->vm, $observation);
 
-                return;
-            }
-
-            if ($observation['status'] === NetworkStatus::Unverified) {
-                $this->completeReinstall(NetworkStatus::Unverified);
-
-                if ($this->vm->network_wait_started_at !== null && $observation['elapsed'] >= $observation['wait_limit']) {
-                    Log::info(sprintf('VM #%d (%s) completed reinstall with unverified network status after %ds timeout.', $this->vm->id, $this->vm->name, $observation['wait_limit']));
-                } else {
-                    Log::info(sprintf('VM #%d (%s) in manual network mode completed reinstall with unverified status.', $this->vm->id, $this->vm->name));
-                }
+            if ($observation['all_terminal']) {
+                $this->completeReinstall();
+                $this->logCompletedNetworkObservation($this->vm, $observation, 'Reinstall');
 
                 return;
             }
 
-            if ($observation['status'] === NetworkStatus::Mismatch) {
-                $this->completeReinstall(NetworkStatus::Mismatch);
-                Log::warning(sprintf('VM #%d (%s) IP mismatch during reinstall: expected %s, observed %s.', $this->vm->id, $this->vm->name, $this->vm->ipv4_address ?? '', $observation['observed_ip'] ?? ''));
-
-                return;
+            if ($this->vm->isDirty()) {
+                $this->vm->save();
             }
 
-            Log::info(sprintf('VM #%d (%s) waiting for network during reinstall (%ds/%ds). Releasing for %ds.', $this->vm->id, $this->vm->name, $observation['elapsed'], $observation['wait_limit'], $observation['poll_interval']));
+            $waitingElapsed = max($observation['ipv4']['elapsed'], $observation['ipv6']['elapsed']);
+            Log::info(sprintf('VM #%d (%s) waiting for network during reinstall (%ds/%ds). Releasing for %ds.', $this->vm->id, $this->vm->name, $waitingElapsed, $observation['wait_limit'], $observation['poll_interval']));
             $this->release($observation['poll_interval']);
         });
     }
 
     /**
-     * Clear the reinstall flag, update network status, and transition the VM to Running.
+     * Clear the reinstall flag, transition the VM to Running, and persist per-family network statuses.
      */
-    private function completeReinstall(NetworkStatus $networkStatus): void
+    private function completeReinstall(): void
     {
         $meta = is_array($this->vm->metadata) ? $this->vm->metadata : [];
         unset($meta['reinstall_in_progress']);
         $this->vm->metadata = $meta;
-        $this->vm->network_status = $networkStatus;
         if (! $this->vm->status->equals(Running::class)) {
             $this->vm->status->transitionTo(Running::class);
         }

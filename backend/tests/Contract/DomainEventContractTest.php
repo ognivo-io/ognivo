@@ -202,6 +202,38 @@ it('adheres to the Ognivo domain event contract', function (string $eventClass, 
         ->not->toBeEmpty();
 })->with('domainEvents');
 
+it('preserves existing instance and host domain event payload keys and optional ipv6 contract', function (): void {
+    $factories = domainEventContractFactories();
+
+    $instanceCreatedPayload = $factories[InstanceCreated::class]()->getPayload();
+    expect(array_keys($instanceCreatedPayload))->toBe([
+        'instance_id',
+        'name',
+        'hostname',
+        'cpu',
+        'memory_mb',
+        'disk_gb',
+        'image',
+    ]);
+
+    $hostRegisteredPayload = $factories[HostRegistered::class]()->getPayload();
+    expect($hostRegisteredPayload)->toHaveKey('ip_address', '192.0.2.10');
+
+    foreach ([
+        InstanceCreated::class,
+        InstanceStarted::class,
+        InstanceStopped::class,
+        InstanceRebooted::class,
+        InstanceTerminated::class,
+        InstanceResized::class,
+    ] as $instanceEventClass) {
+        $payload = $factories[$instanceEventClass]()->getPayload();
+        expect($payload)->not->toHaveKey('ipv4')
+            ->and($payload)->not->toHaveKey('ipv4_address')
+            ->and($payload['ipv6'] ?? null)->toBeNull();
+    }
+});
+
 /**
  * @return array<class-string<AbstractOgnivoEvent>, callable(): AbstractOgnivoEvent>
  */

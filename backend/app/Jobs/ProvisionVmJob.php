@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\NetworkStatus;
 use App\Enums\QueueName;
 use App\Jobs\Concerns\InteractsWithHypervisorNetwork;
 use App\Models\VirtualMachine;
@@ -118,7 +117,7 @@ final class ProvisionVmJob implements ShouldQueue
                 return;
             }
 
-            if ($this->vm->status->equals(Running::class) && in_array($this->vm->network_status, [NetworkStatus::Observed, NetworkStatus::Unverified], true)) {
+            if ($this->vm->status->equals(Running::class) && $this->areAllRequestedNetworkFamiliesTerminal($this->vm)) {
                 return;
             }
 
@@ -176,48 +175,34 @@ final class ProvisionVmJob implements ShouldQueue
                 }
             }
 
-            // Step 3: await_network - check observed IP on instance state
+            // Step 3: await_network - check observed IP per family on instance state
             $state = $driver->getInstanceState($this->vm);
-            $primaryAllocationId = $this->allocationId ?? ($this->resolveAllocationIds()[0] ?? null);
-            $observation = $this->evaluateNetworkObservation($this->vm, $primaryAllocationId, $state);
+            $observation = $this->evaluateNetworkObservation($this->vm, $this->resolveAllocationIds(), $state);
 
-            if ($observation['status'] === NetworkStatus::Observed) {
-                $this->completeProvisioning(NetworkStatus::Observed);
-                Log::info(sprintf('VM #%d (%s) network observed: %s. Provisioning complete.', $this->vm->id, $this->vm->name, $observation['observed_ip'] ?? ''));
+            $this->applyNetworkObservation($this->vm, $observation);
 
-                return;
-            }
-
-            if ($observation['status'] === NetworkStatus::Unverified) {
-                $this->completeProvisioning(NetworkStatus::Unverified);
-
-                if ($this->vm->network_wait_started_at !== null && $observation['elapsed'] >= $observation['wait_limit']) {
-                    Log::info(sprintf('VM #%d (%s) completed with unverified network status after %ds timeout.', $this->vm->id, $this->vm->name, $observation['wait_limit']));
-                } else {
-                    Log::info(sprintf('VM #%d (%s) in manual network mode completed provisioning with unverified status.', $this->vm->id, $this->vm->name));
-                }
+            if ($observation['all_terminal']) {
+                $this->completeProvisioning();
+                $this->logCompletedNetworkObservation($this->vm, $observation, 'Provisioning');
 
                 return;
             }
 
-            if ($observation['status'] === NetworkStatus::Mismatch) {
-                $this->completeProvisioning(NetworkStatus::Mismatch);
-                Log::warning(sprintf('VM #%d (%s) IP mismatch: expected %s, observed %s.', $this->vm->id, $this->vm->name, $this->vm->ipv4_address ?? '', $observation['observed_ip'] ?? ''));
-
-                return;
+            if ($this->vm->isDirty()) {
+                $this->vm->save();
             }
 
-            Log::info(sprintf('VM #%d (%s) waiting for network (%ds/%ds). Releasing for %ds.', $this->vm->id, $this->vm->name, $observation['elapsed'], $observation['wait_limit'], $observation['poll_interval']));
+            $waitingElapsed = max($observation['ipv4']['elapsed'], $observation['ipv6']['elapsed']);
+            Log::info(sprintf('VM #%d (%s) waiting for network (%ds/%ds). Releasing for %ds.', $this->vm->id, $this->vm->name, $waitingElapsed, $observation['wait_limit'], $observation['poll_interval']));
             $this->release($observation['poll_interval']);
         });
     }
 
     /**
-     * Update network status and transition the VM to Running.
+     * Transition the VM to Running and persist observed per-family network statuses.
      */
-    private function completeProvisioning(NetworkStatus $networkStatus): void
+    private function completeProvisioning(): void
     {
-        $this->vm->network_status = $networkStatus;
         if (! $this->vm->status->equals(Running::class)) {
             $this->vm->status->transitionTo(Running::class);
         }
