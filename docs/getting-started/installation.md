@@ -86,7 +86,7 @@ You do not need an Incus server to try Ognivo. The development stack seeds fake 
 ## 3. Get the Code
 
 ```bash
-git clone https://github.com/schmasterz/ognivo.git
+git clone https://github.com/ognivo-io/ognivo.git
 cd ognivo
 ```
 

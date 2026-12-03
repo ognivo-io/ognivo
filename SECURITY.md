@@ -32,7 +32,7 @@ For production environments, we recommend using the latest supported stable rele
 
 If you discover a potential security vulnerability, report it privately using one of the following methods:
 
-- **GitHub Security Advisories:** [Report a vulnerability](https://github.com/schmasterz/ognivo/security/advisories/new)
+- **GitHub Security Advisories:** [Report a vulnerability](https://github.com/ognivo-io/ognivo/security/advisories/new)
 
 ### What to Include
 
