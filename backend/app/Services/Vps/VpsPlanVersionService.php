@@ -330,13 +330,14 @@ final class VpsPlanVersionService
                 return;
             }
 
-            $hasNonManualPool = IpPool::query()
+            // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
+            $hasLimitCapablePool = IpPool::query()
                 ->where('host_id', $host->id)
                 ->where('active', true)
-                ->where('network_mode', '!=', 'manual')
+                ->whereNotIn('network_mode', ['manual', 'macvlan'])
                 ->exists();
 
-            if ($hasNonManualPool) {
+            if ($hasLimitCapablePool) {
                 return;
             }
         }
@@ -344,7 +345,7 @@ final class VpsPlanVersionService
         if ($hasCoveringHost && $hasNetworkLimit) {
             throw ValidationException::withMessages([
                 'net_download_mbps' => [
-                    'At least one active healthy host with known capacity and an active non-manual IP pool is required when network bandwidth limits are set.',
+                    'At least one active healthy host with known capacity and an active bandwidth-limit-capable IP pool (not manual or macvlan) is required when network bandwidth limits are set.',
                 ],
             ]);
         }

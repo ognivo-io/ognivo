@@ -217,7 +217,7 @@ final class VpsPlanChangeValidator
             }
         }
 
-        // 10. Manual IP pool network-limit restriction
+        // 10. Manual/macvlan IP pool network-limit restriction
         if ($targetNetwork !== null) {
             /** @var IpAllocation|null $primaryAllocation */
             $primaryAllocation = $vm->relationLoaded('primaryAllocation')
@@ -231,10 +231,11 @@ final class VpsPlanChangeValidator
                     : $primaryAllocation->pool()->first())
                 : null;
 
-            if ($pool !== null && $pool->network_mode === 'manual') {
+            // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
+            if ($pool !== null && in_array($pool->network_mode, ['manual', 'macvlan'], true)) {
                 $blockingReasons[] = [
                     'code' => 'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
-                    'message' => 'Network bandwidth limits are not supported when the instance uses a manual-mode IP pool.',
+                    'message' => sprintf('Network bandwidth limits are not supported when the instance uses a %s-mode IP pool.', $pool->network_mode),
                 ];
             }
         }

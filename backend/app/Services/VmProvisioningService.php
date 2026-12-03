@@ -205,9 +205,10 @@ final class VmProvisioningService
                     ], $ipFamilies);
 
                     if ($hostWithoutLimits !== null) {
+                        // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
                         throw $this->validationExceptionWithCode(
                             'ip_pool',
-                            'Network bandwidth limits are not supported on hosts with only manual-mode IP pools.',
+                            'Network bandwidth limits are not supported on hosts with only manual or macvlan IP pools.',
                             'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
                         );
                     }
@@ -647,8 +648,8 @@ final class VmProvisioningService
 
         /** @var list<IpPool> $eligibleV4 */
         $eligibleV4 = [];
-        /** @var list<IpPool> $manualV4 */
-        $manualV4 = [];
+        /** @var list<IpPool> $unsupportedLimitV4 */
+        $unsupportedLimitV4 = [];
 
         foreach ($v4Pools as $candidate) {
             /** @var array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}|null $util */
@@ -657,8 +658,9 @@ final class VmProvisioningService
                 continue;
             }
 
-            if ($requiresNetworkLimits && $candidate->network_mode === 'manual') {
-                $manualV4[] = $candidate;
+            // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
+            if ($requiresNetworkLimits && in_array($candidate->network_mode, ['manual', 'macvlan'], true)) {
+                $unsupportedLimitV4[] = $candidate;
 
                 continue;
             }
@@ -668,10 +670,10 @@ final class VmProvisioningService
 
         if ($ipFamilies === [4]) {
             if ($eligibleV4 === []) {
-                if ($requiresNetworkLimits && $manualV4 !== []) {
+                if ($requiresNetworkLimits && $unsupportedLimitV4 !== []) {
                     throw $this->validationExceptionWithCode(
                         'ip_pool',
-                        'Network bandwidth limits are not supported by manual-mode IP pools.',
+                        'Network bandwidth limits are not supported by manual or macvlan IP pools.',
                         'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
                     );
                 }
@@ -684,7 +686,7 @@ final class VmProvisioningService
             return [$eligibleV4[0]];
         }
 
-        if ($eligibleV4 === [] && ! ($requiresNetworkLimits && $manualV4 !== [])) {
+        if ($eligibleV4 === [] && ! ($requiresNetworkLimits && $unsupportedLimitV4 !== [])) {
             throw ValidationException::withMessages([
                 'ip_pool' => ['no free IP on this compute node (No available IP addresses in pool)'],
             ]);
@@ -701,8 +703,8 @@ final class VmProvisioningService
 
         /** @var list<IpPool> $eligibleV6 */
         $eligibleV6 = [];
-        /** @var list<IpPool> $manualV6 */
-        $manualV6 = [];
+        /** @var list<IpPool> $unsupportedLimitV6 */
+        $unsupportedLimitV6 = [];
 
         foreach ($v6Pools as $candidate) {
             /** @var array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}|null $util */
@@ -711,8 +713,9 @@ final class VmProvisioningService
                 continue;
             }
 
-            if ($requiresNetworkLimits && $candidate->network_mode === 'manual') {
-                $manualV6[] = $candidate;
+            // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
+            if ($requiresNetworkLimits && in_array($candidate->network_mode, ['manual', 'macvlan'], true)) {
+                $unsupportedLimitV6[] = $candidate;
 
                 continue;
             }
@@ -731,16 +734,16 @@ final class VmProvisioningService
             }
         }
 
-        if ($requiresNetworkLimits && $manualV4 !== [] && $manualV6 !== []) {
-            foreach ($manualV4 as $v4Pool) {
-                foreach ($manualV6 as $v6Pool) {
+        if ($requiresNetworkLimits && $unsupportedLimitV4 !== [] && $unsupportedLimitV6 !== []) {
+            foreach ($unsupportedLimitV4 as $v4Pool) {
+                foreach ($unsupportedLimitV6 as $v6Pool) {
                     if (
                         $v4Pool->network_mode === $v6Pool->network_mode
                         && $v4Pool->parent_interface === $v6Pool->parent_interface
                     ) {
                         throw $this->validationExceptionWithCode(
                             'ip_pool',
-                            'Network bandwidth limits are not supported by manual-mode IP pools.',
+                            'Network bandwidth limits are not supported by manual or macvlan IP pools.',
                             'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
                         );
                     }
@@ -751,7 +754,7 @@ final class VmProvisioningService
         if ($eligibleV4 === []) {
             throw $this->validationExceptionWithCode(
                 'ip_pool',
-                'Network bandwidth limits are not supported by manual-mode IP pools.',
+                'Network bandwidth limits are not supported by manual or macvlan IP pools.',
                 'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
             );
         }

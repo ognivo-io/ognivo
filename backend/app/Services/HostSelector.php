@@ -179,11 +179,12 @@ class HostSelector
         $requiresNetworkLimits = (bool) ($filters['requires_network_limits'] ?? false);
         if ($requiresNetworkLimits && ! $this->hostHasFreeIpPool($host, true, $ipFamilies)) {
             if ($this->hostHasFreeIpPool($host, false, $ipFamilies)) {
+                // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
                 $exception = ValidationException::withMessages([
-                    'ip_pool' => ['Network bandwidth limits are not supported by any available IP pool on the selected compute node (manual mode).'],
+                    'ip_pool' => ['Network bandwidth limits are not supported by any available IP pool on the selected compute node (manual or macvlan mode).'],
                 ]);
                 $exception->response = response()->json([
-                    'message' => 'Network bandwidth limits are not supported on hosts with only manual-mode IP pools.',
+                    'message' => 'Network bandwidth limits are not supported on hosts with only manual or macvlan IP pools.',
                     'code' => 'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
                     'errors' => $exception->errors(),
                 ], 422);
@@ -230,7 +231,8 @@ class HostSelector
                 ->where('ip_version', $family);
 
             if ($requiresNetworkLimits) {
-                $query->where('network_mode', '!=', 'manual');
+                // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
+                $query->whereNotIn('network_mode', ['manual', 'macvlan']);
             }
 
             /** @var Collection<int, IpPool> $activePools */
@@ -292,7 +294,8 @@ class HostSelector
             ->whereIn('ip_version', [4, 6]);
 
         if ($requiresNetworkLimits) {
-            $query->where('network_mode', '!=', 'manual');
+            // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
+            $query->whereNotIn('network_mode', ['manual', 'macvlan']);
         }
 
         /** @var Collection<int, IpPool> $activePools */

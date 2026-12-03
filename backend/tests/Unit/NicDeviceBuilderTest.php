@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Services\Hypervisor\NicDeviceBuilder;
+use DomainException;
 use InvalidArgumentException;
 use Tests\TestCase;
 
@@ -125,26 +126,43 @@ final class NicDeviceBuilderTest extends TestCase
             ], $withoutLimits);
             $this->assertArrayNotHasKey('ipv4.address', $withoutLimits);
             $this->assertArrayNotHasKey('ipv6.address', $withoutLimits);
-
-            $withLimits = $this->builder->build(
-                networkMode: $mode,
-                parentInterface: 'incusbr0',
-                ipv4: '10.241.79.50',
-                ipv6: '2001:db8:200::50',
-                macAddress: '02:54:0a:f1:4f:32',
-                downloadMbps: 250,
-                uploadMbps: 100,
-            );
-
-            $this->assertSame([
-                'type' => 'nic',
-                'nictype' => $mode,
-                'parent' => 'incusbr0',
-                'hwaddr' => '02:54:0a:f1:4f:32',
-                'limits.ingress' => '250Mbit',
-                'limits.egress' => '100Mbit',
-            ], $withLimits);
+            $this->assertArrayNotHasKey('limits.ingress', $withoutLimits);
+            $this->assertArrayNotHasKey('limits.egress', $withoutLimits);
         }
+
+        $bridgedWithLimits = $this->builder->build(
+            networkMode: 'bridged',
+            parentInterface: 'incusbr0',
+            ipv4: '10.241.79.50',
+            ipv6: '2001:db8:200::50',
+            macAddress: '02:54:0a:f1:4f:32',
+            downloadMbps: 250,
+            uploadMbps: 100,
+        );
+
+        $this->assertSame([
+            'type' => 'nic',
+            'nictype' => 'bridged',
+            'parent' => 'incusbr0',
+            'hwaddr' => '02:54:0a:f1:4f:32',
+            'limits.ingress' => '250Mbit',
+            'limits.egress' => '100Mbit',
+        ], $bridgedWithLimits);
+    }
+
+    public function test_rejects_macvlan_nic_when_bandwidth_limits_are_provided(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('NETWORK_LIMIT_NOT_SUPPORTED_MODE');
+
+        $this->builder->build(
+            networkMode: 'macvlan',
+            parentInterface: 'eno1',
+            ipv4: '10.241.79.50',
+            macAddress: '02:54:0a:f1:4f:32',
+            downloadMbps: 250,
+            uploadMbps: null,
+        );
     }
 
     public function test_throws_when_mac_address_is_missing_or_empty(): void

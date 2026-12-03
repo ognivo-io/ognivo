@@ -36,7 +36,7 @@ final class ResourceCapabilityMatrix
     private const array CONFIRMED_NIC_TYPES = [
         'routed',
         'bridged',
-        'macvlan',
+        // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
     ];
 
     /**

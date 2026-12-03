@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor;
 
+use DomainException;
 use InvalidArgumentException;
 
 /**
@@ -39,6 +40,11 @@ final class NicDeviceBuilder
             throw new InvalidArgumentException(sprintf('Unsupported NIC network mode "%s".', $networkMode));
         }
 
+        // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
+        if ($networkMode === 'macvlan' && ($downloadMbps !== null || $uploadMbps !== null)) {
+            throw new DomainException('NETWORK_LIMIT_NOT_SUPPORTED_MODE: Network bandwidth limits (limits.ingress/limits.egress) are not supported on macvlan NICs.');
+        }
+
         $trimmedMac = $macAddress !== null ? trim($macAddress) : '';
         if ($trimmedMac === '') {
             throw new InvalidArgumentException('NIC device requires a non-empty MAC address (Invariant I5).');
@@ -66,12 +72,14 @@ final class NicDeviceBuilder
 
         $nic['hwaddr'] = $trimmedMac;
 
-        if ($downloadMbps !== null) {
-            $nic[self::LIMIT_KEYS['download']] = sprintf('%dMbit', $downloadMbps);
-        }
+        if (in_array($networkMode, ['routed', 'bridged'], true)) {
+            if ($downloadMbps !== null) {
+                $nic[self::LIMIT_KEYS['download']] = sprintf('%dMbit', $downloadMbps);
+            }
 
-        if ($uploadMbps !== null) {
-            $nic[self::LIMIT_KEYS['upload']] = sprintf('%dMbit', $uploadMbps);
+            if ($uploadMbps !== null) {
+                $nic[self::LIMIT_KEYS['upload']] = sprintf('%dMbit', $uploadMbps);
+            }
         }
 
         return $nic;

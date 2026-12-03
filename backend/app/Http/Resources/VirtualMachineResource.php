@@ -103,7 +103,8 @@ final class VirtualMachineResource extends JsonResource
             'network_limits' => [
                 'download_mbps' => $vm->net_download_mbps,
                 'upload_mbps' => $vm->net_upload_mbps,
-                'applicable' => $pool?->network_mode !== 'manual',
+                // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
+                'applicable' => ! in_array($pool?->network_mode, ['manual', 'macvlan'], true),
             ],
             'os_image' => $vm->os_image,
             'os_image_alias' => $vm->image->alias ?? $vm->os_image,
