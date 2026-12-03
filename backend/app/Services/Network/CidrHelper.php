@@ -4,107 +4,79 @@ declare(strict_types=1);
 
 namespace App\Services\Network;
 
+use App\Support\Network\Cidr;
+use App\Support\Network\Exceptions\InvalidCidrException;
+use App\Support\Network\Exceptions\InvalidIpAddressException;
+use App\Support\Network\IpAddress;
+
 /**
- * Helper class for IPv4 CIDR calculations, range boundaries, and overlap detection.
+ * Legacy helper class for IPv4 CIDR calculations, range boundaries, and overlap detection.
+ * Delegates internally to {@see IpAddress} and {@see Cidr}.
  */
 final class CidrHelper
 {
     /**
-     * Parse CIDR into [ip, prefix] or return null if invalid.
+     * Parse an IPv4 CIDR into [ip, prefix] or return null if invalid.
      *
      * @return array{0: string, 1: int}|null
      */
     public static function parse(string $cidr): ?array
     {
+        try {
+            $parsed = Cidr::fromString($cidr);
+        } catch (InvalidCidrException) {
+            return null;
+        }
+
+        if ($parsed->family() !== 4) {
+            return null;
+        }
+
         $parts = explode('/', trim($cidr));
-        if (count($parts) !== 2 || ! ctype_digit($parts[1])) {
-            return null;
-        }
 
-        $ip = $parts[0];
-        $prefix = (int) $parts[1];
-
-        if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-            return null;
-        }
-
-        if ($prefix < 0 || $prefix > 32) {
-            return null;
-        }
-
-        return [$ip, $prefix];
+        return [$parts[0], $parsed->prefix()];
     }
 
     /**
-     * Get unsigned network and broadcast integer boundaries for a CIDR.
+     * Get unsigned network and broadcast integer boundaries for an IPv4 CIDR.
      *
      * @return array{0: int, 1: int}|null
      */
     public static function subnetRange(string $cidr): ?array
     {
-        $parsed = self::parse($cidr);
-        if ($parsed === null) {
+        try {
+            $parsed = Cidr::fromString($cidr);
+        } catch (InvalidCidrException) {
             return null;
         }
 
-        [$ip, $prefix] = $parsed;
-        $ipLong = ip2long($ip);
-        if ($ipLong === false) {
+        if ($parsed->family() !== 4) {
             return null;
         }
 
-        $ipU = $ipLong & 0xFFFFFFFF;
-
-        if ($prefix === 32) {
-            return [$ipU, $ipU];
-        }
-
-        if ($prefix === 0) {
-            return [0, 0xFFFFFFFF];
-        }
-
-        $mask = ((-1 << (32 - $prefix)) & 0xFFFFFFFF);
-        $network = $ipU & $mask;
-        $broadcast = $network | (~$mask & 0xFFFFFFFF);
-
-        return [$network, $broadcast];
+        return [
+            self::packedIpv4ToUnsigned($parsed->network()->packed()),
+            self::packedIpv4ToUnsigned($parsed->last()->packed()),
+        ];
     }
 
     /**
-     * Calculate default first_usable and last_usable for an IPv4 CIDR.
-     * - /32: first = last = address
-     * - /31: first = network, last = broadcast (both usable per RFC 3021)
-     * - /30 and larger: first = network + 1, last = broadcast - 1
+     * Calculate default first_usable and last_usable for a CIDR (IPv4 or IPv6).
      *
      * @return array{first: string, last: string}|null
      */
     public static function calculateUsableRange(string $cidr): ?array
     {
-        $parsed = self::parse($cidr);
-        if ($parsed === null) {
+        try {
+            $range = Cidr::fromString($cidr)->defaultUsableRange();
+        } catch (InvalidCidrException) {
             return null;
         }
 
-        [$ip, $prefix] = $parsed;
-        $range = self::subnetRange($cidr);
-        if ($range === null) {
-            return null;
-        }
-
-        [$network, $broadcast] = $range;
-
-        if ($prefix === 32) {
-            $first = long2ip($network);
-            $last = long2ip($network);
-        } elseif ($prefix === 31) {
-            $first = long2ip($network);
-            $last = long2ip($broadcast);
-        } else {
-            $first = long2ip($network + 1);
-            $last = long2ip($broadcast - 1);
-        }
-
-        return ['first' => $first, 'last' => $last];
+        return [
+            'first' => $range['first']->toString(),
+            'last' => $range['last']->toString(),
+        ];
     }
 
     /**
@@ -112,12 +84,17 @@ final class CidrHelper
      */
     public static function ipToUnsigned(string $ip): ?int
     {
-        $long = ip2long($ip);
-        if ($long === false) {
+        try {
+            $addr = IpAddress::fromString($ip);
+        } catch (InvalidIpAddressException) {
             return null;
         }
 
-        return $long & 0xFFFFFFFF;
+        if ($addr->family() !== 4) {
+            return null;
+        }
+
+        return self::packedIpv4ToUnsigned($addr->packed());
     }
 
     /**
@@ -134,16 +111,24 @@ final class CidrHelper
     }
 
     /**
-     * Check if two CIDR blocks overlap.
+     * Check if two CIDR blocks overlap (always false across address families or on invalid input).
      */
     public static function overlaps(string $cidrA, string $cidrB): bool
     {
-        $rangeA = self::subnetRange($cidrA);
-        $rangeB = self::subnetRange($cidrB);
-        if ($rangeA === null || $rangeB === null) {
+        try {
+            return Cidr::fromString($cidrA)->overlaps(Cidr::fromString($cidrB));
+        } catch (InvalidCidrException) {
             return false;
         }
+    }
 
-        return max($rangeA[0], $rangeB[0]) <= min($rangeA[1], $rangeB[1]);
+    private static function packedIpv4ToUnsigned(string $packed): int
+    {
+        $unpacked = unpack('N', $packed);
+        if ($unpacked === false || ! isset($unpacked[1]) || ! is_int($unpacked[1])) {
+            return 0;
+        }
+
+        return $unpacked[1];
     }
 }

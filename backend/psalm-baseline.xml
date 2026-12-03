@@ -102,11 +102,6 @@
       <code><![CDATA[empty($recipientInput)]]></code>
     </RiskyTruthyFalsyComparison>
   </file>
-  <file src="app/Http/Requests/Admin/CreateIpPoolRequest.php">
-    <PossiblyInvalidArgument>
-      <code><![CDATA[__('messages.ip.ipv6_not_supported_v1')]]></code>
-    </PossiblyInvalidArgument>
-  </file>
   <file src="app/Http/Requests/Admin/UpdateHostRequest.php">
     <RiskyTruthyFalsyComparison>
       <code><![CDATA[app()->environment(['local', 'testing'])]]></code>
@@ -283,9 +278,6 @@
     <ClassMustBeFinal>
       <code><![CDATA[InstanceSpecBuilder]]></code>
     </ClassMustBeFinal>
-    <RiskyTruthyFalsyComparison>
-      <code><![CDATA[$macAddress]]></code>
-    </RiskyTruthyFalsyComparison>
   </file>
   <file src="app/Services/Hypervisor/TenantProjectProvisioner.php">
     <ClassMustBeFinal>
@@ -328,13 +320,6 @@
       <code><![CDATA[status]]></code>
       <code><![CDATA[successful]]></code>
     </PossiblyUndefinedMethod>
-    <RedundantConditionGivenDocblockType>
-      <code><![CDATA['is_string']]></code>
-    </RedundantConditionGivenDocblockType>
-    <RiskyTruthyFalsyComparison>
-      <code><![CDATA[$dto->firstUsable]]></code>
-      <code><![CDATA[$dto->lastUsable]]></code>
-    </RiskyTruthyFalsyComparison>
   </file>
   <file src="app/Services/SystemOverviewService.php">
     <PossiblyInvalidCast>

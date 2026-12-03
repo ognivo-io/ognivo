@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Models\Host;
 use App\Services\HostCapacityGuard;
+use App\Services\HostSelector;
 use App\Support\Cast;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -53,6 +54,16 @@ final class TenantHostResource extends JsonResource
 
         $maxInstance = $guard->getMaxAllocatableForSingleInstance($host, $committed);
 
+        /** @var mixed $precomputedFamilies */
+        $precomputedFamilies = $host->getAttribute('precomputed_ip_families_available');
+        if (is_array($precomputedFamilies)) {
+            $ipFamiliesAvailable = array_values(array_map(static fn (mixed $family): int => Cast::int($family), $precomputedFamilies));
+        } elseif (! $request->routeIs('admin.ip_pools.*', 'admin.ip-pools.*', 'ip_pools.*', 'ip-pools.*', 'admin.images.*', 'images.*')) {
+            $ipFamiliesAvailable = app(HostSelector::class)->availableIpFamilies($host);
+        } else {
+            $ipFamiliesAvailable = null;
+        }
+
         return [
             'id' => $host->id,
             'name' => $host->name,
@@ -60,6 +71,7 @@ final class TenantHostResource extends JsonResource
             'driver' => $host->driver,
             'status' => $host->status->getValue(),
             'is_active' => (bool) $host->is_active,
+            'ip_families_available' => $this->when($ipFamiliesAvailable !== null, $ipFamiliesAvailable),
             'max_instance' => [
                 'cpu_cores' => $maxInstance['cpu'],
                 'ram_mb' => $maxInstance['ram'],

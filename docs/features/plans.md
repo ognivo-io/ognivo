@@ -52,7 +52,7 @@ stateDiagram-v2
 - **At most one draft:** A plan can hold at most one `draft` version (`version = NULL`). Updating the draft via `PUT /api/v1/admin/vps/plans/{plan}/versions/draft` edits or creates that single draft without modifying any already-published version.
 - **Monotonic `MAX+1` numbering:** When a draft version is published (`POST /api/v1/admin/vps/plans/{plan}/versions/draft/publish`), `VpsPlanVersionService::publishDraft()` locks the plan, assigns `version = MAX(version) + 1` (starting at `1`), transitions any previously `published` version to `superseded`, sets `vps_plans.current_version_id`, and transitions the draft to `published`.
 - **Published & superseded immutability:** Once published, a version's resource profile (`cpu_cores`, `ram_mb`, `disk_gb`, `instance_type`, `net_download_mbps`, `net_upload_mbps`) is never mutated in place. Existing instances pinned to a `superseded` version retain their exact resource snapshot and `vps_plan_version_id` until they undergo a plan change.
-- **Publish eligibility (`assertPublishableProfile`):** Publishing a plan or draft version requires at least one active, healthy (`status = ok`) compute host with known physical capacity (`capacity_source != 'unknown'`) whose single-instance physical limit covers `cpu_cores`, `ram_mb`, and `disk_gb`. If `net_download_mbps` or `net_upload_mbps` is non-null, that covering host must also have at least one active non-manual IP pool (`network_mode != 'manual'`).
+- **Publish eligibility (`assertPublishableProfile`):** Publishing a plan or draft version requires at least one active, healthy (`status = ok`) compute host with known physical capacity (`capacity_source != 'unknown'`) whose single-instance physical limit covers `cpu_cores`, `ram_mb`, and `disk_gb`. If `net_download_mbps` or `net_upload_mbps` is non-null, that covering host must also have at least one active bandwidth-limit-capable IP pool (`network_mode` not in `['manual', 'macvlan']`; *`macvlan` NIC limits rejection unverified pending Spike S3*).
 
 ### 2.3 Resource Bounds (`App\Support\Vps\ResourceBounds`)
 
@@ -73,6 +73,7 @@ When creating an instance via `POST /api/v1/vms`:
 
 - **Plan-based provisioning (`vps_plan_id`):** Resolves the plan's `currentVersion` (must be in `published` status on a `published` plan), snapshots `cpu_cores`, `ram_mb`, `disk_gb`, `instance_type`, `net_download_mbps`, and `net_upload_mbps` onto the `VirtualMachine`, and records `vps_plan_version_id = currentVersion.id`.
 - **Custom provisioning (`vps_plan_id` omitted / `NULL`):** Uses caller-supplied `cpu_cores`, `ram_mb`, `disk_gb`, and `instance_type` with `vps_plan_version_id = NULL` and no network bandwidth limits.
+- **Dual-Stack IPv6 & Quotas:** Enabling IPv6 (`ip_families: [4, 6]`) does not modify plan CPU, RAM, disk, or bandwidth resource profiles. However, the per-user `max_ips` quota counts **allocated IP addresses**, so a dual-stack VM consumes **2** quota units (1 IPv4 + 1 IPv6; see [Network Modes & Host IPAM](networking.md#9-ip-version-support)).
 
 Before entering the provisioning database transaction and locks, `VmProvisioningService` invokes `VpsProvisioningAuthorizerInterface::authorize()` (bounded by `vps.authorizer_timeout_seconds`). See [Service Contracts](../extensions/service-contracts.md) for details.
 
@@ -136,18 +137,21 @@ Execution stages recorded on `VpsPlanChange.stage`: `authorization` → `validat
 - **Disk shrinking is prohibited:** Target versions with `disk_gb < vm.disk_gb` are rejected with `DISK_SHRINK_NOT_SUPPORTED`.
 - **Guest filesystem expansion notice:** Increasing `disk_gb` (`target.disk_gb > vm.disk_gb`) adds the `DISK_GUEST_RESIZE_MAY_BE_REQUIRED` warning in preview responses and in `ChangePlanModal`. Incus/LXD resizes the instance's block device or ZFS/LVM/dir quota, but inside KVM virtual machines (or guests without automatic root-partition growth on boot), the guest partition table and filesystem (`growpart` / `resize2fs` / `xfs_growfs`) may need to be expanded inside the guest OS before the extra space appears in `df -h`.
 
-### 5.2 Network Speed Limits & `manual` Mode Restriction
+### 5.2 Network Speed Limits & `manual` / `macvlan` Mode Restrictions
 
 - Plan versions specify optional `net_download_mbps` (ingress) and `net_upload_mbps` (egress) in Mbps (`1`–`100000`). Setting either or both to `NULL` leaves that direction unlimited.
-- **Unit conversion on hypervisor:** Drivers map `net_download_mbps` / `net_upload_mbps` to Incus NIC `limits.ingress` / `limits.egress` (`<mbps>Mbit`), and clear those keys when set to `NULL`.
-- **`manual` network mode restriction (`NETWORK_LIMIT_NOT_SUPPORTED_MODE`):** Bandwidth limits require an Ognivo-managed NIC device (`routed`, `bridged`, or `macvlan` IP pool).
-  - Provisioning with a plan that defines `net_download_mbps` or `net_upload_mbps` onto a host or pool using `manual` mode fails with HTTP `422` and error code `NETWORK_LIMIT_NOT_SUPPORTED_MODE`.
-  - Plan-change preview and submission onto a VM whose primary allocation is in a `manual`-mode IP pool and whose target plan sets network limits are blocked with `NETWORK_LIMIT_NOT_SUPPORTED_MODE`.
+- **Unit conversion on hypervisor:** Drivers map `net_download_mbps` / `net_upload_mbps` to Incus NIC `limits.ingress` / `limits.egress` (`<mbps>Mbit`), and clear those keys when set to `NULL`. On dual-stack instances, patching `limits.*` preserves `ipv4.address`, `ipv6.address`, and `hwaddr`.
+- **`manual` and `macvlan` network mode restrictions (`NETWORK_LIMIT_NOT_SUPPORTED_MODE`):** Bandwidth limits require an Ognivo-managed NIC that supports Incus `limits.*` (`routed` or `bridged` IP pools). Both `manual` and `macvlan` pools do **not** support NIC bandwidth limits (*`macvlan` NIC limit rejection in Incus 6.0 is unverified pending Spike S3*):
+  - Provisioning with a plan that defines `net_download_mbps` or `net_upload_mbps` onto a host or pool using `manual` or `macvlan` mode fails with HTTP `422` and error code `NETWORK_LIMIT_NOT_SUPPORTED_MODE`.
+  - Plan-change preview and submission onto a VM whose allocation is in a `manual` or `macvlan` IP pool and whose target plan sets network limits are blocked with `NETWORK_LIMIT_NOT_SUPPORTED_MODE`.
+  - `VirtualMachineResource.network_limits.applicable` is `false` for VMs on `manual` and `macvlan` pools.
   - If the VM has no local NIC device at all when applying network limits, the hypervisor assessment blocks the change with `NETWORK_LIMIT_NO_NIC`.
 
-### 5.3 Network Capacity Non-Reservation
+### 5.3 Network Capacity & IP Quota Rules
 
 `ResourceReservationService` and `HostCapacityGuard` track and reserve **CPU cores (`cpu_cores`), memory (`ram_mb`), and storage (`disk_gb`)** deltas for active plan changes (`pending`, `awaiting_authorization`, `applying`, `reconciliation_required`). Network bandwidth limits (`net_download_mbps`, `net_upload_mbps`) are per-NIC traffic shaping policies enforced at the hypervisor NIC level and are **not** subtracted from host capacity or user quotas, nor reserved across in-flight plan changes.
+
+IPv6 dual-stack networking does not change plan CPU, RAM, disk, or bandwidth profiles; IP capacity is governed independently by the user's `max_ips` quota, which counts allocated IP addresses (a dual-stack VM consumes **2** units).
 
 ---
 

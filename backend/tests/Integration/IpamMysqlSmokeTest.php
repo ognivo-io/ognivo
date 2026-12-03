@@ -346,6 +346,8 @@ test('IPAM attachUtilizationToPools aggregates allocated and cooling counts accu
             'cooling' => 1,
             'free' => 2,
             'percent' => 50.0,
+            'has_free' => true,
+            'capped' => false,
         ]);
         expect($pool2->utilization)->toBe([
             'total' => 12,
@@ -353,6 +355,8 @@ test('IPAM attachUtilizationToPools aggregates allocated and cooling counts accu
             'cooling' => 0,
             'free' => 10,
             'percent' => 16.7,
+            'has_free' => true,
+            'capped' => false,
         ]);
 
         expect($pool1->utilization)->toBe($service->getPoolUtilization($pool1));

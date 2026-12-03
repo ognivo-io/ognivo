@@ -190,6 +190,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
             'user_id' => $this->user->id,
             'address' => inet_pton('192.0.2.55'),
             'ip_string' => '192.0.2.55',
+            'mac_address' => '02:54:c0:00:02:37',
             'status' => 'allocated',
         ]);
 
@@ -250,6 +251,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
             'nictype' => 'routed',
             'parent' => 'eth0',
             'ipv4.address' => '192.0.2.55',
+            'hwaddr' => '02:54:c0:00:02:37',
         ], $payload['devices']['eth0']);
     }
 
@@ -266,6 +268,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
             'user_id' => $this->user->id,
             'address' => inet_pton('10.10.0.8'),
             'ip_string' => '10.10.0.8',
+            'mac_address' => '02:54:0a:0a:00:08',
             'status' => 'allocated',
         ]);
 
@@ -323,6 +326,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
                 && $data['devices']['root']['size'] === '25GiB'
                 && $data['devices']['eth0']['nictype'] === 'routed'
                 && $data['devices']['eth0']['ipv4.address'] === '10.10.0.8'
+                && $data['devices']['eth0']['hwaddr'] === '02:54:0a:0a:00:08'
                 && $data['config']['limits.cpu'] === '2'
                 && $data['config']['limits.memory'] === '2048MiB'
                 && $data['config']['cloud-init.user-data'] === '#cloud-config';

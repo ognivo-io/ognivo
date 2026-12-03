@@ -51,7 +51,7 @@ it('evaluates all container resource upgrades as Online on quota-supporting stor
 })->with([
     'running zfs routed' => ['Running', 'zfs', 'routed'],
     'running btrfs bridged' => ['Running', 'btrfs', 'bridged'],
-    'running lvm macvlan' => ['Running', 'lvm', 'macvlan'],
+    'running lvm routed' => ['Running', 'lvm', 'routed'],
     'stopped lvmcluster routed' => ['Stopped', 'lvmcluster', 'routed'],
     'stopped ceph bridged' => ['Stopped', 'ceph', 'bridged'],
 ]);
@@ -125,6 +125,8 @@ it('marks network bandwidth updates as Unsupported for unconfirmed NIC types', f
 })->with([
     'container ovn' => ['container', 'ovn'],
     'container p2p' => ['container', 'p2p'],
+    'container macvlan' => ['container', 'macvlan'],
+    'vm macvlan' => ['virtual-machine', 'macvlan'],
     'vm sriov' => ['virtual-machine', 'sriov'],
     'vm empty nictype' => ['virtual-machine', ''],
 ]);
@@ -178,7 +180,7 @@ it('requires stop for running virtual machine CPU, RAM, and disk changes while k
         ->and($networkOnly->requiresStop())->toBeFalse()
         ->and($networkOnly->verdicts[ResourceKind::NetDownload->value])->toBe(ResourceUpdateVerdict::Online)
         ->and($networkOnly->verdicts[ResourceKind::NetUpload->value])->toBe(ResourceUpdateVerdict::Online);
-})->with(['routed', 'bridged', 'macvlan']);
+})->with(['routed', 'bridged']);
 
 it('evaluates stopped virtual machine upgrades as Online', function (): void {
     $matrix = new ResourceCapabilityMatrix;

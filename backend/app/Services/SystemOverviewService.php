@@ -15,6 +15,9 @@ use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
 use App\Services\Metrics\VmMetricsConfigService;
 use App\Support\Cast;
+use App\Support\Network\Exceptions\InvalidIpAddressException;
+use App\Support\Network\IpAddress;
+use App\Support\Network\NetworkConstants;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
@@ -40,7 +43,11 @@ final class SystemOverviewService
      *     total_ips: int,
      *     allocated_ips: int,
      *     total_pools: int,
-     *     total_snapshots: int
+     *     total_snapshots: int,
+     *     ips_by_family: array{
+     *         4: array{total_pools: int, total_ips: int, allocated_ips: int, cooling_ips: int, free_ips: int, has_free: bool, capped: bool},
+     *         6: array{total_pools: int, total_ips: int, allocated_ips: int, cooling_ips: int, free_ips: int, has_free: bool, capped: bool}
+     *     }
      * }
      */
     public function getStats(array $filters = []): array
@@ -64,14 +71,28 @@ final class SystemOverviewService
         }
         if (isset($filters['search']) && $filters['search'] !== '') {
             $search = $filters['search'];
-            $vmQuery->where(function (Builder $q) use ($search): void {
+            $canonicalIpv6 = null;
+            try {
+                $parsedSearch = IpAddress::fromString($search);
+                if ($parsedSearch->family() === 6) {
+                    $canonicalIpv6 = $parsedSearch->toString();
+                }
+            } catch (InvalidIpAddressException) {
+                $canonicalIpv6 = null;
+            }
+
+            $vmQuery->where(function (Builder $q) use ($search, $canonicalIpv6): void {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('incus_project', 'like', "%{$search}%")
                     ->orWhere('ipv4_address', 'like', "%{$search}%")
-                    ->orWhereHas('user', function (Builder $uq) use ($search): void {
-                        $uq->where('name', 'like', "%{$search}%")
-                            ->orWhere('email', 'like', "%{$search}%");
-                    });
+                    ->orWhere('ipv6_address', 'like', "%{$search}%");
+                if ($canonicalIpv6 !== null) {
+                    $q->orWhere('ipv6_address', $canonicalIpv6);
+                }
+                $q->orWhereHas('user', function (Builder $uq) use ($search): void {
+                    $uq->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%");
+                });
             });
         }
 
@@ -98,6 +119,8 @@ final class SystemOverviewService
         }
         $totalSnapshots = (int) $snapshotQuery->count();
 
+        $ipsByFamily = $this->buildIpsByFamily();
+
         return [
             'total_users' => $totalUsers,
             'active_hosts' => $activeHosts,
@@ -110,7 +133,72 @@ final class SystemOverviewService
             'allocated_ips' => $allocatedIps,
             'total_pools' => $totalPools,
             'total_snapshots' => $totalSnapshots,
+            'ips_by_family' => $ipsByFamily,
         ];
+    }
+
+    /**
+     * Aggregate pool counts and overflow-safe capacity/allocation totals per IP family.
+     *
+     * @return array{
+     *     4: array{total_pools: int, total_ips: int, allocated_ips: int, cooling_ips: int, free_ips: int, has_free: bool, capped: bool},
+     *     6: array{total_pools: int, total_ips: int, allocated_ips: int, cooling_ips: int, free_ips: int, has_free: bool, capped: bool}
+     * }
+     */
+    private function buildIpsByFamily(): array
+    {
+        $pools = IpPool::query()->get();
+        app(IpManagementService::class)->attachUtilizationToPools($pools);
+
+        $cap = NetworkConstants::JS_SAFE_MAX_INT;
+        $empty = [
+            'total_pools' => 0,
+            'total_ips' => 0,
+            'allocated_ips' => 0,
+            'cooling_ips' => 0,
+            'free_ips' => 0,
+            'has_free' => false,
+            'capped' => false,
+        ];
+
+        $byFamily = [
+            4 => $empty,
+            6 => $empty,
+        ];
+
+        foreach ($pools as $pool) {
+            $family = $pool->ip_version === 6 ? 6 : 4;
+            $util = $pool->utilization ?? [
+                'total' => 0,
+                'allocated' => 0,
+                'cooling' => 0,
+                'free' => 0,
+                'percent' => 0.0,
+                'has_free' => false,
+                'capped' => false,
+            ];
+
+            $byFamily[$family]['total_pools']++;
+            $byFamily[$family]['allocated_ips'] += $util['allocated'];
+            $byFamily[$family]['cooling_ips'] += $util['cooling'];
+            $byFamily[$family]['has_free'] = $byFamily[$family]['has_free'] || $util['has_free'];
+
+            if ($util['capped'] || $util['total'] > ($cap - $byFamily[$family]['total_ips'])) {
+                $byFamily[$family]['total_ips'] = $cap;
+                $byFamily[$family]['capped'] = true;
+            } else {
+                $byFamily[$family]['total_ips'] += $util['total'];
+            }
+
+            if ($util['capped'] || $util['free'] > ($cap - $byFamily[$family]['free_ips'])) {
+                $byFamily[$family]['free_ips'] = $cap;
+                $byFamily[$family]['capped'] = true;
+            } else {
+                $byFamily[$family]['free_ips'] += $util['free'];
+            }
+        }
+
+        return $byFamily;
     }
 
     /**

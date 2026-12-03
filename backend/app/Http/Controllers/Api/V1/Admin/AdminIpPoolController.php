@@ -118,7 +118,7 @@ final class AdminIpPoolController extends Controller
     {
         $request->validate([
             'state' => ['nullable', 'string', Rule::in(['all', 'free', 'allocated', 'cooling', 'excluded'])],
-            'search' => ['nullable', 'string', 'max:32'],
+            'search' => ['nullable', 'string', 'max:45'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);

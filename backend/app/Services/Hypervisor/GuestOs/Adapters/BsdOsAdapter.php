@@ -6,6 +6,7 @@ namespace App\Services\Hypervisor\GuestOs\Adapters;
 
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Support\Network\NetworkConstants;
+use App\ValueObjects\Hypervisor\GuestNetworkSpec;
 use Override;
 use Symfony\Component\Yaml\Yaml;
 
@@ -68,54 +69,69 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
     }
 
     /**
-     * @param  array<string>|null  $dnsServers
+     * Build Netplan v2 configuration for single-stack or dual-stack BSD guests on vtnet0 (VM) or eth0 (container).
      */
     #[Override]
-    public function buildRoutedNetworkConfig(
-        string $macAddress,
-        string $ipAddress,
-        ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
-    ): string {
-        return $this->buildNetplanConfig(
-            cidr: "{$ipAddress}/32",
-            routes: [
-                ['to' => NetworkConstants::ROUTED_GUEST_GATEWAY.'/32'],
-                ['to' => '0.0.0.0/0', 'via' => NetworkConstants::ROUTED_GUEST_GATEWAY],
-            ],
-            dnsServers: $dnsServers,
-            instanceType: $instanceType,
-        );
-    }
+    public function buildNetworkConfig(GuestNetworkSpec $spec): ?string
+    {
+        if ($spec->addresses === []) {
+            return null;
+        }
 
-    /**
-     * @param  array<string>|null  $dnsServers
-     */
-    #[Override]
-    public function buildSubnetNetworkConfig(
-        string $macAddress,
-        string $ipAddress,
-        int $prefix = 24,
-        ?string $gateway = null,
-        ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
-    ): string {
+        $addresses = [];
         $routes = [];
         $gateway4 = null;
-        if ($gateway !== null && trim($gateway) !== '') {
-            $gateway4 = trim($gateway);
-            $routes[] = [
-                'to' => '0.0.0.0/0',
-                'via' => $gateway4,
-            ];
+        $hasIpv6 = false;
+
+        foreach ($spec->addresses as $address) {
+            $addresses[] = sprintf('%s/%d', $address->address, $address->prefix);
+
+            if ($address->family === 6) {
+                $hasIpv6 = true;
+            }
+
+            if ($spec->mode === 'routed') {
+                if ($address->family === 4) {
+                    array_push($routes, ...$this->routedIpv4Routes());
+                } else {
+                    // UNVERIFIED (Spike S2): FreeBSD dual-stack nuageinit + rc.conf routing pending live Incus verification.
+                    $gateway = $address->gateway !== null && trim($address->gateway) !== ''
+                        ? trim($address->gateway)
+                        : NetworkConstants::ROUTED_GUEST_GATEWAY_V6;
+                    $route = ['to' => '::/0', 'via' => $gateway];
+                    if ($address->onLink) {
+                        $route['on-link'] = true;
+                    }
+                    $routes[] = $route;
+                }
+
+                continue;
+            }
+
+            if ($address->gateway !== null && trim($address->gateway) !== '') {
+                $trimmedGateway = trim($address->gateway);
+                if ($address->family === 4) {
+                    $gateway4 = $trimmedGateway;
+                }
+
+                $route = [
+                    'to' => $address->family === 6 ? '::/0' : '0.0.0.0/0',
+                    'via' => $trimmedGateway,
+                ];
+                if ($address->onLink) {
+                    $route['on-link'] = true;
+                }
+                $routes[] = $route;
+            }
         }
 
         return $this->buildNetplanConfig(
-            cidr: "{$ipAddress}/{$prefix}",
+            addresses: $addresses,
             routes: $routes,
-            dnsServers: $dnsServers,
-            instanceType: $instanceType,
+            dnsServers: $spec->dnsServers,
+            instanceType: $spec->instanceType,
             gateway4: $gateway4,
+            disableAcceptRa: $hasIpv6,
         );
     }
 
@@ -136,20 +152,43 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
      * FreeBSD's nuageinit requires a #cloud-config YAML mapping to process network_config and
      * ignores Netplan v2 routes entries, so /32 routed mode writes /etc/rc.conf.d/routing via write_files.
      */
-    public function mergeRoutedUserData(?string $userData, string $instanceType = 'virtual-machine'): string
-    {
+    #[Override]
+    public function mergeRoutedUserData(
+        ?string $userData,
+        string $instanceType = 'virtual-machine',
+        ?string $ipv6Address = null,
+        int $ipv6Prefix = 128,
+    ): string {
         $interface = $this->primaryInterfaceName($instanceType);
         $gw = NetworkConstants::ROUTED_GUEST_GATEWAY;
+
+        $content = sprintf(
+            "static_routes=\"ognivo_gw\"\nroute_ognivo_gw=\"-host %s -iface %s\"\ndefaultrouter=\"%s\"\n",
+            $gw,
+            $interface,
+            $gw,
+        );
+
+        $trimmedIpv6 = $ipv6Address !== null ? trim($ipv6Address) : '';
+        if ($trimmedIpv6 !== '') {
+            // UNVERIFIED (Spike S2): FreeBSD dual-stack nuageinit + rc.conf routing pending live Incus verification.
+            [$resolvedIpv6, $resolvedPrefix] = $this->splitAddressAndPrefix($trimmedIpv6, $ipv6Prefix);
+            $gw6 = sprintf('%s%%%s', NetworkConstants::ROUTED_GUEST_GATEWAY_V6, $interface);
+            $content .= sprintf(
+                "ifconfig_%s_ipv6=\"inet6 %s prefixlen %d\"\nipv6_static_routes=\"ognivo_gw6\"\nroute_ognivo_gw6=\"-host %s -interface %s\"\nipv6_defaultrouter=\"%s\"\n",
+                $interface,
+                $resolvedIpv6,
+                $resolvedPrefix,
+                $gw6,
+                $interface,
+                $gw6,
+            );
+        }
 
         $routingFile = [
             'path' => '/etc/rc.conf.d/routing',
             'permissions' => '0644',
-            'content' => sprintf(
-                "static_routes=\"ognivo_gw\"\nroute_ognivo_gw=\"-host %s -iface %s\"\ndefaultrouter=\"%s\"\n",
-                $gw,
-                $interface,
-                $gw,
-            ),
+            'content' => $content,
         ];
 
         if ($userData !== null && trim($userData) !== '') {
@@ -178,23 +217,56 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
     }
 
     /**
+     * Build Netplan v2 IPv4 routes for routed networking mode.
+     *
+     * @return list<array<string, string>>
+     */
+    private function routedIpv4Routes(): array
+    {
+        return [
+            ['to' => NetworkConstants::ROUTED_GUEST_GATEWAY.'/32'],
+            ['to' => '0.0.0.0/0', 'via' => NetworkConstants::ROUTED_GUEST_GATEWAY],
+        ];
+    }
+
+    /**
+     * Split an optional CIDR suffix from an address string, falling back to the given prefix.
+     *
+     * @return array{0: string, 1: int}
+     */
+    private function splitAddressAndPrefix(string $address, int $defaultPrefix): array
+    {
+        $slashPos = strpos($address, '/');
+        if ($slashPos !== false) {
+            $ip = substr($address, 0, $slashPos);
+            $prefix = substr($address, $slashPos + 1);
+
+            return [trim($ip), (int) $prefix];
+        }
+
+        return [$address, $defaultPrefix];
+    }
+
+    /**
      * Build and serialize a Netplan v2 YAML document targeting the BSD primary interface directly without match/set-name renaming.
      *
+     * @param  list<string>  $addresses
      * @param  array<int, array<string, mixed>>  $routes
      * @param  array<string>|null  $dnsServers
      */
     private function buildNetplanConfig(
-        string $cidr,
+        array $addresses,
         array $routes,
         ?array $dnsServers,
         string $instanceType,
         ?string $gateway4 = null,
+        bool $disableAcceptRa = false,
     ): string {
         $interface = $this->primaryInterfaceName($instanceType);
         $resolvedDns = NetworkConstants::normalizeDnsServers($dnsServers);
 
         $interfaceConfig = [
-            'addresses' => [$cidr],
+            'addresses' => $addresses,
         ];
 
         if ($gateway4 !== null) {
@@ -203,6 +275,11 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
 
         if ($routes !== []) {
             $interfaceConfig['routes'] = $routes;
+        }
+
+        if ($disableAcceptRa) {
+            // UNVERIFIED (Spike S2): FreeBSD dual-stack nuageinit + rc.conf routing pending live Incus verification.
+            $interfaceConfig['accept-ra'] = false;
         }
 
         $interfaceConfig['nameservers'] = [

@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Models\Host;
 use App\Services\HostCapacityGuard;
+use App\Services\HostSelector;
 use App\Support\Cast;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -62,6 +63,16 @@ final class HostNodeResource extends JsonResource
         $freeRam = max(0, (int) floor((float) $max['ram'] - (float) $committed['ram']));
         $freeDisk = max(0, (int) floor((float) $max['disk'] - (float) $committed['disk']));
 
+        /** @var mixed $precomputedFamilies */
+        $precomputedFamilies = $host->getAttribute('precomputed_ip_families_available');
+        if (is_array($precomputedFamilies)) {
+            $ipFamiliesAvailable = array_values(array_map(static fn (mixed $family): int => Cast::int($family), $precomputedFamilies));
+        } elseif (! $request->routeIs('admin.ip_pools.*', 'admin.ip-pools.*', 'ip_pools.*', 'ip-pools.*', 'admin.images.*', 'images.*')) {
+            $ipFamiliesAvailable = app(HostSelector::class)->availableIpFamilies($host);
+        } else {
+            $ipFamiliesAvailable = null;
+        }
+
         return [
             'id' => $host->id,
             'name' => $host->name,
@@ -76,6 +87,7 @@ final class HostNodeResource extends JsonResource
             'has_token' => $host->token !== null && $host->token !== '',
             'is_active' => (bool) $host->is_active,
             'auto_attach_images' => (bool) $host->auto_attach_images,
+            'ip_families_available' => $this->when($ipFamiliesAvailable !== null, $ipFamiliesAvailable),
             'total_cpu_cores' => $host->total_cpu_cores,
             'total_ram_mb' => $host->total_ram_mb,
             'total_storage_gb' => $host->total_storage_gb,

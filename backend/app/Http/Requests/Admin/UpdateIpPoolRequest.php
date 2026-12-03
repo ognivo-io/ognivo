@@ -7,8 +7,11 @@ namespace App\Http\Requests\Admin;
 use App\Enums\IpAllocationStatus;
 use App\Models\IpPool;
 use App\Services\IpManagementService;
-use App\Services\Network\CidrHelper;
 use App\Services\Network\IpPoolConfigValidator;
+use App\Support\Network\Cidr;
+use App\Support\Network\Exceptions\InvalidCidrException;
+use App\Support\Network\Exceptions\InvalidIpAddressException;
+use App\Support\Network\IpAddress;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -33,10 +36,11 @@ final class UpdateIpPoolRequest extends FormRequest
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:255'],
             'dns_servers' => ['nullable', 'array'],
-            'dns_servers.*' => ['ipv4'],
+            'dns_servers.*' => ['ip'],
             'excluded_ips' => ['nullable', 'array'],
-            'excluded_ips.*' => ['ipv4'],
+            'excluded_ips.*' => ['ip'],
             'cooldown_seconds' => ['nullable', 'integer', 'min:60', 'max:86400'],
+            'ip_version' => ['sometimes', 'nullable', 'integer', 'in:4,6'],
             'active' => ['nullable', 'boolean'],
             'is_public' => ['nullable', 'boolean'],
             'gateway' => ['nullable', 'ip'],
@@ -59,6 +63,17 @@ final class UpdateIpPoolRequest extends FormRequest
             $pool = $this->route('ipPool');
             if (! $pool instanceof IpPool) {
                 return;
+            }
+
+            if ($this->has('ip_version') && $this->input('ip_version') !== null && $this->input('ip_version') !== '') {
+                $rawVersion = $this->input('ip_version');
+                if ((is_int($rawVersion) || (is_string($rawVersion) && ctype_digit($rawVersion))) && (int) $rawVersion !== $pool->ip_version) {
+                    $translated = __('messages.ip.ip_version_immutable');
+                    $v->errors()->add(
+                        'ip_version',
+                        is_string($translated) ? $translated : 'IP version cannot be changed after the pool is created.'
+                    );
+                }
             }
 
             $cooldownLimit = now()->subSeconds($pool->cooldown_seconds);
@@ -109,7 +124,21 @@ final class UpdateIpPoolRequest extends FormRequest
                 ? (is_array($this->input('excluded_ips')) ? $this->input('excluded_ips') : [])
                 : ($pool->excluded_ips ?? []);
             $cidrChanged = $effectiveCidr !== $pool->cidr;
-            $calculatedRange = $cidrChanged ? CidrHelper::calculateUsableRange($effectiveCidr) : null;
+            $calculatedRange = null;
+            if ($cidrChanged) {
+                try {
+                    $parsed = Cidr::fromString($effectiveCidr);
+                    if ($parsed->family() === $pool->ip_version) {
+                        $usable = $parsed->defaultUsableRange();
+                        $calculatedRange = [
+                            'first' => $usable['first']->toString(),
+                            'last' => $usable['last']->toString(),
+                        ];
+                    }
+                } catch (InvalidCidrException) {
+                    // Reported below by IpPoolConfigValidator::validate().
+                }
+            }
             $effectiveFirst = (string) ($this->input('first_usable') ?: ($calculatedRange !== null ? $calculatedRange['first'] : $pool->first_usable));
             $effectiveLast = (string) ($this->input('last_usable') ?: ($calculatedRange !== null ? $calculatedRange['last'] : $pool->last_usable));
 
@@ -120,7 +149,8 @@ final class UpdateIpPoolRequest extends FormRequest
                     $effectiveGateway,
                     $effectiveExcluded,
                     $effectiveFirst,
-                    $effectiveLast
+                    $effectiveLast,
+                    $pool->ip_version,
                 );
                 foreach ($errors as $field => $messages) {
                     foreach ($messages as $msg) {
@@ -130,39 +160,53 @@ final class UpdateIpPoolRequest extends FormRequest
             }
 
             // Verify that no active or cooling allocation falls outside the new range
-            $firstLong = CidrHelper::ipToUnsigned($effectiveFirst);
-            $lastLong = CidrHelper::ipToUnsigned($effectiveLast);
+            try {
+                $firstAddr = IpAddress::fromString($effectiveFirst);
+                $lastAddr = IpAddress::fromString($effectiveLast);
 
-            if ($firstLong !== null && $lastLong !== null) {
-                $allocations = $activeOrCoolingQuery->get(['ip_string']);
+                if ($firstAddr->family() === $lastAddr->family()) {
+                    $allocations = $activeOrCoolingQuery->get(['ip_string']);
 
-                foreach ($allocations as $alloc) {
-                    $allocLong = CidrHelper::ipToUnsigned($alloc->ip_string);
-                    if ($allocLong !== null && ($allocLong < $firstLong || $allocLong > $lastLong)) {
-                        $v->errors()->add('first_usable', sprintf(
-                            'Cannot adjust IP range: existing allocation %s falls outside the new range (%s - %s).',
-                            $alloc->ip_string,
-                            $effectiveFirst,
-                            $effectiveLast
-                        ));
-                        break;
+                    foreach ($allocations as $alloc) {
+                        try {
+                            $allocAddr = IpAddress::fromString($alloc->ip_string);
+                        } catch (InvalidIpAddressException) {
+                            continue;
+                        }
+
+                        if (
+                            $allocAddr->family() === $firstAddr->family()
+                            && ($allocAddr->compare($firstAddr) < 0 || $allocAddr->compare($lastAddr) > 0)
+                        ) {
+                            $v->errors()->add('first_usable', sprintf(
+                                'Cannot adjust IP range: existing allocation %s falls outside the new range (%s - %s).',
+                                $alloc->ip_string,
+                                $effectiveFirst,
+                                $effectiveLast
+                            ));
+                            break;
+                        }
                     }
                 }
+            } catch (InvalidIpAddressException) {
+                // Reported above by IpPoolConfigValidator::validate().
             }
 
-            // Overlap check
-            $effectiveHostId = (int) ($this->input('host_id') ?: $pool->host_id);
-            $effectiveIsPublic = $this->has('is_public') ? (bool) $this->input('is_public') : $pool->is_public;
+            if (in_array($effectiveMode, ['routed', 'bridged', 'macvlan', 'manual'], true) && ! $v->errors()->has('cidr')) {
+                // Overlap check
+                $effectiveHostId = (int) ($this->input('host_id') ?: $pool->host_id);
+                $effectiveIsPublic = $this->has('is_public') ? (bool) $this->input('is_public') : $pool->is_public;
 
-            $conflictingPool = app(IpManagementService::class)->checkPoolOverlap($effectiveCidr, $effectiveHostId, $effectiveIsPublic, $pool->id);
-            if ($conflictingPool !== null) {
-                $v->errors()->add('cidr', sprintf(
-                    "Subnet '%s' overlaps with existing pool '%s' (ID #%d, CIDR %s).",
-                    $effectiveCidr,
-                    $conflictingPool->name,
-                    $conflictingPool->id,
-                    $conflictingPool->cidr
-                ));
+                $conflictingPool = app(IpManagementService::class)->checkPoolOverlap($effectiveCidr, $effectiveHostId, $effectiveIsPublic, $pool->id);
+                if ($conflictingPool !== null) {
+                    $v->errors()->add('cidr', sprintf(
+                        "Subnet '%s' overlaps with existing pool '%s' (ID #%d, CIDR %s).",
+                        $effectiveCidr,
+                        $conflictingPool->name,
+                        $conflictingPool->id,
+                        $conflictingPool->cidr
+                    ));
+                }
             }
         });
     }

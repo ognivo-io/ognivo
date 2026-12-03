@@ -517,6 +517,8 @@ final class IpManagementServiceTest extends TestCase
             'cooling' => 1,
             'free' => 2,
             'percent' => 50.0,
+            'has_free' => true,
+            'capped' => false,
         ];
         $expected2 = [
             'total' => 12,
@@ -524,6 +526,8 @@ final class IpManagementServiceTest extends TestCase
             'cooling' => 0,
             'free' => 10,
             'percent' => 16.7,
+            'has_free' => true,
+            'capped' => false,
         ];
         $expected3 = [
             'total' => 2,
@@ -531,6 +535,8 @@ final class IpManagementServiceTest extends TestCase
             'cooling' => 2,
             'free' => 0,
             'percent' => 100.0,
+            'has_free' => false,
+            'capped' => false,
         ];
 
         $this->assertSame($expected1, $pool1->utilization);

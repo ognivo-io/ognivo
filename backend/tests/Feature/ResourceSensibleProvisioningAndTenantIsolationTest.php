@@ -585,11 +585,11 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
 
         $this->assertNoForbiddenKeysRecursively($poolsPayload, $forbiddenKeys);
 
-        // Verify each pool item only contains id, name, host_id, free
+        // Verify each pool item only contains id, name, host_id, ip_version, free
         $poolsData = $poolsResponse->json('data');
         $this->assertNotEmpty($poolsData);
         foreach ($poolsData as $item) {
-            $this->assertEqualsCanonicalizing(['id', 'name', 'host_id', 'free'], array_keys($item));
+            $this->assertEqualsCanonicalizing(['id', 'name', 'host_id', 'ip_version', 'free'], array_keys($item));
             $this->assertIsBool($item['free']);
         }
 

@@ -21,19 +21,20 @@ use Override;
 final class TenantIpPoolResource extends JsonResource
 {
     /**
-     * @return array{id: int, name: string, host_id: int|null, free: bool}
+     * @return array{id: int, name: string, host_id: int|null, ip_version: int, free: bool}
      */
     #[Override]
     public function toArray(Request $request): array
     {
         $pool = $this->resource;
         $utilization = $pool->utilization ?? app(IpManagementService::class)->getPoolUtilization($pool);
-        $hasFree = $utilization['free'] > 0;
+        $hasFree = $utilization['has_free'];
 
         return [
             'id' => $pool->id,
             'name' => $pool->name,
             'host_id' => $pool->host_id,
+            'ip_version' => $pool->ip_version,
             'free' => $hasFree,
         ];
     }

@@ -14,6 +14,7 @@ use App\Exceptions\DriverUnavailableException;
 use App\Models\Host;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
+use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\Services\Hypervisor\OpenMetricsParser;
 use App\Services\Hypervisor\ResourceCapabilityMatrix;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
@@ -315,18 +316,44 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
         } catch (\Throwable) {
         }
 
+        $addresses = [];
+        $ipv4 = $vm->ipv4_address !== null ? trim($vm->ipv4_address) : '';
+        $ipv6 = $vm->ipv6_address !== null ? trim($vm->ipv6_address) : '';
+
+        if ($ipv4 !== '') {
+            $addresses[] = [
+                'family' => 'inet',
+                'address' => $ipv4,
+                'netmask' => '32',
+                'scope' => 'global',
+            ];
+        } elseif ($ipv6 === '') {
+            $addresses[] = [
+                'family' => 'inet',
+                'address' => '127.0.0.1',
+                'netmask' => '32',
+                'scope' => 'global',
+            ];
+        }
+
+        if ($ipv6 !== '') {
+            $addresses[] = [
+                'family' => 'inet6',
+                'address' => $ipv6,
+                'netmask' => '128',
+                'scope' => 'global',
+            ];
+        }
+
+        $primaryInterface = (new GuestOsResolver)
+            ->resolve($vm->os_image)
+            ->primaryInterfaceName($vm->instance_type);
+
         $state = [
             'status' => $this->getInstanceStatus($vm),
             'network' => [
-                'eth0' => [
-                    'addresses' => [
-                        [
-                            'family' => 'inet',
-                            'address' => $vm->ipv4_address ?? '127.0.0.1',
-                            'netmask' => '32',
-                            'scope' => 'global',
-                        ],
-                    ],
+                $primaryInterface => [
+                    'addresses' => $addresses,
                 ],
             ],
         ];

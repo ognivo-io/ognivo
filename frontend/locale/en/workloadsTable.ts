@@ -48,4 +48,8 @@ export default {
   hostUnreachableTooltip: "The compute node hosting this instance is unreachable. All actions are disabled.",
   hostUnavailable: "Host Unavailable",
   hostUnavailableTooltip: "The compute node hosting this instance is unavailable. All actions are disabled.",
+  ipCopied: "Copied",
+  networkStatusAssignedHint: "Configuring routed NIC...",
+  networkStatusUnverifiedHint: "Instance is running but guest agent is not reporting observed address yet.",
+  networkStatusMismatchHint: "Reported address does not match allocated IP.",
 }

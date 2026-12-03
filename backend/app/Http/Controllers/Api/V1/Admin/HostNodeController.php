@@ -11,6 +11,7 @@ use App\Http\Requests\Admin\UpdateHostRequest;
 use App\Http\Resources\HostNodeResource;
 use App\Http\Resources\TenantHostResource;
 use App\Models\Host;
+use App\Models\IpPool;
 use App\Models\User;
 use App\Services\HostCapacityGuard;
 use App\Services\HostNodeService;
@@ -18,6 +19,7 @@ use App\Services\Hypervisor\TenantProjectProvisioner;
 use App\Services\ImageAttachmentService;
 use App\Services\IncusConnectionChecker;
 use App\Services\IncusTrustService;
+use App\Services\IpManagementService;
 use App\Services\PanelCertificateService;
 use App\Support\Cast;
 use App\ValueObjects\Image\ImageSelection;
@@ -51,6 +53,7 @@ final class HostNodeController extends Controller
     {
         $hosts = $this->hostNodeService->listActive();
         $this->attachCommittedUsage($hosts);
+        $this->attachIpFamiliesAvailable($hosts);
 
         /** @var User|null $user */
         $user = $request->user();
@@ -87,6 +90,7 @@ final class HostNodeController extends Controller
         /** @var list<Host> $hosts */
         $hosts = $paginator->items();
         $this->attachCommittedUsage($hosts);
+        $this->attachIpFamiliesAvailable($hosts);
 
         return response()->json([
             'data' => HostNodeResource::collection($paginator->items()),
@@ -409,6 +413,84 @@ final class HostNodeController extends Controller
                 'precomputed_committed_usage',
                 $usages[$host->id] ?? ['cpu' => 0, 'ram' => 0, 'disk' => 0]
             );
+        }
+    }
+
+    /**
+     * Precompute available IP families across a collection of hosts to avoid N+1 queries in resources.
+     *
+     * @param  iterable<int, Host>  $hosts
+     */
+    private function attachIpFamiliesAvailable(iterable $hosts): void
+    {
+        $hostList = [];
+        $hostIds = [];
+
+        foreach ($hosts as $host) {
+            $hostList[] = $host;
+            $id = Cast::int($host->id);
+            if ($id > 0) {
+                $hostIds[] = $id;
+            }
+        }
+
+        $hostIds = array_values(array_unique($hostIds));
+        if ($hostIds === []) {
+            return;
+        }
+
+        $activePools = IpPool::whereIn('host_id', $hostIds)
+            ->where('active', true)
+            ->whereIn('ip_version', [4, 6])
+            ->orderBy('id', 'asc')
+            ->get();
+
+        if ($activePools->isNotEmpty()) {
+            app(IpManagementService::class)->attachUtilizationToPools($activePools);
+        }
+
+        /** @var array<int, list<IpPool>> $freeV4ByHost */
+        $freeV4ByHost = [];
+        /** @var array<int, list<IpPool>> $freeV6ByHost */
+        $freeV6ByHost = [];
+
+        foreach ($activePools as $pool) {
+            /** @var array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}|null $util */
+            $util = $pool->utilization;
+            if ($util === null || ! $util['has_free']) {
+                continue;
+            }
+
+            $poolHostId = Cast::int($pool->host_id);
+            if ($pool->ip_version === 4) {
+                $freeV4ByHost[$poolHostId][] = $pool;
+            } elseif ($pool->ip_version === 6) {
+                $freeV6ByHost[$poolHostId][] = $pool;
+            }
+        }
+
+        foreach ($hostList as $host) {
+            $hostId = Cast::int($host->id);
+            $v4Pools = $freeV4ByHost[$hostId] ?? [];
+            $v6Pools = $freeV6ByHost[$hostId] ?? [];
+            $families = [];
+
+            if ($v4Pools !== []) {
+                $families = [4];
+                foreach ($v4Pools as $v4Pool) {
+                    foreach ($v6Pools as $v6Pool) {
+                        if (
+                            $v4Pool->network_mode === $v6Pool->network_mode
+                            && $v4Pool->parent_interface === $v6Pool->parent_interface
+                        ) {
+                            $families = [4, 6];
+                            break 2;
+                        }
+                    }
+                }
+            }
+
+            $host->setAttribute('precomputed_ip_families_available', $families);
         }
     }
 

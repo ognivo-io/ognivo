@@ -2,9 +2,17 @@
 
 import React from "react";
 import { useI18n } from "@/lib/i18n/I18nContext";
-import { PoolNetworkMode, getFieldError } from "./cidrUtils";
+import {
+  DEFAULT_DNS_SERVERS_V4,
+  DEFAULT_DNS_SERVERS_V6,
+  type IpFamily,
+  type PoolNetworkMode,
+  getFieldError,
+} from "./cidrUtils";
 
 export interface IpPoolFormFieldsProps {
+  /** IP family (4 or 6), defaults to 4. */
+  ipVersion?: IpFamily;
   /** Current network mode, used for gateway label and hint text. */
   networkMode: PoolNetworkMode | string;
   gateway: string;
@@ -79,6 +87,7 @@ export interface IpPoolFormFieldsProps {
  * Preserves exact inline markup, class names, and i18n keys across both modals.
  */
 export function IpPoolFormFields({
+  ipVersion = 4,
   networkMode,
   gateway,
   onGatewayChange,
@@ -126,6 +135,22 @@ export function IpPoolFormFields({
 
   const showGatewayRequiredLabel = isGatewayLabelRequired ?? isGatewayRequired;
   const usablePaddingClass = compactUsableInputs ? "px-3 py-2" : "px-3.5 py-2.5";
+  const gatewayPlaceholder = ipVersion === 6 ? "2001:db8::1" : "203.0.113.1";
+  const dnsPlaceholder = ipVersion === 6 ? DEFAULT_DNS_SERVERS_V6 : DEFAULT_DNS_SERVERS_V4;
+  const excludedPlaceholder =
+    ipVersion === 6 ? t("excludedIpv6Placeholder") : t("excludedIpsPlaceholder");
+  const gatewayOptionalLabel =
+    networkMode === "routed" || ipVersion === 6
+      ? t("gatewayIpOptionalReserved")
+      : t("gatewayIpOptionalSmallSubnets");
+  const gatewayHintText =
+    ipVersion === 6
+      ? networkMode === "routed"
+        ? t("gatewayRoutedIpv6Hint")
+        : t("gatewayIpv6L2Hint")
+      : networkMode === "routed"
+        ? t("gatewayRoutedHint")
+        : t("gatewayReservedDesc");
 
   const renderToggleCard = (
     checked: boolean,
@@ -165,10 +190,8 @@ export function IpPoolFormFields({
               <>
                 {t("gatewayIpLabel")} <span className="text-red-500">*</span>
               </>
-            ) : networkMode === "routed" ? (
-              t("gatewayIpOptionalReserved")
             ) : (
-              t("gatewayIpOptionalSmallSubnets")
+              gatewayOptionalLabel
             )}
           </label>
           <input
@@ -178,7 +201,7 @@ export function IpPoolFormFields({
             readOnly={isGatewayLocked}
             value={gateway}
             onChange={(e) => onGatewayChange(e.target.value)}
-            placeholder="203.0.113.1"
+            placeholder={gatewayPlaceholder}
             className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
               gatewayError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
             } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50 font-mono${
@@ -191,9 +214,7 @@ export function IpPoolFormFields({
           {isGatewayLocked ? (
             <span className="text-[11px] text-amber-500 mt-1 block">{t("gatewayImmutableAllocatedDesc")}</span>
           ) : (
-            <span className="text-[11px] text-gray-400 mt-1 block">
-              {networkMode === "routed" ? t("gatewayRoutedHint") : t("gatewayReservedDesc")}
-            </span>
+            <span className="text-[11px] text-gray-400 mt-1 block">{gatewayHintText}</span>
           )}
         </div>
       </div>
@@ -245,7 +266,7 @@ export function IpPoolFormFields({
             type="text"
             value={dnsServers}
             onChange={(e) => onDnsServersChange(e.target.value)}
-            placeholder="1.1.1.1, 8.8.8.8"
+            placeholder={dnsPlaceholder}
             className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
               dnsServersError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
             } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}
@@ -293,7 +314,7 @@ export function IpPoolFormFields({
           type="text"
           value={excludedIps}
           onChange={(e) => onExcludedIpsChange(e.target.value)}
-          placeholder={t("excludedIpsPlaceholder")}
+          placeholder={excludedPlaceholder}
           className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
             excludedIpsError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
           } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}

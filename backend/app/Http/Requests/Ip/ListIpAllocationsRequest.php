@@ -27,6 +27,7 @@ final class ListIpAllocationsRequest extends FormRequest
             'user_id' => ['nullable', 'integer', 'min:1'],
             'host_id' => ['nullable', 'integer', 'min:1'],
             'pool_id' => ['nullable', 'integer', 'min:1'],
+            'ip_version' => ['sometimes', 'nullable', 'integer', 'in:4,6'],
             'status' => ['nullable', 'string', Rule::enum(IpAllocationStatus::class)],
             'search' => ['nullable', 'string', 'max:64'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],

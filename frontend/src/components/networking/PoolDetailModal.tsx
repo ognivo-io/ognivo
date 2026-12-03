@@ -61,6 +61,12 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
 
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const poolDetail = fetchedPool?.id === pool.id ? fetchedPool : pool;
+  const isIpv6 = poolDetail.ip_version === 6;
+  const isCapped = Boolean(poolDetail.utilization?.capped);
+  const effectiveStateFilter: StateFilter =
+    isIpv6 && stateFilter === "free" ? "all" : stateFilter;
+
   useModalEscape(onClose, true);
 
   useEffect(() => {
@@ -89,7 +95,7 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
         const res = await api.adminGetIpPoolAddresses(
           pool.id,
           {
-            state: stateFilter,
+            state: effectiveStateFilter,
             search: debouncedSearch || null,
             page,
             per_page: PER_PAGE,
@@ -126,12 +132,16 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
       ignore = true;
       controller.abort();
     };
-  }, [pool.id, stateFilter, debouncedSearch, page, refreshNonce, t]);
+  }, [pool.id, effectiveStateFilter, debouncedSearch, page, refreshNonce, t]);
 
-  const handleStateChange = useCallback((next: StateFilter) => {
-    setStateFilter(next);
-    setPage(1);
-  }, []);
+  const handleStateChange = useCallback(
+    (next: StateFilter) => {
+      if (isIpv6 && next === "free") return;
+      setStateFilter(next);
+      setPage(1);
+    },
+    [isIpv6]
+  );
 
   const handleSearchChange = (value: string) => {
     setSearchInput(value);
@@ -148,8 +158,6 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
       setCopiedIp(null);
     }, 2000);
   };
-
-  const poolDetail = fetchedPool?.id === pool.id ? fetchedPool : pool;
 
   const totalCapacity =
     poolDetail.total_usable ?? poolDetail.utilization?.total ?? poolDetail.total_ips ?? 0;
@@ -219,6 +227,13 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
           </span>
         );
         break;
+      case "out_of_range":
+        badge = (
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+            {t("poolDetailOutOfRange")}
+          </span>
+        );
+        break;
       case "excluded":
       default:
         badge = (
@@ -241,13 +256,20 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
     );
   };
 
-  const filterTabs: { id: StateFilter; label: string }[] = [
-    { id: "all", label: t("poolDetailAll") },
-    { id: "free", label: t("poolDetailFree") },
-    { id: "allocated", label: t("poolDetailAllocated") },
-    { id: "cooling", label: t("poolDetailCooling") },
-    { id: "excluded", label: t("poolDetailExcluded") },
-  ];
+  const filterTabs: { id: StateFilter; label: string }[] = isIpv6
+    ? [
+        { id: "all", label: t("poolDetailAll") },
+        { id: "allocated", label: t("poolDetailAllocated") },
+        { id: "cooling", label: t("poolDetailCooling") },
+        { id: "excluded", label: t("poolDetailExcluded") },
+      ]
+    : [
+        { id: "all", label: t("poolDetailAll") },
+        { id: "free", label: t("poolDetailFree") },
+        { id: "allocated", label: t("poolDetailAllocated") },
+        { id: "cooling", label: t("poolDetailCooling") },
+        { id: "excluded", label: t("poolDetailExcluded") },
+      ];
 
   const usableRangeText =
     poolDetail.first_usable && poolDetail.last_usable
@@ -283,6 +305,15 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
                 <h2 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white tracking-tight">
                   {poolDetail.name}
                 </h2>
+                <span
+                  className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold border ${
+                    isIpv6
+                      ? "bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/20"
+                      : "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20"
+                  }`}
+                >
+                  {isIpv6 ? t("ipVersionIpv6") : t("ipVersionIpv4")}
+                </span>
                 {renderModeBadge()}
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs">
@@ -323,7 +354,7 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
             type="button"
             onClick={() => handleStateChange("all")}
             className={`text-left p-3 rounded-2xl border transition ${
-              stateFilter === "all"
+              effectiveStateFilter === "all"
                 ? "bg-teal-500/10 border-teal-500/40 ring-1 ring-teal-500/30"
                 : "bg-gray-50 dark:bg-gray-800/40 border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700"
             }`}
@@ -332,32 +363,43 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
               {t("poolCapacity")}
             </div>
             <div className="text-lg font-bold font-mono text-gray-900 dark:text-white mt-0.5">
-              {totalCapacity}
+              {isCapped ? `≥ ${t("poolCapacityVeryLarge")}` : totalCapacity}
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleStateChange("free")}
-            className={`text-left p-3 rounded-2xl border transition ${
-              stateFilter === "free"
-                ? "bg-emerald-500/10 border-emerald-500/40 ring-1 ring-emerald-500/30"
-                : "bg-gray-50 dark:bg-gray-800/40 border-gray-200 dark:border-gray-800 hover:border-emerald-500/30"
-            }`}
-          >
-            <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-              {t("poolDetailFree")}
+          {isIpv6 ? (
+            <div className="text-left p-3 rounded-2xl border bg-gray-50 dark:bg-gray-800/40 border-gray-200 dark:border-gray-800">
+              <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                {t("poolDetailFree")}
+              </div>
+              <div className="text-lg font-bold font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
+                {isCapped ? `≥ ${t("poolCapacityVeryLarge")}` : freeCount}
+              </div>
             </div>
-            <div className="text-lg font-bold font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
-              {freeCount}
-            </div>
-          </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleStateChange("free")}
+              className={`text-left p-3 rounded-2xl border transition ${
+                effectiveStateFilter === "free"
+                  ? "bg-emerald-500/10 border-emerald-500/40 ring-1 ring-emerald-500/30"
+                  : "bg-gray-50 dark:bg-gray-800/40 border-gray-200 dark:border-gray-800 hover:border-emerald-500/30"
+              }`}
+            >
+              <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                {t("poolDetailFree")}
+              </div>
+              <div className="text-lg font-bold font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
+                {freeCount}
+              </div>
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => handleStateChange("allocated")}
             className={`text-left p-3 rounded-2xl border transition ${
-              stateFilter === "allocated"
+              effectiveStateFilter === "allocated"
                 ? "bg-blue-500/10 border-blue-500/40 ring-1 ring-blue-500/30"
                 : "bg-gray-50 dark:bg-gray-800/40 border-gray-200 dark:border-gray-800 hover:border-blue-500/30"
             }`}
@@ -374,7 +416,7 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
             type="button"
             onClick={() => handleStateChange("cooling")}
             className={`text-left p-3 rounded-2xl border transition ${
-              stateFilter === "cooling"
+              effectiveStateFilter === "cooling"
                 ? "bg-amber-500/10 border-amber-500/40 ring-1 ring-amber-500/30"
                 : "bg-gray-50 dark:bg-gray-800/40 border-gray-200 dark:border-gray-800 hover:border-amber-500/30"
             }`}
@@ -422,7 +464,7 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {filterTabs.map((tab) => {
-              const active = stateFilter === tab.id;
+              const active = effectiveStateFilter === tab.id;
               return (
                 <button
                   key={tab.id}
@@ -440,13 +482,14 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
             })}
           </div>
 
-          <div className="relative w-full sm:w-64">
+          <div className={`relative w-full ${isIpv6 ? "sm:w-80" : "sm:w-64"}`}>
             <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchInput}
+              maxLength={isIpv6 ? 45 : undefined}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder={t("poolDetailSearchPlaceholder")}
+              placeholder={isIpv6 ? t("poolDetailSearchIpv6Placeholder") : t("poolDetailSearchPlaceholder")}
               className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-gray-50 dark:bg-gray-950/60 border border-gray-200 dark:border-gray-800 text-xs font-mono text-gray-900 dark:text-white placeholder:text-gray-400 placeholder:font-sans focus:outline-none focus:border-teal-500 transition"
             />
             {searchInput && (
@@ -460,6 +503,12 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
             )}
           </div>
         </div>
+
+        {isIpv6 && (
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+            {t("poolDetailIpv6LookupHint")}
+          </p>
+        )}
 
         {/* Address List Table */}
         <div className="flex-1 min-h-0 overflow-y-auto border border-gray-200 dark:border-gray-800 rounded-2xl bg-white dark:bg-gray-950/30">

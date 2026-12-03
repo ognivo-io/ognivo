@@ -146,7 +146,7 @@ test('customer requests never leak host secrets or infrastructure keys across en
         'network_mode',
     ];
 
-    // 1. GET /api/ip-pools returns only {id, name, host_id, free: boolean}
+    // 1. GET /api/ip-pools returns only {id, name, host_id, ip_version, free: boolean}
     $poolsRes = $this->actingAs($this->customer)->getJson('/api/v1/ip-pools');
     $poolsRes->assertOk();
     $poolsData = $poolsRes->json('data');
@@ -155,7 +155,7 @@ test('customer requests never leak host secrets or infrastructure keys across en
 
     $poolItem = collect($poolsData)->firstWhere('id', $this->ipPool->id);
     expect($poolItem)->not->toBeNull();
-    expect(array_keys($poolItem))->toEqualCanonicalizing(['id', 'name', 'host_id', 'free']);
+    expect(array_keys($poolItem))->toEqualCanonicalizing(['id', 'name', 'host_id', 'ip_version', 'free']);
     expect($poolItem['free'])->toBeTrue();
 
     // 2. GET /api/hosts
@@ -174,6 +174,7 @@ test('customer requests never leak host secrets or infrastructure keys across en
         'driver',
         'status',
         'is_active',
+        'ip_families_available',
         'max_instance',
     ]);
 

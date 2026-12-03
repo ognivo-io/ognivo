@@ -193,34 +193,10 @@ parameters:
 			path: app/Services/Hypervisor/IncusEventSyncService.php
 
 		-
-			message: '#^Using nullsafe property access "\?\-\>dns_servers" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Hypervisor/InstanceSpecBuilder.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>ip_string" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Hypervisor/InstanceSpecBuilder.php
-
-		-
 			message: '#^Parameter \#1 \$attributes of static method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Host\>\:\:create\(\) expects array\<model property of App\\Models\\Host, mixed\>, array\<string, mixed\> given\.$#'
 			identifier: argument.type
 			count: 2
 			path: app/Services/IncusTrustService.php
-
-		-
-			message: '#^Cannot cast mixed to int\.$#'
-			identifier: cast.int
-			count: 4
-			path: app/Services/IpManagementService.php
-
-		-
-			message: '#^Cannot cast mixed to string\.$#'
-			identifier: cast.string
-			count: 3
-			path: app/Services/IpManagementService.php
 
 		-
 			message: '#^Method App\\Services\\PanelCertificateService\:\:generate\(\) should return App\\Models\\PanelCertificate but returns mixed\.$#'

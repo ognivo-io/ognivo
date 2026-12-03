@@ -5,6 +5,7 @@ import {
   IpPoolAddressesResponse,
   IpPoolAddressState,
   MetaPaginatedResponse,
+  PreflightCheck,
 } from "./types";
 
 /**
@@ -16,6 +17,7 @@ export const networkingApi = {
       user_id?: number | null;
       host_id?: number | null;
       pool_id?: number | null;
+      ip_version?: 4 | 6 | null;
       status?: string | null;
       search?: string | null;
       page?: number | null;
@@ -27,6 +29,9 @@ export const networkingApi = {
     if (filters?.user_id) params.set("user_id", String(filters.user_id));
     if (filters?.host_id) params.set("host_id", String(filters.host_id));
     if (filters?.pool_id) params.set("pool_id", String(filters.pool_id));
+    if (filters?.ip_version === 4 || filters?.ip_version === 6) {
+      params.set("ip_version", String(filters.ip_version));
+    }
     if (filters?.status) params.set("status", filters.status);
     if (filters?.search) params.set("search", filters.search);
     if (filters?.page) params.set("page", String(filters.page));
@@ -79,7 +84,7 @@ export const networkingApi = {
     dns_servers?: string[];
     excluded_ips?: string[];
     cooldown_seconds?: number;
-    ip_version?: number;
+    ip_version?: 4 | 6;
     is_public?: boolean;
     description?: string | null;
   }): Promise<{ message: string; pool: IpPool }> {
@@ -124,11 +129,11 @@ export const networkingApi = {
     poolId: number
   ): Promise<{
     ok: boolean;
-    checks: Array<{ name: string; ok: boolean; hint: string }>;
+    checks: PreflightCheck[];
   }> {
     return request<{
       ok: boolean;
-      checks: Array<{ name: string; ok: boolean; hint: string }>;
+      checks: PreflightCheck[];
     }>(`/admin/ip-pools/${poolId}/preflight`, {
       method: "POST",
     });

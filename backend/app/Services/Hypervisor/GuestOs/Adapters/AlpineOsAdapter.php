@@ -6,6 +6,8 @@ namespace App\Services\Hypervisor\GuestOs\Adapters;
 
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Support\Network\NetworkConstants;
+use App\ValueObjects\Hypervisor\GuestAddress;
+use App\ValueObjects\Hypervisor\GuestNetworkSpec;
 use Override;
 use Symfony\Component\Yaml\Yaml;
 
@@ -67,69 +69,53 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
     }
 
     /**
-     * @param  array<string>|null  $dnsServers
+     * Build Cloud-Init Network Config v1 (ENI) for single-stack or dual-stack guests.
      */
     #[Override]
-    public function buildRoutedNetworkConfig(
-        string $macAddress,
-        string $ipAddress,
-        ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
-    ): string {
+    public function buildNetworkConfig(GuestNetworkSpec $spec): ?string
+    {
+        if ($spec->addresses === []) {
+            return null;
+        }
+
         return $this->buildVersion1NetworkConfig(
-            macAddress: $macAddress,
-            cidr: "{$ipAddress}/32",
-            gateway: NetworkConstants::ROUTED_GUEST_GATEWAY,
-            dnsServers: $dnsServers,
-            instanceType: $instanceType,
+            macAddress: $spec->mac,
+            addresses: $spec->addresses,
+            mode: $spec->mode,
+            dnsServers: $spec->dnsServers,
+            instanceType: $spec->instanceType,
         );
     }
 
-    /**
-     * @param  array<string>|null  $dnsServers
-     */
     #[Override]
-    public function buildSubnetNetworkConfig(
-        string $macAddress,
-        string $ipAddress,
-        int $prefix = 24,
-        ?string $gateway = null,
-        ?array $dnsServers = null,
+    public function mergeRoutedUserData(
+        ?string $userData,
         string $instanceType = 'virtual-machine',
+        ?string $ipv6Address = null,
+        int $ipv6Prefix = 128,
     ): string {
-        return $this->buildVersion1NetworkConfig(
-            macAddress: $macAddress,
-            cidr: "{$ipAddress}/{$prefix}",
-            gateway: $gateway,
-            dnsServers: $dnsServers,
-            instanceType: $instanceType,
-        );
+        return $userData ?? '';
     }
 
     /**
      * Build a Cloud-Init Network Config version 1 YAML document for eth0.
      *
+     * @param  non-empty-list<GuestAddress>  $addresses
      * @param  array<string>|null  $dnsServers
      */
     private function buildVersion1NetworkConfig(
         string $macAddress,
-        string $cidr,
-        ?string $gateway,
+        array $addresses,
+        string $mode,
         ?array $dnsServers,
         string $instanceType,
     ): string {
         $dnsList = NetworkConstants::normalizeDnsServers($dnsServers);
 
-        $subnet = [
-            'type' => 'static',
-            'address' => $cidr,
-        ];
-
-        if ($gateway !== null && trim($gateway) !== '') {
-            $subnet['gateway'] = trim($gateway);
+        $subnets = [];
+        foreach ($addresses as $address) {
+            $subnets[] = $this->buildSubnetEntry($address, $mode, $dnsList);
         }
-
-        $subnet['dns_nameservers'] = $dnsList;
 
         $interface = [
             'type' => 'physical',
@@ -140,7 +126,7 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
             $interface['mac_address'] = $macAddress;
         }
 
-        $interface['subnets'] = [$subnet];
+        $interface['subnets'] = $subnets;
 
         $config = [
             'version' => 1,
@@ -150,6 +136,51 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
         ];
 
         return Yaml::dump($config, inline: 10, indent: 2);
+    }
+
+    /**
+     * Build a single cloud-init v1 subnet entry for IPv4 (static) or IPv6 (static6).
+     *
+     * @param  list<string>  $dnsList
+     * @return array<string, mixed>
+     */
+    private function buildSubnetEntry(GuestAddress $address, string $mode, array $dnsList): array
+    {
+        $isIpv6 = $address->family === 6;
+
+        $subnet = [
+            'type' => $isIpv6 ? 'static6' : 'static',
+            'address' => sprintf('%s/%d', $address->address, $address->prefix),
+        ];
+
+        // UNVERIFIED (Spike S2): Alpine cloud-init v1 static6 gateway/on-link semantics pending live Incus verification.
+        $gateway = $this->resolveSubnetGateway($address, $mode);
+        if ($gateway !== null) {
+            $subnet['gateway'] = $gateway;
+        }
+
+        $subnet['dns_nameservers'] = $dnsList;
+
+        return $subnet;
+    }
+
+    /**
+     * Resolve the gateway string for a v1 ENI subnet entry, applying routed link-local defaults when needed.
+     */
+    private function resolveSubnetGateway(GuestAddress $address, string $mode): ?string
+    {
+        $trimmed = $address->gateway !== null ? trim($address->gateway) : '';
+        if ($trimmed !== '') {
+            return $trimmed;
+        }
+
+        if ($mode !== 'routed') {
+            return null;
+        }
+
+        return $address->family === 6
+            ? NetworkConstants::ROUTED_GUEST_GATEWAY_V6
+            : NetworkConstants::ROUTED_GUEST_GATEWAY;
     }
 
     /**

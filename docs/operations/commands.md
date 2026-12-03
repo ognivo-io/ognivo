@@ -120,6 +120,7 @@ docker exec -it ognivo-backend php artisan scramble:cache && docker exec -it ogn
 | `hosts:backfill-pins [--force]` | Compute and store `server_public_key_pin` (SPKI hash) for existing hosts from their stored server certificate. `--force` overwrites existing pins |
 | `hypervisor:cleanup-cert-keys` | Remove leftover `panel_cert_*.key` files from storage and temporary directories |
 | `images:verify-catalog [--skip-disabled] [--id=]` | Verify allowlist catalog images against their remote servers (simplestreams, Incus, LXD) and report reachability or missing aliases |
+| `ipam:check-family-consistency` | Verify IPAM Invariant I3: confirm every `ip_allocations.ip_version` matches its `ip_pools.ip_version`. Exits non-zero on any mismatch |
 | `metrics:collect` | Dispatch per-node metric collection jobs across active hypervisors when `metrics.enabled` (`METRICS_ENABLED`) is enabled |
 | `metrics:rollup` | Aggregate closed 5-minute (`vm_metric_rollups_5m`) and 1-hour (`vm_metric_rollups_1h`) rollup buckets from finer tiers |
 | `metrics:prune` | Maintain MySQL `RANGE` partitions, drop expired partitions, and prune expired metric rows in bounded batches |
@@ -135,6 +136,7 @@ docker exec -it ognivo-backend php artisan hosts:backfill-pins
 docker exec -it ognivo-backend php artisan images:verify-catalog
 docker exec -it ognivo-backend php artisan images:verify-catalog --skip-disabled
 docker exec -it ognivo-backend php artisan images:verify-catalog --id=1
+docker exec -it ognivo-backend php artisan ipam:check-family-consistency
 docker exec -it ognivo-backend php artisan metrics:collect
 docker exec -it ognivo-backend php artisan metrics:rollup
 docker exec -it ognivo-backend php artisan metrics:prune

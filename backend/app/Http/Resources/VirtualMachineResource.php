@@ -4,16 +4,23 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
 use App\Models\IpAllocation;
+use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlan;
 use App\Models\VpsPlanVersion;
 use App\Services\ProvisioningCompensator;
+use App\Support\Cast;
+use App\Support\Network\Cidr;
+use App\Support\Network\Exceptions\InvalidCidrException;
+use App\Support\Network\NetworkConstants;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Override;
+use stdClass;
 
 /**
  * API Resource transforming VirtualMachine entity.
@@ -35,12 +42,11 @@ final class VirtualMachineResource extends JsonResource
         $user = $request->user();
         $isAdmin = $user?->hasRole('admin') ?? false;
 
-        /** @var IpAllocation|null $allocation */
-        $allocation = $vm->relationLoaded('primaryAllocation')
-            ? $vm->primaryAllocation
-            : $vm->primaryAllocation()->with('pool')->first();
+        $v4Allocation = $this->resolveAllocation($vm, 4);
+        $v6Allocation = $this->resolveAllocation($vm, 6);
 
-        $pool = $allocation?->pool;
+        $pool = $v4Allocation?->pool;
+        $v6Pool = $v6Allocation?->pool;
 
         $vpsPlanPayload = null;
         if ($vm->vps_plan_version_id !== null) {
@@ -68,15 +74,63 @@ final class VirtualMachineResource extends JsonResource
             }
         }
 
-        $prefix = null;
-        $cidr = $pool !== null && ! empty($pool->cidr) ? $pool->cidr : $pool?->subnet;
-        if ($cidr !== null && ! empty($cidr)) {
-            $parts = explode('/', $cidr);
-            $prefix = isset($parts[1]) ? (int) $parts[1] : 32;
+        $prefix = $this->resolvePoolPrefix($pool, fallbackDefault32: true);
+
+        $address = $v4Allocation !== null ? $v4Allocation->ip_string : $vm->ipv4_address;
+        $macAddress = ($v4Allocation !== null ? $v4Allocation->mac_address : null)
+            ?? ($v6Allocation !== null ? $v6Allocation->mac_address : null);
+
+        /** @var list<array{family: int, address: string, status: string|null, prefix: int|null, gateway: string|null}> $addresses */
+        $addresses = [];
+        /** @var array<int|string, array{prefix: int|null, gateway: string|null, dns: list<string>, mode: string|null}> $settingsByFamily */
+        $settingsByFamily = [];
+        /** @var list<string|null> $presentStatuses */
+        $presentStatuses = [];
+
+        if ($address !== null && $address !== '') {
+            $v4Status = $vm->network_status?->value;
+            $v4AddressPrefix = $this->resolvePoolPrefix($pool);
+            $v4Gateway = $this->resolveFamilyGateway(4, $pool);
+
+            $addresses[] = [
+                'family' => 4,
+                'address' => $address,
+                'status' => $v4Status,
+                'prefix' => $v4AddressPrefix,
+                'gateway' => $v4Gateway,
+            ];
+            $settingsByFamily['4'] = [
+                'prefix' => $v4AddressPrefix,
+                'gateway' => $v4Gateway,
+                'dns' => $this->resolveFamilyDns($pool),
+                'mode' => $pool?->network_mode,
+            ];
+            $presentStatuses[] = $v4Status;
         }
 
-        $address = $allocation !== null ? $allocation->ip_string : $vm->ipv4_address;
-        $macAddress = $allocation?->mac_address;
+        $v6Address = $v6Allocation !== null ? $v6Allocation->ip_string : $vm->ipv6_address;
+        if ($v6Address !== null && $v6Address !== '') {
+            $v6Status = $vm->ipv6_network_status?->value;
+            $v6Prefix = $this->resolvePoolPrefix($v6Pool);
+            $v6Gateway = $this->resolveFamilyGateway(6, $v6Pool);
+
+            $addresses[] = [
+                'family' => 6,
+                'address' => $v6Address,
+                'status' => $v6Status,
+                'prefix' => $v6Prefix,
+                'gateway' => $v6Gateway,
+            ];
+            $settingsByFamily['6'] = [
+                'prefix' => $v6Prefix,
+                'gateway' => $v6Gateway,
+                'dns' => $this->resolveFamilyDns($v6Pool),
+                'mode' => $v6Pool?->network_mode,
+            ];
+            $presentStatuses[] = $v6Status;
+        }
+
+        $summaryStatus = $this->computeSummaryStatus($addresses !== [], $presentStatuses);
 
         $rawFailureReason = is_array($vm->metadata) && isset($vm->metadata['raw_failure_reason']) && is_string($vm->metadata['raw_failure_reason'])
             ? $vm->metadata['raw_failure_reason']
@@ -103,7 +157,8 @@ final class VirtualMachineResource extends JsonResource
             'network_limits' => [
                 'download_mbps' => $vm->net_download_mbps,
                 'upload_mbps' => $vm->net_upload_mbps,
-                'applicable' => $pool?->network_mode !== 'manual',
+                // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
+                'applicable' => ! in_array($pool?->network_mode, ['manual', 'macvlan'], true),
             ],
             'os_image' => $vm->os_image,
             'os_image_alias' => $vm->image->alias ?? $vm->os_image,
@@ -111,19 +166,23 @@ final class VirtualMachineResource extends JsonResource
             'ipv6_address' => $vm->ipv6_address,
             'mac_address' => $macAddress,
             'network_status' => $vm->network_status?->value,
+            'ipv6_network_status' => $vm->ipv6_network_status?->value,
             'network' => [
                 'primary' => [
                     'address' => $address,
-                    'family' => 4,
+                    'family' => $v4Allocation !== null ? $v4Allocation->ip_version : 4,
                     'status' => $vm->network_status?->value,
                     'mac_address' => $macAddress,
                 ],
+                'addresses' => $addresses,
                 'settings' => [
                     'prefix' => $prefix,
                     'gateway' => $pool?->gateway,
                     'dns' => $pool?->dns_servers,
                     'mode' => $pool?->network_mode,
                 ],
+                'settings_by_family' => $this->toSettingsByFamilyObject($settingsByFamily),
+                'summary_status' => $summaryStatus,
                 'observed_at' => $vm->network_status === NetworkStatus::Observed ? $vm->updated_at?->toISOString() : null,
             ],
             'created_at' => $vm->created_at?->toISOString(),
@@ -135,5 +194,153 @@ final class VirtualMachineResource extends JsonResource
                 'email' => $vm->user->email,
             ] : null),
         ];
+    }
+
+    /**
+     * Resolve active IP allocation for the requested IP family without causing N+1 queries.
+     *
+     * @param  4|6  $family
+     */
+    private function resolveAllocation(VirtualMachine $vm, int $family): ?IpAllocation
+    {
+        $relation = $family === 4 ? 'ipv4Allocation' : 'ipv6Allocation';
+        if ($vm->relationLoaded($relation)) {
+            $loaded = $vm->getRelation($relation);
+            if ($loaded instanceof IpAllocation) {
+                $loaded->loadMissing('pool');
+
+                return $loaded;
+            }
+
+            return null;
+        }
+
+        if ($family === 4 && $vm->relationLoaded('primaryAllocation')) {
+            $primary = $vm->getRelation('primaryAllocation');
+            if ($primary instanceof IpAllocation) {
+                $primary->loadMissing('pool');
+
+                return $primary;
+            }
+
+            return null;
+        }
+
+        if ($vm->relationLoaded('allocations')) {
+            $found = $vm->allocations->first(
+                static fn (IpAllocation $a): bool => $a->status === IpAllocationStatus::Allocated && $a->ip_version === $family
+            );
+            if ($found instanceof IpAllocation) {
+                $found->loadMissing('pool');
+
+                return $found;
+            }
+
+            return null;
+        }
+
+        $query = $family === 4 ? $vm->ipv4Allocation() : $vm->ipv6Allocation();
+        /** @var IpAllocation|null $found */
+        $found = $query->with('pool')->first();
+
+        return $found;
+    }
+
+    private function resolvePoolPrefix(?IpPool $pool, bool $fallbackDefault32 = false): ?int
+    {
+        if ($pool === null) {
+            return null;
+        }
+
+        $cidr = ! empty($pool->cidr) ? $pool->cidr : $pool->subnet;
+        if ($cidr === null || $cidr === '') {
+            return null;
+        }
+
+        try {
+            return Cidr::fromString($cidr)->prefix();
+        } catch (InvalidCidrException) {
+            $parts = explode('/', $cidr);
+
+            return isset($parts[1]) ? (int) $parts[1] : ($fallbackDefault32 ? 32 : null);
+        }
+    }
+
+    /**
+     * @param  4|6  $family
+     */
+    private function resolveFamilyGateway(int $family, ?IpPool $pool): ?string
+    {
+        if ($pool === null) {
+            return null;
+        }
+
+        if ($pool->network_mode === 'routed') {
+            return $family === 6
+                ? NetworkConstants::ROUTED_GUEST_GATEWAY_V6
+                : NetworkConstants::ROUTED_GUEST_GATEWAY;
+        }
+
+        return $pool->gateway;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function resolveFamilyDns(?IpPool $pool): array
+    {
+        if ($pool === null || ! is_array($pool->dns_servers)) {
+            return [];
+        }
+
+        return array_values(array_map(
+            static fn (mixed $dns): string => Cast::string($dns),
+            $pool->dns_servers,
+        ));
+    }
+
+    /**
+     * Compute summary status across present address families with precedence:
+     * mismatch > waiting > assigned > unverified > observed (unassigned only when no address is present).
+     *
+     * @param  list<string|null>  $presentStatuses
+     */
+    private function computeSummaryStatus(bool $hasAnyAddress, array $presentStatuses): string
+    {
+        if (! $hasAnyAddress) {
+            return NetworkStatus::Unassigned->value;
+        }
+
+        $precedence = [
+            NetworkStatus::Mismatch->value,
+            NetworkStatus::Waiting->value,
+            NetworkStatus::Assigned->value,
+            NetworkStatus::Unverified->value,
+            NetworkStatus::Observed->value,
+        ];
+
+        foreach ($precedence as $candidate) {
+            if (in_array($candidate, $presentStatuses, true)) {
+                return $candidate;
+            }
+        }
+
+        return NetworkStatus::Assigned->value;
+    }
+
+    /**
+     * Wrap settings_by_family in an object so Laravel JsonResource::filter() preserves '4'/'6' keys.
+     *
+     * @param  array<int|string, array{prefix: int|null, gateway: string|null, dns: list<string>, mode: string|null}>  $settingsByFamily
+     */
+    private function toSettingsByFamilyObject(array $settingsByFamily): stdClass
+    {
+        $obj = new stdClass;
+        foreach ($settingsByFamily as $familyKey => $familySettings) {
+            $prop = (string) $familyKey;
+            $obj->{$prop} = $familySettings;
+        }
+
+        return $obj;
     }
 }

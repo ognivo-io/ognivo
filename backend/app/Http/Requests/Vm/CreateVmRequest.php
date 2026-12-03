@@ -85,6 +85,8 @@ final class CreateVmRequest extends FormRequest
                 Rule::exists('images', 'name')->where('enabled', true),
             ],
             'host_id' => ['nullable', 'integer', 'exists:hosts,id'],
+            'ip_families' => ['sometimes', 'array', 'min:1', 'max:2'],
+            'ip_families.*' => ['required', 'integer', 'in:4,6', 'distinct'],
             'cloud_init' => ['nullable', 'array'],
             'cloud_init.user-data' => ['nullable', 'string'],
         ];

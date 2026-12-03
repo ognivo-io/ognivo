@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Adapters;
 
+use App\Support\Cast;
 use App\Support\Network\NetworkConstants;
+use App\ValueObjects\Hypervisor\GuestNetworkSpec;
 use Override;
 use Symfony\Component\Yaml\Yaml;
 
@@ -52,6 +54,90 @@ final class RhelOsAdapter extends AbstractLinuxCloudInitOsAdapter
         return [
             ['to' => '0.0.0.0/0', 'via' => NetworkConstants::ROUTED_GUEST_GATEWAY],
         ];
+    }
+
+    #[Override]
+    public function buildNetworkConfig(GuestNetworkSpec $spec): ?string
+    {
+        if ($spec->addresses === []) {
+            return null;
+        }
+
+        $addresses = [];
+        $routes = [];
+        $hasIpv6 = false;
+
+        foreach ($spec->addresses as $address) {
+            $addresses[] = sprintf('%s/%d', $address->address, $address->prefix);
+
+            if ($address->family === 6) {
+                $hasIpv6 = true;
+            }
+
+            if ($spec->mode === 'routed') {
+                if ($address->family === 4) {
+                    array_push($routes, ...$this->routedRoutes());
+                } else {
+                    // UNVERIFIED (Spike S2): Dual-stack RHEL cloud-init config pending live Incus verification.
+                    $gateway = $address->gateway !== null && trim($address->gateway) !== ''
+                        ? trim($address->gateway)
+                        : NetworkConstants::ROUTED_GUEST_GATEWAY_V6;
+                    $routes[] = [
+                        'to' => '::/0',
+                        'via' => $gateway,
+                        'on-link' => true,
+                    ];
+                }
+
+                continue;
+            }
+
+            if ($address->gateway !== null && trim($address->gateway) !== '') {
+                $route = [
+                    'to' => $address->family === 6 ? '::/0' : '0.0.0.0/0',
+                    'via' => trim($address->gateway),
+                ];
+                if ($address->onLink) {
+                    $route['on-link'] = true;
+                }
+                $routes[] = $route;
+            }
+        }
+
+        $eth0 = [];
+
+        if ($spec->instanceType === 'virtual-machine') {
+            $eth0['match'] = ['macaddress' => $spec->mac];
+            $eth0['set-name'] = 'eth0';
+        }
+
+        $eth0['addresses'] = $addresses;
+
+        if ($routes !== []) {
+            $eth0['routes'] = $routes;
+        }
+
+        if ($hasIpv6) {
+            // UNVERIFIED (Spike S2): Dual-stack RHEL cloud-init config pending live Incus verification.
+            $eth0['accept-ra'] = $spec->mode === 'routed'
+                ? false
+                : Cast::bool(config('network.ipv6_accept_ra', false), false);
+        }
+
+        $eth0['nameservers'] = [
+            'addresses' => $this->resolveDnsAddresses($spec->dnsServers),
+        ];
+
+        $config = [
+            'network' => [
+                'version' => 2,
+                'ethernets' => [
+                    'eth0' => $eth0,
+                ],
+            ],
+        ];
+
+        return Yaml::dump($config, inline: 10, indent: 2);
     }
 
     /**

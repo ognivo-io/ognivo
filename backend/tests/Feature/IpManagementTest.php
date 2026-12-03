@@ -128,13 +128,14 @@ final class IpManagementTest extends TestCase
             'cidr' => '10.0.0.0/8',
         ])->assertStatus(422)->assertJsonValidationErrors(['cidr']);
 
-        // IPv6 rejected with 422
+        // IPv4 CIDR with ip_version=6 rejected with 422 (family mismatch)
         $this->postJson('/api/v1/admin/ip-pools', [
-            'name' => 'IPv6 Pool',
+            'name' => 'Mismatched IPv6 Pool',
             'host_id' => $this->host->id,
-            'cidr' => '2001:db8::/32',
+            'cidr' => '198.51.100.0/24',
+            'parent_interface' => 'eth0',
             'ip_version' => 6,
-        ])->assertStatus(422)->assertJsonValidationErrors(['ip_version']);
+        ])->assertStatus(422)->assertJsonValidationErrors(['cidr']);
 
         // 4. first_usable outside CIDR
         $this->postJson('/api/v1/admin/ip-pools', [
@@ -353,7 +354,7 @@ final class IpManagementTest extends TestCase
 
         $vm->refresh();
         $this->assertNull($vm->ipv4_address);
-        $this->assertNull($vm->network_status);
+        $this->assertSame(NetworkStatus::Unassigned, $vm->network_status);
     }
 
     public function test_cidr_prefix_boundary_rules_and_special_prefix_handling(): void

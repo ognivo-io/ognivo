@@ -20,6 +20,7 @@ use Override;
  * @property int $pool_id
  * @property string $address Binary IP address representation (VARBINARY 16)
  * @property string $ip_string Human-readable IP address string
+ * @property int $ip_version IP address family (4 or 6)
  * @property int|null $virtual_machine_id
  * @property int $user_id
  * @property string|null $mac_address
@@ -62,6 +63,7 @@ final class IpAllocation extends Model
         'pool_id',
         'address',
         'ip_string',
+        'ip_version',
         'virtual_machine_id',
         'user_id',
         'mac_address',
@@ -80,6 +82,7 @@ final class IpAllocation extends Model
     {
         return [
             'pool_id' => 'integer',
+            'ip_version' => 'integer',
             'virtual_machine_id' => 'integer',
             'user_id' => 'integer',
             'status' => IpAllocationStatus::class,

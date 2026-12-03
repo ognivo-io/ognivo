@@ -120,12 +120,30 @@ final class VirtualMachineResourceAndBootLogTest extends TestCase
                 'status' => 'observed',
                 'mac_address' => '00:16:3e:aa:bb:cc',
             ],
+            'addresses' => [
+                [
+                    'family' => 4,
+                    'address' => '198.51.100.15',
+                    'status' => 'observed',
+                    'prefix' => 24,
+                    'gateway' => '169.254.0.1',
+                ],
+            ],
             'settings' => [
                 'prefix' => 24,
                 'gateway' => '198.51.100.1',
                 'dns' => ['1.1.1.1', '8.8.8.8'],
                 'mode' => 'routed',
             ],
+            'settings_by_family' => [
+                '4' => [
+                    'prefix' => 24,
+                    'gateway' => '169.254.0.1',
+                    'dns' => ['1.1.1.1', '8.8.8.8'],
+                    'mode' => 'routed',
+                ],
+            ],
+            'summary_status' => 'observed',
             'observed_at' => $this->vm->updated_at?->toISOString(),
         ], $vmData['network']);
 
@@ -154,12 +172,30 @@ final class VirtualMachineResourceAndBootLogTest extends TestCase
                 'status' => 'observed',
                 'mac_address' => '00:16:3e:aa:bb:cc',
             ],
+            'addresses' => [
+                [
+                    'family' => 4,
+                    'address' => '198.51.100.15',
+                    'status' => 'observed',
+                    'prefix' => 24,
+                    'gateway' => '169.254.0.1',
+                ],
+            ],
             'settings' => [
                 'prefix' => 24,
                 'gateway' => '198.51.100.1',
                 'dns' => ['1.1.1.1', '8.8.8.8'],
                 'mode' => 'routed',
             ],
+            'settings_by_family' => [
+                '4' => [
+                    'prefix' => 24,
+                    'gateway' => '169.254.0.1',
+                    'dns' => ['1.1.1.1', '8.8.8.8'],
+                    'mode' => 'routed',
+                ],
+            ],
+            'summary_status' => 'observed',
             'observed_at' => $this->vm->updated_at?->toISOString(),
         ], $vmData['network']);
 

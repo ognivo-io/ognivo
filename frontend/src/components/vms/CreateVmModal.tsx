@@ -38,6 +38,7 @@ interface CreateVmModalProps {
   isOpen: boolean;
   onClose: () => void;
   quotaData: QuotaResponse | null;
+  hosts?: HostNode[];
   systemSettings?: {
     allow_virtual_machines?: boolean;
     allow_containers?: boolean;
@@ -45,6 +46,22 @@ interface CreateVmModalProps {
   existingVms?: { name: string; host_id?: number | null; status?: string }[];
   existingVmNames?: string[];
   onSuccess: () => void;
+}
+
+/**
+ * Returns true if the selected host (or at least one active host in auto-placement) supports IPv6 allocation.
+ */
+export function hostSelectionSupportsIpv6(
+  selectedHostId: number | null,
+  hosts: HostNode[]
+): boolean {
+  if (selectedHostId !== null) {
+    const selectedHost = hosts.find((h) => h.id === selectedHostId);
+    return Boolean(selectedHost?.ip_families_available?.includes(6));
+  }
+  return hosts.some(
+    (h) => h.is_active !== false && Boolean(h.ip_families_available?.includes(6))
+  );
 }
 
 /**
@@ -171,6 +188,7 @@ export function buildCreateVmPayload(input: {
   cpuCores: number;
   ramGb: number;
   diskGb: number;
+  assignIpv6?: boolean;
 }): CreateVmPayload {
   if (input.isAdmin && input.useCustomResources) {
     const payload: CreateVmCustomPayload = {
@@ -183,6 +201,9 @@ export function buildCreateVmPayload(input: {
     };
     if (input.selectedHostId !== null) {
       payload.host_id = input.selectedHostId;
+    }
+    if (input.assignIpv6) {
+      payload.ip_families = [4, 6];
     }
     return payload;
   }
@@ -199,6 +220,9 @@ export function buildCreateVmPayload(input: {
   if (input.selectedHostId !== null) {
     payload.host_id = input.selectedHostId;
   }
+  if (input.assignIpv6) {
+    payload.ip_families = [4, 6];
+  }
   return payload;
 }
 
@@ -213,6 +237,7 @@ export function CreateVmModal({
   isOpen,
   onClose,
   quotaData,
+  hosts: initialHosts,
   systemSettings,
   existingVms,
   existingVmNames,
@@ -239,8 +264,9 @@ export function CreateVmModal({
   const [cpuCores, setCpuCores] = useState(1);
   const [ramGb, setRamGb] = useState(2);
   const [diskGb, setDiskGb] = useState(20);
-  const [hosts, setHosts] = useState<HostNode[]>([]);
+  const [hosts, setHosts] = useState<HostNode[]>(initialHosts ?? []);
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
+  const [assignIpv6, setAssignIpv6] = useState(false);
   const [hostHasFreeMap, setHostHasFreeMap] = useState<Record<number, boolean>>({});
   const [hostManualOnlyMap, setHostManualOnlyMap] = useState<Record<number, boolean>>({});
   const [manualOnlyOverrides, setManualOnlyOverrides] = useState<Record<number, boolean>>({});
@@ -277,6 +303,7 @@ export function CreateVmModal({
         setPlansError(null);
         setManualOnlyOverrides({});
         setAutoSelectManualOnlyError(false);
+        setAssignIpv6(false);
         setCpuCores(1);
         setRamGb(2);
         setDiskGb(20);
@@ -455,6 +482,20 @@ export function CreateVmModal({
   }, [isOpen, selectedHostId, effectiveInstanceType]);
 
   const available = quotaData?.available;
+  const canAssignIpv6 = hostSelectionSupportsIpv6(selectedHostId, hosts);
+  const effectiveAssignIpv6 = canAssignIpv6 && assignIpv6;
+  const availableIps = available?.ips;
+  const hasEnoughDualStackIpQuota =
+    !effectiveAssignIpv6 ||
+    availableIps === undefined ||
+    availableIps === -1 ||
+    availableIps >= 2;
+
+  useEffect(() => {
+    if (!canAssignIpv6 && assignIpv6) {
+      queueMicrotask(() => setAssignIpv6(false));
+    }
+  }, [canAssignIpv6, assignIpv6]);
 
   let nodeMaxCpu: number | null = null;
   let nodeMaxRamGb: number | null = null;
@@ -516,6 +557,15 @@ export function CreateVmModal({
       return;
     }
 
+    if (!hasEnoughDualStackIpQuota) {
+      setError(
+        t("assignIpv6QuotaInsufficient", {
+          available: Math.max(0, availableIps ?? 0),
+        })
+      );
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -530,6 +580,7 @@ export function CreateVmModal({
         cpuCores,
         ramGb,
         diskGb,
+        assignIpv6: effectiveAssignIpv6,
       });
 
       await api.createVm(payload, {
@@ -561,6 +612,7 @@ export function CreateVmModal({
     Boolean(name) &&
     !isNameDuplicate &&
     Boolean(osImage) &&
+    hasEnoughDualStackIpQuota &&
     (isCustomMode || (!plansLoading && effectiveSelectedPlanId !== null));
 
   return (
@@ -670,6 +722,9 @@ export function CreateVmModal({
                     const nextId = e.target.value ? Number(e.target.value) : null;
                     setSelectedHostId(nextId);
                     setAutoSelectManualOnlyError(false);
+                    if (!hostSelectionSupportsIpv6(nextId, hosts)) {
+                      setAssignIpv6(false);
+                    }
                   }}
                   className="w-full bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-xl px-3.5 py-2 text-xs text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-mono transition"
                 >
@@ -685,6 +740,47 @@ export function CreateVmModal({
                     );
                   })}
                 </select>
+              </div>
+            )}
+
+            {/* Optional Dual-Stack IPv6 Assignment */}
+            {canAssignIpv6 && (
+              <div
+                data-testid="create-vm-ipv6-option"
+                className="p-3.5 rounded-2xl border border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-950/50 space-y-1.5"
+              >
+                <label className="flex items-center space-x-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    data-testid="create-vm-assign-ipv6"
+                    checked={effectiveAssignIpv6}
+                    onChange={(e) => setAssignIpv6(e.target.checked)}
+                    className="rounded border-gray-300 dark:border-gray-700 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="text-xs font-medium text-gray-800 dark:text-gray-200">
+                    {t("assignIpv6Label")}
+                  </span>
+                </label>
+                {effectiveAssignIpv6 && (
+                  <div className="pl-6 space-y-1">
+                    <p
+                      data-testid="create-vm-ipv6-quota-hint"
+                      className="text-[11px] text-blue-600 dark:text-blue-400 font-medium"
+                    >
+                      {t("assignIpv6QuotaHint")}
+                    </p>
+                    {!hasEnoughDualStackIpQuota && (
+                      <p
+                        data-testid="create-vm-ipv6-quota-error"
+                        className="text-[11px] text-red-600 dark:text-red-400 font-medium"
+                      >
+                        {t("assignIpv6QuotaInsufficient", {
+                          available: Math.max(0, availableIps ?? 0),
+                        })}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

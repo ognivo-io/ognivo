@@ -32,6 +32,8 @@ interface IpTableProps {
   pools?: IpPool[];
   loading: boolean;
   isAdmin?: boolean;
+  ipVersionFilter?: 4 | 6 | null;
+  onIpVersionFilterChange?: (version: 4 | 6 | null) => void;
   onRequestRelease?: (ip: IpAllocation) => void;
   onAddPool?: () => void;
   onRequestDeletePool?: (poolId: number, poolName: string) => void;
@@ -117,6 +119,21 @@ function getIpStatusBadge(ip: IpAllocation, t: TranslateFn) {
   );
 }
 
+function renderIpFamilyBadge(ipVersion: number | undefined, t: TranslateFn) {
+  const isV6 = ipVersion === 6;
+  return (
+    <span
+      className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold border ${
+        isV6
+          ? "bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/20"
+          : "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20"
+      }`}
+    >
+      {isV6 ? t("ipVersionIpv6") : t("ipVersionIpv4")}
+    </span>
+  );
+}
+
 interface IpTableRowProps {
   ip: IpAllocation;
   isAdmin?: boolean;
@@ -138,6 +155,7 @@ export const IpTableRow = React.memo(function IpTableRow({
 }: IpTableRowProps) {
   const { t } = useI18n();
   const hasVm = ip.virtual_machine_id !== null;
+  const allocFamily = ip.ip_version ?? ip.pool?.ip_version ?? 4;
   const actions: RowAction[] = [
     {
       id: "release",
@@ -156,6 +174,7 @@ export const IpTableRow = React.memo(function IpTableRow({
           <span className="font-mono font-semibold text-gray-900 dark:text-white">
             {ip.address || ip.ip_string}
           </span>
+          {renderIpFamilyBadge(allocFamily, t)}
           <button
             onClick={() => onCopy(ip.address || ip.ip_string || "")}
             title={t("copyIp")}
@@ -252,6 +271,8 @@ export function IpTable({
   loading,
   isAdmin,
   pools = [],
+  ipVersionFilter,
+  onIpVersionFilterChange,
   onRequestRelease,
   onAddPool,
   onRequestDeletePool,
@@ -264,6 +285,26 @@ export function IpTable({
   const [editingPool, setEditingPool] = useState<IpPool | null>(null);
   const [preflightTarget, setPreflightTarget] = useState<IpPool | null>(null);
   const [inspectingPool, setInspectingPool] = useState<IpPool | null>(null);
+  const [localIpVersionFilter, setLocalIpVersionFilter] = useState<4 | 6 | null>(null);
+
+  const activeIpVersionFilter =
+    ipVersionFilter !== undefined ? ipVersionFilter : localIpVersionFilter;
+
+  const handleIpVersionFilterChange = useCallback(
+    (next: 4 | 6 | null) => {
+      if (onIpVersionFilterChange) {
+        onIpVersionFilterChange(next);
+      } else {
+        setLocalIpVersionFilter(next);
+      }
+    },
+    [onIpVersionFilterChange]
+  );
+
+  const filteredIps =
+    !onIpVersionFilterChange && activeIpVersionFilter !== null
+      ? ips.filter((ip) => (ip.ip_version ?? ip.pool?.ip_version ?? 4) === activeIpVersionFilter)
+      : ips;
 
   const handleCopy = useCallback((address: string) => {
     navigator.clipboard.writeText(address);
@@ -306,9 +347,16 @@ export function IpTable({
                 cooling: p.cooling_ips ?? 0,
                 free: p.free_ips ?? 0,
                 percent: 0,
+                has_free: (p.free_ips ?? 0) > 0,
+                capped: false,
               };
               const occupied = util.allocated + util.cooling;
-              const percent = util.total > 0 ? Math.round((occupied / util.total) * 100) : 0;
+              const isCapped = Boolean(util.capped);
+              const percent = isCapped
+                ? 0
+                : util.total > 0
+                  ? Math.round((occupied / util.total) * 100)
+                  : 0;
 
               return (
                 <div
@@ -317,7 +365,7 @@ export function IpTable({
                 >
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <div className="flex items-center space-x-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => setInspectingPool(p)}
@@ -326,6 +374,7 @@ export function IpTable({
                         >
                           {p.name}
                         </button>
+                        {renderIpFamilyBadge(p.ip_version, t)}
                         {p.network_mode === "manual" ? (
                           <span
                             title={t("manualWarning")}
@@ -425,7 +474,9 @@ export function IpTable({
                     <div className="flex items-center justify-between text-[11px] mb-1">
                       <span className="text-gray-500 dark:text-gray-400 font-medium">{t("poolCapacity")}</span>
                       <span className="font-mono font-semibold text-gray-900 dark:text-white">
-                        {occupied} / {util.total} ({percent}%)
+                        {isCapped
+                          ? `${occupied} / ≥ ${t("poolCapacityVeryLarge")}`
+                          : `${occupied} / ${util.total} (${percent}%)`}
                       </span>
                     </div>
                     <div className="w-full h-1.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
@@ -437,7 +488,9 @@ export function IpTable({
                             ? "bg-amber-500"
                             : "bg-teal-500"
                         }`}
-                        style={{ width: `${Math.min(100, percent)}%` }}
+                        style={{
+                          width: `${isCapped ? (occupied > 0 ? 1 : 0) : Math.min(100, percent)}%`,
+                        }}
                       />
                     </div>
                     <div className="flex items-center justify-between mt-1 text-[10px] text-gray-400">
@@ -447,7 +500,9 @@ export function IpTable({
                         title={t("viewPoolIps")}
                         className="cursor-pointer hover:underline hover:text-teal-600 dark:hover:text-teal-400 transition"
                       >
-                        {t("poolFreeCount", { count: util.free })}
+                        {isCapped
+                          ? t("poolFreeVeryLarge")
+                          : t("poolFreeCount", { count: util.free })}
                       </button>
                       {util.cooling > 0 && <span>{t("poolCoolingCount", { count: util.cooling })}</span>}
                     </div>
@@ -471,62 +526,97 @@ export function IpTable({
         </div>
       )}
 
-      {/* IP Allocations Table */}
-      {loading && ips.length === 0 ? (
-        <div className="bg-white dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 rounded-2xl p-12 text-center transition-colors">
-          <Loader2 className="w-8 h-8 text-blue-500 animate-spin mx-auto mb-3" />
-          <p className="text-sm text-gray-500 dark:text-gray-400">{t("loadingIps")}</p>
-        </div>
-      ) : ips.length === 0 ? (
-        <div className="bg-white dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 rounded-2xl p-12 text-center transition-colors">
-          <div className="w-12 h-12 rounded-2xl bg-gray-100 dark:bg-gray-800/80 text-gray-500 dark:text-gray-400 flex items-center justify-center mx-auto mb-4">
-            <Globe className="w-6 h-6" />
+      {/* IP Allocations Section */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white tracking-tight">
+            {t("ipAllocationsTitle")}
+          </h3>
+          <div className="flex items-center space-x-1.5" role="group" aria-label={t("ipVersionFilterLabel")}>
+            {(
+              [
+                { value: null, label: t("ipFilterAll") },
+                { value: 4, label: t("ipVersionIpv4") },
+                { value: 6, label: t("ipVersionIpv6") },
+              ] as const
+            ).map((opt) => {
+              const isSelected = activeIpVersionFilter === opt.value;
+              return (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  onClick={() => handleIpVersionFilterChange(opt.value)}
+                  className={`px-3 py-1 rounded-xl text-xs font-semibold transition ${
+                    isSelected
+                      ? "bg-teal-600 text-white shadow-sm shadow-teal-500/20"
+                      : "bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
-          <h3 className="text-base font-semibold text-gray-900 dark:text-gray-200">{t("noActiveIpAllocations")}</h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-sm mx-auto">
-            {t("noActiveIpAllocationsDesc")}
-          </p>
         </div>
-      ) : (
-        <div className="bg-white dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden backdrop-blur-sm shadow-sm dark:shadow-none transition-colors">
-          <div className="overflow-x-auto relative">
-            <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
-              <thead className="bg-gray-50 dark:bg-gray-950/60 text-xs uppercase text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-800 font-semibold tracking-wider">
-                <tr>
-                  <th scope="col" className="px-4 sm:px-6 py-3.5">{t("colIpMac")}</th>
-                  {isAdmin && <th scope="col" className="px-4 sm:px-6 py-3.5">{t("colOwner")}</th>}
-                  <th scope="col" className="px-4 sm:px-6 py-3.5">{t("colStatus")}</th>
-                  {isAdmin && <th scope="col" className="px-4 sm:px-6 py-3.5">{t("colPoolSubnet")}</th>}
-                  <th scope="col" className="px-4 sm:px-6 py-3.5">{t("colAttachedVm")}</th>
-                  {isAdmin && <StickyActionsTh>{t("colActions")}</StickyActionsTh>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-gray-800/60">
-                {ips.map((ip) => (
-                  <IpTableRow
-                    key={ip.id}
-                    ip={ip}
-                    isAdmin={isAdmin}
-                    isCopied={copiedIp === ip.address}
-                    onCopy={handleCopy}
-                    onRequestRelease={onRequestRelease}
-                  />
-                ))}
-              </tbody>
-            </table>
+
+        {loading && filteredIps.length === 0 ? (
+          <div className="bg-white dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 rounded-2xl p-12 text-center transition-colors">
+            <Loader2 className="w-8 h-8 text-blue-500 animate-spin mx-auto mb-3" />
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t("loadingIps")}</p>
           </div>
-          {pagination && (
-            <PaginationBar
-              currentPage={pagination.currentPage}
-              lastPage={pagination.lastPage}
-              perPage={pagination.perPage}
-              total={pagination.total}
-              onPageChange={pagination.onPageChange}
-              onPerPageChange={pagination.onPerPageChange}
-            />
-          )}
-        </div>
-      )}
+        ) : filteredIps.length === 0 ? (
+          <div className="bg-white dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 rounded-2xl p-12 text-center transition-colors">
+            <div className="w-12 h-12 rounded-2xl bg-gray-100 dark:bg-gray-800/80 text-gray-500 dark:text-gray-400 flex items-center justify-center mx-auto mb-4">
+              <Globe className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-semibold text-gray-900 dark:text-gray-200">
+              {ips.length > 0 ? t("noFilteredIpAllocations") : t("noActiveIpAllocations")}
+            </h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-sm mx-auto">
+              {ips.length > 0 ? t("noFilteredIpAllocationsDesc") : t("noActiveIpAllocationsDesc")}
+            </p>
+          </div>
+        ) : (
+          <div className="bg-white dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden backdrop-blur-sm shadow-sm dark:shadow-none transition-colors">
+            <div className="overflow-x-auto relative">
+              <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
+                <thead className="bg-gray-50 dark:bg-gray-950/60 text-xs uppercase text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-800 font-semibold tracking-wider">
+                  <tr>
+                    <th scope="col" className="px-4 sm:px-6 py-3.5">{t("colIpMac")}</th>
+                    {isAdmin && <th scope="col" className="px-4 sm:px-6 py-3.5">{t("colOwner")}</th>}
+                    <th scope="col" className="px-4 sm:px-6 py-3.5">{t("colStatus")}</th>
+                    {isAdmin && <th scope="col" className="px-4 sm:px-6 py-3.5">{t("colPoolSubnet")}</th>}
+                    <th scope="col" className="px-4 sm:px-6 py-3.5">{t("colAttachedVm")}</th>
+                    {isAdmin && <StickyActionsTh>{t("colActions")}</StickyActionsTh>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200 dark:divide-gray-800/60">
+                  {filteredIps.map((ip) => (
+                    <IpTableRow
+                      key={ip.id}
+                      ip={ip}
+                      isAdmin={isAdmin}
+                      isCopied={copiedIp === (ip.address || ip.ip_string || "")}
+                      onCopy={handleCopy}
+                      onRequestRelease={onRequestRelease}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {pagination && (
+              <PaginationBar
+                currentPage={pagination.currentPage}
+                lastPage={pagination.lastPage}
+                perPage={pagination.perPage}
+                total={pagination.total}
+                onPageChange={pagination.onPageChange}
+                onPerPageChange={pagination.onPerPageChange}
+              />
+            )}
+          </div>
+        )}
+      </div>
 
       {editingPool && (
         <EditIpPoolModal

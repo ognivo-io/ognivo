@@ -68,4 +68,7 @@ export default {
   noGlobalSnapshotsTitle: "No snapshots found",
   noGlobalSnapshotsDesc: "No snapshots match the current filters or none have been captured yet.",
   snapshotsUnit: "snapshots",
+  networkAddresses: "IP Addresses",
+  networkPrefix: "Prefix",
+  networkSummaryStatus: "Overall Network State",
 }

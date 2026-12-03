@@ -87,6 +87,9 @@ Register the subscriber in your extension's `ServiceProvider::boot()` via `Event
 
 ## Complete Catalog of Domain Events (17 Events)
 
+> [!NOTE]
+> **Backward compatibility:** All domain event contracts (`OgnivoEventInterface`) remain strictly backward-compatible. Existing payload keys and types are untouched; any future IPv6 fields added to domain events are strictly additive and optional.
+
 ### Instance Events (6)
 
 Namespace: `App\Events\Instance\`
@@ -172,3 +175,32 @@ Namespace: `App\Events\Vps\`
 | `vps.plan_change.failed` | `VpsPlanChangeFailed` | `vps_plan_change_id` (`int`), `public_id` (`string`), `virtual_machine_id` (`int`), `user_id` (`int`), `from_version_id` (`int\|null`), `to_version_id` (`int`), `error_code` (`string\|null`), `error_message` (`string\|null`), `stage` (`string\|null`) |
 | `vps.plan_change.cancelled` | `VpsPlanChangeCancelled` | `vps_plan_change_id` (`int`), `public_id` (`string`), `virtual_machine_id` (`int`), `user_id` (`int`), `from_version_id` (`int\|null`), `to_version_id` (`int`) |
 | `vps.plan_change.reconciliation_required` | `VpsPlanChangeReconciliationRequired` | `vps_plan_change_id` (`int`), `public_id` (`string`), `virtual_machine_id` (`int`), `user_id` (`int`), `from_version_id` (`int\|null`), `to_version_id` (`int`), `error_code` (`string\|null`), `error_message` (`string\|null`), `stage` (`string\|null`) |
+
+---
+
+## Real-Time WebSocket Broadcast Events (`ShouldBroadcast`)
+
+In addition to `OgnivoEventInterface` domain events, Ognivo broadcasts real-time instance status and network changes over Reverb WebSockets via `App\Events\VirtualMachineStatusUpdated` (`private-users.{userId}`) and `App\Events\AdminVirtualMachineStatusUpdated` (`private-admin.workloads`), both using the broadcast event alias `'VirtualMachineStatusUpdated'`.
+
+### Delta Payload (`is_delta: true`)
+
+When runtime keys (`status`, `ipv4_address`, `ipv6_address`, `network_status`, `ipv6_network_status`, `metadata`) change on an existing instance, a lightweight delta payload is broadcast under `vm`. Dual-stack IPv6 fields (`ipv6`, `ipv6_address`, `ipv6_network_status`) are strictly additive alongside the existing IPv4 keys:
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `id` | `int` | Virtual machine ID |
+| `status` | `string` | Instance lifecycle status |
+| `failure_reason` | `string\|null` | Failure message from `metadata.failure_reason`, if any |
+| `network_status` | `string\|null` | IPv4 network observation status (`NetworkStatus`) |
+| `ipv4` | `string\|null` | Assigned IPv4 address (legacy alias) |
+| `ipv4_address` | `string\|null` | Assigned IPv4 address |
+| `ipv6` | `string\|null` | Assigned IPv6 address (additive) |
+| `ipv6_address` | `string\|null` | Assigned IPv6 address (additive) |
+| `ipv6_network_status` | `string\|null` | IPv6 network observation status (`NetworkStatus`, additive) |
+| `host` | `array<string, mixed>\|null` | `HostNodeResource` payload (`AdminVirtualMachineStatusUpdated` only) |
+| `updated_at` | `string` | ISO-8601 UTC timestamp |
+| `is_delta` | `bool` | Always `true` for delta broadcasts |
+
+### Full Payload (`is_delta: false`)
+
+For structural changes (including instance creation), `vm` contains the full `VirtualMachineResource` payload with `is_delta: false` (and `host` included on `AdminVirtualMachineStatusUpdated`), preserving `ipv4_address`, `network_status`, `network.primary`, and `network.settings` while exposing additive IPv6 fields (`ipv6_address`, `ipv6_network_status`, `network.addresses`, `network.settings_by_family`, and `network.summary_status`).

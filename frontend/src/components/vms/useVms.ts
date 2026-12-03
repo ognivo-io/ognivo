@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useCallback, useMemo } from "react";
-import { api, VirtualMachine, VmNetworkPrimary } from "@/lib/api";
+import { api, VirtualMachine } from "@/lib/api";
 import { useCachedFetch } from "@/lib/hooks/useCachedFetch";
+import { mergeVmListUpdate, type VmRealtimeUpdate } from "./vmRealtimeMerge";
 
 export interface UseVmsParams {
   sessionUserId?: number | null;
@@ -87,47 +88,8 @@ export function useVms({
    * Merges real-time WebSocket VM state changes or compact deltas into local collection.
    */
   const mergeVmUpdate = useCallback(
-    (updatedVm: Partial<VirtualMachine> & { id: number; is_delta?: boolean; ipv4?: string }) => {
-      setLocalVms((prev) => {
-        const index = prev.findIndex((v) => v.id === updatedVm.id);
-        if (index !== -1) {
-          if (updatedVm.status?.toLowerCase() === "deleted") {
-            return prev.filter((v) => v.id !== updatedVm.id);
-          }
-          const next = [...prev];
-          const ipv4Val =
-            updatedVm.ipv4_address ??
-            updatedVm.ipv4 ??
-            next[index].ipv4_address;
-
-          const networkStatusVal =
-            updatedVm.network_status ??
-            next[index].network_status;
-
-          const updatedNetwork = next[index].network
-            ? {
-                ...next[index].network,
-                primary: {
-                  ...next[index].network!.primary,
-                  address: ipv4Val,
-                  status: (networkStatusVal as VmNetworkPrimary["status"]) ?? null,
-                },
-              }
-            : next[index].network;
-
-          next[index] = {
-            ...next[index],
-            ...updatedVm,
-            ipv4_address: ipv4Val,
-            network_status: networkStatusVal,
-            network: updatedNetwork,
-          };
-          return next;
-        } else if (!updatedVm.is_delta && page === 1 && updatedVm.status?.toLowerCase() !== "deleted") {
-          return [updatedVm as VirtualMachine, ...prev.slice(0, perPage - 1)];
-        }
-        return prev;
-      });
+    (updatedVm: VmRealtimeUpdate) => {
+      setLocalVms((prev) => mergeVmListUpdate(prev, updatedVm, { page, perPage }));
     },
     [page, perPage]
   );

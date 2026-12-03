@@ -8,15 +8,21 @@ use App\Enums\IpAllocationStatus;
 use App\Models\Image;
 use App\Models\IpAllocation;
 use App\Models\VirtualMachine;
-use App\Services\Hypervisor\GuestOs\Adapters\BsdOsAdapter;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
+use App\Support\Network\Cidr;
+use App\Support\Network\Exceptions\InvalidCidrException;
+use App\Support\Network\Exceptions\InvalidIpAddressException;
+use App\Support\Network\IpAddress;
 use App\Support\Network\NetworkConstants;
+use App\ValueObjects\Hypervisor\GuestAddress;
+use App\ValueObjects\Hypervisor\GuestNetworkSpec;
 use DomainException;
+use InvalidArgumentException;
 use RuntimeException;
 
 /**
  * Service constructing Incus instance payload specifications according to platform architecture standards,
- * supporting routed, bridged, macvlan, and manual networking modes as well as universal image alias resolution.
+ * supporting single-stack and dual-stack routed, bridged, macvlan, and manual networking modes.
  */
 class InstanceSpecBuilder
 {
@@ -28,12 +34,13 @@ class InstanceSpecBuilder
     /**
      * Build the instance creation payload for Incus/LXD REST API.
      *
+     * @param  IpAllocation|array<int, IpAllocation>|null  $allocation
      * @param  list<string>|null  $availableNetworks
      * @return array<string, mixed>
      */
     public function build(
         VirtualMachine $vm,
-        ?IpAllocation $allocation = null,
+        IpAllocation|array|null $allocation = null,
         string $storagePool = 'default',
         ?array $availableNetworks = null,
     ): array {
@@ -59,8 +66,8 @@ class InstanceSpecBuilder
             $config['cloud-init.user-data'] = $userData;
         }
 
-        $allocation = $this->resolveAllocation($vm, $allocation);
-        $networkMode = $allocation !== null ? ($allocation->pool->network_mode ?: 'routed') : 'routed';
+        $allocations = $this->resolveAllocations($vm, $allocation);
+        $networkMode = $this->assertConsistentAttachment($allocations);
         $isManual = ($networkMode === 'manual');
 
         $devices = array_merge([
@@ -73,62 +80,49 @@ class InstanceSpecBuilder
         ], $osAdapter->extraDevices($vm->instance_type));
 
         if (! $isManual) {
-            $configuredParent = $this->requireConfiguredParentInterface($allocation, $networkMode);
+            $primaryAllocation = $allocations[4] ?? $allocations[6] ?? null;
+            $configuredParent = $this->requireConfiguredParentInterface($primaryAllocation, $networkMode);
             $parentInterface = $this->resolveParentInterface($configuredParent, $networkMode, $availableNetworks);
-            $ipAddress = $allocation?->ip_string ?? $vm->ipv4_address;
-            $macAddress = $allocation?->mac_address;
-            $dnsServers = $allocation?->pool?->dns_servers ?? NetworkConstants::DEFAULT_DNS_SERVERS;
-            $effectiveMac = $macAddress ?: '02:54:00:00:00:01';
+            $macAddress = $this->resolveSharedMacAddress($allocations);
             $effectiveMode = ($networkMode === 'bridged' || $networkMode === 'macvlan') ? $networkMode : 'routed';
+
+            $ipv4 = isset($allocations[4]) ? $allocations[4]->ip_string : null;
+            $ipv6 = isset($allocations[6]) ? $allocations[6]->ip_string : null;
 
             $devices['eth0'] = $this->nicDeviceBuilder->build(
                 networkMode: $effectiveMode,
                 parentInterface: $parentInterface,
-                ipAddress: $ipAddress,
+                ipv4: $ipv4,
+                ipv6: $ipv6,
                 macAddress: $macAddress,
                 downloadMbps: $vm->net_download_mbps,
                 uploadMbps: $vm->net_upload_mbps,
             );
 
-            if ($effectiveMode === 'bridged' || $effectiveMode === 'macvlan') {
-                if ($allocation !== null && $ipAddress !== null && $ipAddress !== '') {
-                    $prefix = $this->extractPrefixFromCidr($allocation->pool->cidr ?: $allocation->pool->subnet);
-                    $gateway = $allocation->pool->gateway;
+            $dnsServers = $this->resolveMergedDnsServers($allocations);
+            $guestAddresses = $this->buildGuestAddresses($allocations, $effectiveMode);
 
-                    $networkConfig = $osAdapter->buildSubnetNetworkConfig(
-                        $effectiveMac,
-                        $ipAddress,
-                        $prefix,
-                        $gateway,
-                        $dnsServers,
-                        $vm->instance_type,
-                    );
+            if ($guestAddresses !== []) {
+                $networkSpec = new GuestNetworkSpec(
+                    mac: $macAddress,
+                    instanceType: $vm->instance_type,
+                    mode: $effectiveMode,
+                    addresses: $guestAddresses,
+                    dnsServers: $dnsServers,
+                );
 
-                    if ($networkConfig !== null && $networkConfig !== '') {
-                        $config['cloud-init.network-config'] = $networkConfig;
-                    }
+                $networkConfig = $osAdapter->buildNetworkConfig($networkSpec);
+                if ($networkConfig !== null && $networkConfig !== '') {
+                    $config['cloud-init.network-config'] = $networkConfig;
                 }
 
-                if ($osAdapter->family() === 'bsd' && ! isset($config['cloud-init.user-data'])) {
+                if ($effectiveMode === 'routed') {
+                    $mergedUserData = $osAdapter->mergeRoutedUserData($userData, $vm->instance_type, $ipv6);
+                    if ($mergedUserData !== '') {
+                        $config['cloud-init.user-data'] = $mergedUserData;
+                    }
+                } elseif ($osAdapter->family() === 'bsd' && ! isset($config['cloud-init.user-data'])) {
                     $config['cloud-init.user-data'] = "#cloud-config\nmanage_etc_hosts: true\n";
-                }
-            } else {
-                // Instances require cloud-init Netplan v2 configuration for DNS nameservers and link-local default route (NetworkConstants::ROUTED_GUEST_GATEWAY)
-                if ($allocation !== null) {
-                    $networkConfig = $osAdapter->buildRoutedNetworkConfig(
-                        $effectiveMac,
-                        $allocation->ip_string,
-                        $dnsServers,
-                        $vm->instance_type,
-                    );
-
-                    if ($networkConfig !== null && $networkConfig !== '') {
-                        $config['cloud-init.network-config'] = $networkConfig;
-                    }
-
-                    if ($osAdapter instanceof BsdOsAdapter) {
-                        $config['cloud-init.user-data'] = $osAdapter->mergeRoutedUserData($userData, $vm->instance_type);
-                    }
                 }
             }
 
@@ -225,9 +219,25 @@ class InstanceSpecBuilder
         string $instanceType = 'virtual-machine',
         string $imageName = '',
     ): string {
+        $spec = new GuestNetworkSpec(
+            mac: $macAddress,
+            instanceType: $instanceType,
+            mode: 'routed',
+            addresses: [
+                new GuestAddress(
+                    family: 4,
+                    address: $ipAddress,
+                    prefix: 32,
+                    gateway: NetworkConstants::ROUTED_GUEST_GATEWAY,
+                    onLink: true,
+                ),
+            ],
+            dnsServers: NetworkConstants::normalizeDnsServers($dnsServers),
+        );
+
         return (string) $this->guestOsResolver
             ->resolve($imageName)
-            ->buildRoutedNetworkConfig($macAddress, $ipAddress, $dnsServers, $instanceType);
+            ->buildNetworkConfig($spec);
     }
 
     /**
@@ -244,27 +254,43 @@ class InstanceSpecBuilder
         string $instanceType = 'virtual-machine',
         string $imageName = '',
     ): string {
+        $spec = new GuestNetworkSpec(
+            mac: $macAddress,
+            instanceType: $instanceType,
+            mode: 'bridged',
+            addresses: [
+                new GuestAddress(
+                    family: 4,
+                    address: $ipAddress,
+                    prefix: $prefix,
+                    gateway: $gateway !== null && trim($gateway) !== '' ? trim($gateway) : null,
+                    onLink: false,
+                ),
+            ],
+            dnsServers: NetworkConstants::normalizeDnsServers($dnsServers),
+        );
+
         return (string) $this->guestOsResolver
             ->resolve($imageName)
-            ->buildSubnetNetworkConfig($macAddress, $ipAddress, $prefix, $gateway, $dnsServers, $instanceType);
+            ->buildNetworkConfig($spec);
     }
 
     /**
-     * Extract integer subnet prefix from CIDR string (defaults to 24).
+     * Extract integer subnet prefix from CIDR string (defaults to /24 for IPv4 or /64 for IPv6).
+     *
+     * @param  4|6  $family
      */
-    protected function extractPrefixFromCidr(?string $cidr): int
+    protected function extractPrefixFromCidr(?string $cidr, int $family = 4): int
     {
-        if ($cidr !== null && str_contains($cidr, '/')) {
-            $parts = explode('/', $cidr);
-            if (isset($parts[1]) && is_numeric($parts[1])) {
-                $prefix = (int) $parts[1];
-                if ($prefix >= 8 && $prefix <= 32) {
-                    return $prefix;
-                }
+        if ($cidr !== null && trim($cidr) !== '') {
+            try {
+                return Cidr::fromString($cidr)->prefix();
+            } catch (InvalidCidrException) {
+                // Fall back to family default below.
             }
         }
 
-        return 24;
+        return $family === 6 ? 64 : 24;
     }
 
     /**
@@ -303,38 +329,299 @@ class InstanceSpecBuilder
     }
 
     /**
-     * Resolve the active allocated IP record.
+     * Resolve active allocated IP records keyed by family (4 and/or 6).
+     *
+     * @param  IpAllocation|array<int, IpAllocation>|null  $allocation
+     * @return array<4|6, IpAllocation>
      */
-    protected function resolveAllocation(VirtualMachine $vm, ?IpAllocation $allocation): ?IpAllocation
+    protected function resolveAllocations(VirtualMachine $vm, IpAllocation|array|null $allocation): array
     {
-        if ($allocation !== null) {
-            $allocation->loadMissing('pool');
+        /** @var array<4|6, IpAllocation> $byFamily */
+        $byFamily = [];
 
-            return $allocation;
+        if ($allocation instanceof IpAllocation) {
+            $allocation->loadMissing('pool');
+            $byFamily[$this->resolveAllocationFamily($allocation)] = $allocation;
+
+            return $byFamily;
         }
 
-        if ($vm->relationLoaded('primaryAllocation') && $vm->primaryAllocation !== null) {
-            $vm->primaryAllocation->loadMissing('pool');
+        if (is_array($allocation)) {
+            foreach ($allocation as $item) {
+                $item->loadMissing('pool');
+                $family = $this->resolveAllocationFamily($item);
+                if (isset($byFamily[$family])) {
+                    throw new InvalidArgumentException(sprintf('Duplicate IPv%d allocation provided for VM "%s".', $family, $vm->name));
+                }
+                $byFamily[$family] = $item;
+            }
 
-            return $vm->primaryAllocation;
+            ksort($byFamily);
+
+            return $byFamily;
+        }
+
+        $ipv4 = $this->resolveSingleAllocationForFamily($vm, 4);
+        if ($ipv4 !== null) {
+            $byFamily[4] = $ipv4;
+        }
+
+        $ipv6 = $this->resolveSingleAllocationForFamily($vm, 6);
+        if ($ipv6 !== null) {
+            $byFamily[6] = $ipv6;
+        }
+
+        return $byFamily;
+    }
+
+    /**
+     * Resolve a single active allocation for the requested IP family from loaded relations or DB.
+     *
+     * @param  4|6  $family
+     */
+    private function resolveSingleAllocationForFamily(VirtualMachine $vm, int $family): ?IpAllocation
+    {
+        $relation = $family === 4 ? 'ipv4Allocation' : 'ipv6Allocation';
+        if ($vm->relationLoaded($relation)) {
+            $loaded = $vm->getRelation($relation);
+            if ($loaded instanceof IpAllocation) {
+                $loaded->loadMissing('pool');
+
+                return $loaded;
+            }
+
+            return null;
+        }
+
+        if ($family === 4 && $vm->relationLoaded('primaryAllocation')) {
+            $primary = $vm->getRelation('primaryAllocation');
+            if ($primary instanceof IpAllocation) {
+                $primary->loadMissing('pool');
+
+                return $primary;
+            }
         }
 
         if ($vm->relationLoaded('allocations')) {
             /** @var IpAllocation|null $found */
-            $found = $vm->allocations->first(fn (IpAllocation $a): bool => $a->status === IpAllocationStatus::Allocated);
+            $found = $vm->allocations->first(function (IpAllocation $a) use ($family): bool {
+                if ($a->status !== IpAllocationStatus::Allocated) {
+                    return false;
+                }
+
+                return $this->resolveAllocationFamily($a) === $family;
+            });
+
             if ($found !== null) {
                 $found->loadMissing('pool');
 
                 return $found;
             }
+
+            return null;
         }
 
-        if ($vm->ipv4_address !== null) {
-            return IpAllocation::with('pool')->where('ip_string', $vm->ipv4_address)
+        $query = $family === 4 ? $vm->ipv4Allocation() : $vm->ipv6Allocation();
+        $found = $query->with('pool')->first();
+        if ($found instanceof IpAllocation) {
+            return $found;
+        }
+
+        if ($family === 4 && $vm->ipv4_address !== null) {
+            return IpAllocation::with('pool')
+                ->where('ip_string', $vm->ipv4_address)
                 ->where('status', IpAllocationStatus::Allocated->value)
                 ->first();
         }
 
         return null;
+    }
+
+    /**
+     * Determine IP family (4 or 6) for an IpAllocation record.
+     *
+     * @return 4|6
+     */
+    private function resolveAllocationFamily(IpAllocation $allocation): int
+    {
+        $poolVersion = $allocation->pool->ip_version;
+        if ($poolVersion === 6 || $allocation->ip_version === 6) {
+            return 6;
+        }
+
+        if ($poolVersion === 4) {
+            return 4;
+        }
+
+        try {
+            return IpAddress::fromString($allocation->ip_string)->family();
+        } catch (InvalidIpAddressException) {
+            return 4;
+        }
+    }
+
+    /**
+     * Assert that all provided allocations share the exact same network_mode and parent_interface.
+     *
+     * @param  array<4|6, IpAllocation>  $allocations
+     */
+    private function assertConsistentAttachment(array $allocations): string
+    {
+        if ($allocations === []) {
+            return 'routed';
+        }
+
+        $items = array_values($allocations);
+        $expectedMode = $items[0]->pool->network_mode ?: 'routed';
+        $expectedParent = trim($items[0]->pool->parent_interface);
+
+        foreach ($items as $allocation) {
+            $mode = $allocation->pool->network_mode ?: 'routed';
+            $parent = trim($allocation->pool->parent_interface);
+
+            if ($mode !== $expectedMode) {
+                throw new InvalidArgumentException(sprintf(
+                    'All allocations for a VM must share the same network_mode (got "%s" and "%s").',
+                    $expectedMode,
+                    $mode,
+                ));
+            }
+
+            if ($parent !== $expectedParent) {
+                throw new InvalidArgumentException(sprintf(
+                    'All allocations for a VM must share the same parent_interface (got "%s" and "%s").',
+                    $expectedParent,
+                    $parent,
+                ));
+            }
+        }
+
+        return $expectedMode;
+    }
+
+    /**
+     * Assert that all non-manual allocations share a single non-empty MAC address (Invariant I5).
+     *
+     * @param  array<4|6, IpAllocation>  $allocations
+     */
+    private function resolveSharedMacAddress(array $allocations): string
+    {
+        $resolvedMac = '';
+
+        foreach ($allocations as $allocation) {
+            $mac = $allocation->mac_address !== null ? trim($allocation->mac_address) : '';
+            if ($mac === '') {
+                throw new InvalidArgumentException(sprintf(
+                    'IPv%d allocation #%d is missing a required mac_address (Invariant I5).',
+                    $this->resolveAllocationFamily($allocation),
+                    $allocation->id,
+                ));
+            }
+
+            if ($resolvedMac === '') {
+                $resolvedMac = $mac;
+
+                continue;
+            }
+
+            if (strtolower($mac) !== strtolower($resolvedMac)) {
+                throw new InvalidArgumentException(sprintf(
+                    'All allocations for a VM must share the same mac_address (got "%s" and "%s").',
+                    $resolvedMac,
+                    $mac,
+                ));
+            }
+        }
+
+        if ($resolvedMac === '') {
+            throw new InvalidArgumentException('Cannot build non-manual NIC without an IP allocation MAC address (Invariant I5).');
+        }
+
+        return $resolvedMac;
+    }
+
+    /**
+     * Merge DNS servers in ordered union (IPv4 pool DNS first, IPv6 pool DNS second), deduplicated.
+     *
+     * @param  array<4|6, IpAllocation>  $allocations
+     * @return list<string>
+     */
+    private function resolveMergedDnsServers(array $allocations): array
+    {
+        $merged = [];
+
+        foreach ([4, 6] as $family) {
+            if (! isset($allocations[$family])) {
+                continue;
+            }
+
+            $poolDns = $allocations[$family]->pool->dns_servers;
+            $normalized = [];
+
+            if (is_array($poolDns)) {
+                foreach ($poolDns as $entry) {
+                    $trimmed = trim($entry);
+                    if ($trimmed !== '') {
+                        $normalized[] = $trimmed;
+                    }
+                }
+            }
+
+            $familyServers = $normalized !== []
+                ? $normalized
+                : NetworkConstants::defaultDnsServersForFamily($family);
+
+            foreach ($familyServers as $server) {
+                if (! in_array($server, $merged, true)) {
+                    $merged[] = $server;
+                }
+            }
+        }
+
+        return $merged;
+    }
+
+    /**
+     * Build ordered GuestAddress value objects for each allocated family.
+     *
+     * @param  array<4|6, IpAllocation>  $allocations
+     * @return list<GuestAddress>
+     */
+    private function buildGuestAddresses(array $allocations, string $networkMode): array
+    {
+        $guestAddresses = [];
+
+        foreach ($allocations as $family => $allocation) {
+            if ($networkMode === 'routed') {
+                $guestAddresses[] = new GuestAddress(
+                    family: $family,
+                    address: $allocation->ip_string,
+                    prefix: $family === 6 ? 128 : 32,
+                    gateway: $family === 6
+                        ? NetworkConstants::ROUTED_GUEST_GATEWAY_V6
+                        : NetworkConstants::ROUTED_GUEST_GATEWAY,
+                    onLink: true,
+                );
+
+                continue;
+            }
+
+            $prefix = $this->extractPrefixFromCidr(
+                $allocation->pool->cidr ?: $allocation->pool->subnet,
+                $family,
+            );
+            $rawGateway = $allocation->pool->gateway;
+            $gateway = $rawGateway !== null && trim($rawGateway) !== '' ? trim($rawGateway) : null;
+
+            $guestAddresses[] = new GuestAddress(
+                family: $family,
+                address: $allocation->ip_string,
+                prefix: $prefix,
+                gateway: $gateway,
+                onLink: false,
+            );
+        }
+
+        return $guestAddresses;
     }
 }

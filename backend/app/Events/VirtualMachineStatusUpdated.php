@@ -48,6 +48,9 @@ final class VirtualMachineStatusUpdated implements ShouldBroadcast
                 'network_status' => $virtualMachine->network_status?->value,
                 'ipv4' => $virtualMachine->ipv4_address,
                 'ipv4_address' => $virtualMachine->ipv4_address,
+                'ipv6' => $virtualMachine->ipv6_address,
+                'ipv6_address' => $virtualMachine->ipv6_address,
+                'ipv6_network_status' => $virtualMachine->ipv6_network_status?->value,
                 'updated_at' => $virtualMachine->updated_at?->toISOString() ?? now()->toISOString(),
                 'is_delta' => true,
             ];
@@ -56,7 +59,7 @@ final class VirtualMachineStatusUpdated implements ShouldBroadcast
         }
 
         $vmToResolve = clone $virtualMachine;
-        $vmToResolve->loadMissing(['host', 'primaryAllocation.pool', 'user']);
+        $vmToResolve->loadMissing(['host', 'primaryAllocation.pool', 'ipv4Allocation.pool', 'ipv6Allocation.pool', 'user']);
 
         /** @var array<string, mixed> $resolved */
         $resolved = (new VirtualMachineResource($vmToResolve))->resolve();

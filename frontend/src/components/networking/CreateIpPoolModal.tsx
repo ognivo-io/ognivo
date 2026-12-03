@@ -6,6 +6,9 @@ import { api, ApiError, IpPool, HostNode } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 import {
+  DEFAULT_DNS_SERVERS_V4,
+  DEFAULT_DNS_SERVERS_V6,
+  type IpFamily,
   PoolNetworkMode,
   parseCidrPrefix,
   calculateUsableRange,
@@ -24,6 +27,7 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
   const { t } = useI18n();
 
   const [name, setName] = useState("");
+  const [ipVersion, setIpVersion] = useState<IpFamily>(4);
   const [cidr, setCidr] = useState("");
   const [firstUsable, setFirstUsable] = useState("");
   const [lastUsable, setLastUsable] = useState("");
@@ -31,7 +35,7 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
   const [isCustomInterface, setIsCustomInterface] = useState(false);
   const [networkMode, setNetworkMode] = useState<"routed" | "bridged" | "macvlan" | "manual">("routed");
   const [gateway, setGateway] = useState("");
-  const [dnsServers, setDnsServers] = useState("1.1.1.1, 8.8.8.8");
+  const [dnsServers, setDnsServers] = useState(DEFAULT_DNS_SERVERS_V4);
   const [excludedIps, setExcludedIps] = useState("");
   const [cooldownSeconds, setCooldownSeconds] = useState(300);
   const [description, setDescription] = useState("");
@@ -91,6 +95,35 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
     }).catch(console.error);
   }, [selectedHostId]);
 
+  const handleIpVersionChange = (nextVersion: IpFamily) => {
+    if (nextVersion === ipVersion) return;
+    setIpVersion(nextVersion);
+    clearFieldError("ip_version");
+    clearFieldError("cidr");
+    clearFieldError("gateway");
+    clearFieldError("first_usable");
+    clearFieldError("last_usable");
+    clearFieldError("excluded_ips");
+    clearFieldError("dns_servers");
+
+    const trimmedDns = dnsServers.trim();
+    if (
+      trimmedDns === "" ||
+      trimmedDns === DEFAULT_DNS_SERVERS_V4 ||
+      trimmedDns === DEFAULT_DNS_SERVERS_V6
+    ) {
+      setDnsServers(nextVersion === 6 ? DEFAULT_DNS_SERVERS_V6 : DEFAULT_DNS_SERVERS_V4);
+    }
+
+    const prevAuto = lastAutoRangeRef.current;
+    if (prevAuto) {
+      if (firstUsable === prevAuto.first) setFirstUsable("");
+      if (lastUsable === prevAuto.last) setLastUsable("");
+      if (gateway === prevAuto.gateway) setGateway("");
+    }
+    lastAutoRangeRef.current = null;
+  };
+
   const handleModeChange = (mode: PoolNetworkMode) => {
     const prevMode = networkMode;
     setNetworkMode(mode);
@@ -98,8 +131,8 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
     clearFieldError("gateway");
     clearFieldError("cidr");
 
-    const prevCalc = calculateUsableRange(cidr, prevMode);
-    const nextCalc = calculateUsableRange(cidr, mode);
+    const prevCalc = calculateUsableRange(cidr, prevMode, ipVersion);
+    const nextCalc = calculateUsableRange(cidr, mode, ipVersion);
     if (prevCalc && nextCalc) {
       if (firstUsable === prevCalc.first) {
         setFirstUsable(nextCalc.first);
@@ -123,11 +156,11 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
   };
 
   const handleCidrChange = (val: string) => {
-    const prevAuto = lastAutoRangeRef.current ?? calculateUsableRange(cidr, networkMode);
+    const prevAuto = lastAutoRangeRef.current ?? calculateUsableRange(cidr, networkMode, ipVersion);
     setCidr(val);
     clearFieldError("cidr");
     clearFieldError("gateway");
-    const calculated = calculateUsableRange(val, networkMode);
+    const calculated = calculateUsableRange(val, networkMode, ipVersion);
     if (calculated) {
       if (
         !firstUsable ||
@@ -157,6 +190,7 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
 
     const values = {
       mode: "create" as const,
+      ipVersion,
       name,
       hostId: selectedHostId,
       cidr,
@@ -189,6 +223,7 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
         ...buildIpPoolPayload(values),
         host_id: selectedHostId,
         cidr: cidr.trim(),
+        ip_version: ipVersion,
       });
 
       onSuccess(res.pool);
@@ -209,13 +244,14 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
     }
   };
 
-  const cidrPrefix = parseCidrPrefix(cidr);
+  const cidrPrefix = parseCidrPrefix(cidr, ipVersion);
   const isL2Mode = networkMode === "bridged" || networkMode === "macvlan";
   const isGatewayRequired =
-    isL2Mode || (networkMode === "manual" && cidrPrefix !== null && cidrPrefix <= 30);
+    isL2Mode || (ipVersion === 4 && networkMode === "manual" && cidrPrefix !== null && cidrPrefix <= 30);
 
   const nameError = getFieldError(fieldErrors, "name");
   const hostError = getFieldError(fieldErrors, "host_id");
+  const ipVersionError = getFieldError(fieldErrors, "ip_version");
   const cidrError = getFieldError(fieldErrors, "cidr");
   const networkModeError = getFieldError(fieldErrors, "network_mode");
   const parentInterfaceError = getFieldError(fieldErrors, "parent_interface");
@@ -299,22 +335,20 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                {t("cidrSubnetBlock")}
+                {t("ipVersionLabel")}
               </label>
-              <input
-                type="text"
-                required
-                value={cidr}
-                onChange={(e) => handleCidrChange(e.target.value)}
-                placeholder="203.0.113.0/24"
+              <select
+                value={ipVersion}
+                onChange={(e) => handleIpVersionChange(Number(e.target.value) === 6 ? 6 : 4)}
                 className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
-                  cidrError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
+                  ipVersionError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
                 } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}
-              />
-              {cidrError ? (
-                <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{cidrError}</p>
-              ) : (
-                <span className="text-[11px] text-gray-400 mt-1 block">{t("validIpv4PrefixHint")}</span>
+              >
+                <option value={4}>{t("ipVersionIpv4")}</option>
+                <option value={6}>{t("ipVersionIpv6")}</option>
+              </select>
+              {ipVersionError && (
+                <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{ipVersionError}</p>
               )}
             </div>
 
@@ -344,12 +378,38 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
                     ? t("modeBridgedDesc")
                     : networkMode === "macvlan"
                       ? t("modeMacvlanDesc")
-                      : t("modeRoutedDesc")}
+                      : ipVersion === 6
+                        ? t("modeRoutedIpv6Desc")
+                        : t("modeRoutedDesc")}
               </span>
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+              {t("cidrSubnetBlock")}
+            </label>
+            <input
+              type="text"
+              required
+              value={cidr}
+              onChange={(e) => handleCidrChange(e.target.value)}
+              placeholder={ipVersion === 6 ? "2001:db8:100::/64" : "203.0.113.0/24"}
+              className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
+                cidrError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
+              } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50 font-mono`}
+            />
+            {cidrError ? (
+              <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{cidrError}</p>
+            ) : (
+              <span className="text-[11px] text-gray-400 mt-1 block">
+                {ipVersion === 6 ? t("validIpv6PrefixHint") : t("validIpv4PrefixHint")}
+              </span>
+            )}
+          </div>
+
           <IpPoolFormFields
+            ipVersion={ipVersion}
             networkMode={networkMode}
             gateway={gateway}
             onGatewayChange={(v) => {
@@ -390,8 +450,8 @@ export function CreateIpPoolModal({ onClose, onSuccess }: CreateIpPoolModalProps
             onIsPublicChange={setIsPublic}
             fieldErrors={fieldErrors}
             isGatewayRequired={isGatewayRequired}
-            firstUsablePlaceholder="203.0.113.1"
-            lastUsablePlaceholder="203.0.113.254"
+            firstUsablePlaceholder={ipVersion === 6 ? "2001:db8:100::1" : "203.0.113.1"}
+            lastUsablePlaceholder={ipVersion === 6 ? "2001:db8:100::ffff" : "203.0.113.254"}
             compactUsableInputs
             cooldownPlaceholder="300"
             showDescriptionPlaceholder

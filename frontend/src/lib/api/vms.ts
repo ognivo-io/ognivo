@@ -17,6 +17,7 @@ export interface CreateVmPlanPayload {
   vps_plan_id: number;
   host_id?: number | null;
   cloud_init?: { "user-data"?: string };
+  ip_families?: (4 | 6)[];
 }
 
 export interface CreateVmCustomPayload {
@@ -28,6 +29,7 @@ export interface CreateVmCustomPayload {
   disk_gb: number;
   host_id?: number | null;
   cloud_init?: { "user-data"?: string };
+  ip_families?: (4 | 6)[];
 }
 
 export type CreateVmPayload = CreateVmPlanPayload | CreateVmCustomPayload;
