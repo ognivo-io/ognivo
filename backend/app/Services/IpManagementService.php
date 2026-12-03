@@ -11,6 +11,7 @@ use App\Audit\AuditOutcome;
 use App\DTO\Network\CreateIpPoolDTO;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
+use App\Exceptions\FreeListingNotSupportedForIpv6Exception;
 use App\Exceptions\IpPoolExhaustedException;
 use App\Exceptions\PoolAllocationConflictException;
 use App\Exceptions\PoolHasActiveAllocationsException;
@@ -22,6 +23,12 @@ use App\Models\VirtualMachine;
 use App\Services\Hypervisor\HypervisorGateway;
 use App\Services\Network\CidrHelper;
 use App\Services\Network\IpPoolConfigValidator;
+use App\Support\Cast;
+use App\Support\Network\Cidr;
+use App\Support\Network\Exceptions\InvalidCidrException;
+use App\Support\Network\Exceptions\InvalidIpAddressException;
+use App\Support\Network\IpAddress;
+use App\Support\Network\NetworkConstants;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
@@ -51,12 +58,11 @@ final class IpManagementService
     /**
      * Atomically allocate the lowest available IP address in the given pool for a virtual machine.
      *
-     *
      * @throws IpPoolExhaustedException
      */
-    public function allocateIp(IpPool $pool, VirtualMachine $vm, User $user): IpAllocation
+    public function allocateIp(IpPool $pool, VirtualMachine $vm, User $user, ?string $mac = null): IpAllocation
     {
-        return DB::transaction(function () use ($pool, $vm, $user): IpAllocation {
+        return DB::transaction(function () use ($pool, $vm, $user, $mac): IpAllocation {
             // 1. Acquire pessimistic lock on the pool row to serialize concurrent allocations
             /** @var IpPool $lockedPool */
             $lockedPool = IpPool::where('id', $pool->id)->lockForUpdate()->firstOrFail();
@@ -65,105 +71,130 @@ final class IpManagementService
                 throw new IpPoolExhaustedException('The selected IP pool is disabled.');
             }
 
-            // 2. Validate pool boundaries and resolve effective exclusions
-            $firstLong = CidrHelper::ipToUnsigned((string) $lockedPool->first_usable);
-            $lastLong = CidrHelper::ipToUnsigned((string) $lockedPool->last_usable);
-
-            if ($firstLong === null || $lastLong === null || $lastLong < $firstLong) {
+            // 2. Validate pool boundaries and resolve effective exclusions as packed-byte IpAddress objects
+            try {
+                $cidr = Cidr::fromString((string) $lockedPool->cidr);
+                $first = IpAddress::fromString((string) $lockedPool->first_usable);
+                $last = IpAddress::fromString((string) $lockedPool->last_usable);
+            } catch (InvalidCidrException|InvalidIpAddressException) {
                 throw new IpPoolExhaustedException('Invalid IP pool boundary configuration.');
             }
 
-            $effectiveExcluded = $lockedPool->effectiveExcludedLongs();
+            if ($first->family() !== $cidr->family() || $last->family() !== $cidr->family() || $first->compare($last) > 0) {
+                throw new IpPoolExhaustedException('Invalid IP pool boundary configuration.');
+            }
+
+            $excluded = $lockedPool->effectiveExcludedAddresses();
+            $excludedCount = count($excluded);
+            $excludedIdx = 0;
             $cooldownLimit = now()->subSeconds($lockedPool->cooldown_seconds);
 
-            // 3. Query occupied IP addresses ordered by binary address using a streaming cursor
-            $cursor = DB::table('ip_allocations')
+            $advanceExcluded = static function (?IpAddress $cursor) use ($excluded, $excludedCount, &$excludedIdx, $last): ?IpAddress {
+                while ($cursor !== null && $cursor->compare($last) <= 0 && $excludedIdx < $excludedCount) {
+                    $cmp = $excluded[$excludedIdx]->compare($cursor);
+                    if ($cmp < 0) {
+                        $excludedIdx++;
+
+                        continue;
+                    }
+                    if ($cmp === 0) {
+                        $cursor = $cursor->next();
+                        $excludedIdx++;
+
+                        continue;
+                    }
+
+                    break;
+                }
+
+                return $cursor;
+            };
+
+            // 3. Query occupied IP addresses ordered by binary packed bytes using a streaming cursor
+            $occupiedRows = DB::table('ip_allocations')
                 ->where('pool_id', $lockedPool->id)
                 ->where(function (QueryBuilder $query) use ($cooldownLimit): void {
                     $query->where('status', IpAllocationStatus::Allocated->value)
                         ->orWhere(function (QueryBuilder $sub) use ($cooldownLimit): void {
                             $sub->where('status', IpAllocationStatus::Cooling->value)
+                                ->whereNotNull('released_at')
                                 ->where('released_at', '>', $cooldownLimit);
                         });
                 })
-                ->select('ip_string')
+                ->select('address')
                 ->orderBy('address', 'asc')
                 ->cursor();
 
-            // 4. Search for the lowest free gap across the usable address range
-            $candidateLong = null;
-            $curr = $firstLong;
+            // 4. Two-way sorted merge across occupied and excluded sequences: O(occupied + excluded)
+            $cursor = $advanceExcluded($first);
 
-            foreach ($cursor as $row) {
-                if (! is_string($row->ip_string)) {
-                    continue;
-                }
-                $occLong = CidrHelper::ipToUnsigned($row->ip_string);
-                if ($occLong === null || $occLong < $curr) {
-                    continue;
-                }
-
-                // Check if there is an unallocated gap before $occLong
-                while ($curr < $occLong) {
-                    if (! isset($effectiveExcluded[$curr])) {
-                        $candidateLong = $curr;
-                        break 2;
-                    }
-                    $curr++;
-                }
-
-                $curr = $occLong + 1;
-                if ($curr > $lastLong) {
+            foreach ($occupiedRows as $row) {
+                if ($cursor === null || $cursor->compare($last) > 0) {
                     break;
                 }
-            }
 
-            // If no gap was found before the last occupied IP, check remaining range up to $lastLong
-            if ($candidateLong === null) {
-                while ($curr <= $lastLong) {
-                    if (! isset($effectiveExcluded[$curr])) {
-                        $candidateLong = $curr;
-                        break;
-                    }
-                    $curr++;
+                if (! is_string($row->address)) {
+                    continue;
                 }
+
+                try {
+                    $occAddr = IpAddress::fromPacked($row->address);
+                } catch (InvalidIpAddressException) {
+                    continue;
+                }
+
+                if ($occAddr->family() !== $first->family()) {
+                    continue;
+                }
+
+                $cmp = $occAddr->compare($cursor);
+                if ($cmp < 0) {
+                    continue;
+                }
+
+                if ($cmp > 0) {
+                    // $cursor < $occAddr and $cursor is already outside $excluded and <= $last
+                    break;
+                }
+
+                // $occAddr === $cursor: advance past this occupied IP and any contiguous exclusions
+                $cursor = $advanceExcluded($cursor->next());
             }
 
-            if ($candidateLong === null) {
+            if ($cursor === null || $cursor->compare($last) > 0) {
                 throw new IpPoolExhaustedException(sprintf('No available IP addresses in pool "%s" for host #%d.', $lockedPool->name, $lockedPool->host_id));
             }
 
-            $candidateIp = long2ip($candidateLong);
+            $candidateIp = $cursor->toString();
+            $resolvedMac = ($mac !== null && $mac !== '') ? $mac : $this->generateMacAddress();
 
-            // 5. Generate Locally Administered Unicast MAC (02:54:xx:xx:xx:xx)
-            $mac = $this->generateMacAddress();
-
-            // 6. Update existing cooling allocation or create new allocation atomically
-            $rawAddress = inet_pton($candidateIp);
-            if ($rawAddress === false) {
-                throw new IpPoolExhaustedException('Failed to convert IP to binary representation.');
-            }
-
+            // 5. Update existing cooling allocation or create new allocation atomically
             /** @var IpAllocation $allocation */
             $allocation = IpAllocation::updateOrCreate(
                 [
                     'pool_id' => $lockedPool->id,
-                    'address' => $rawAddress,
+                    'address' => $cursor->packed(),
                 ],
                 [
                     'ip_string' => $candidateIp,
+                    'ip_version' => $lockedPool->ip_version,
                     'virtual_machine_id' => $vm->id,
                     'user_id' => $user->id,
-                    'mac_address' => $mac,
+                    'mac_address' => $resolvedMac,
                     'status' => IpAllocationStatus::Allocated,
                     'allocated_at' => now(),
                     'released_at' => null,
                 ]
             );
 
-            // 7. Synchronize assigned address and status onto VM
-            $vm->ipv4_address = $candidateIp;
-            $vm->network_status = NetworkStatus::Assigned;
+            // 6. Synchronize assigned address and status onto the matching VM family columns only
+            if ($lockedPool->ip_version === 6) {
+                $vm->ipv6_address = $candidateIp;
+                $vm->ipv6_network_status = NetworkStatus::Assigned;
+            } else {
+                $vm->ipv4_address = $candidateIp;
+                $vm->network_status = NetworkStatus::Assigned;
+            }
             $vm->save();
 
             $this->logger()->record(new AuditEntry(
@@ -174,6 +205,7 @@ final class IpManagementService
                 visibility: 'tenant',
                 context: [
                     'ip' => $candidateIp,
+                    'family' => $lockedPool->ip_version,
                     'virtual_machine_id' => $vm->id,
                     'pool_id' => $lockedPool->id,
                 ],
@@ -263,7 +295,7 @@ final class IpManagementService
     /**
      * Compute capacity and live utilization metrics for a pool given its counts.
      *
-     * @return array{total: int, allocated: int, cooling: int, free: int, percent: float}
+     * @return array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}
      */
     private function computeUtilizationMetrics(
         IpPool $pool,
@@ -271,27 +303,49 @@ final class IpManagementService
         ?int $coolingCount = null,
         ?int $overlapCount = null,
     ): array {
-        $firstLong = CidrHelper::ipToUnsigned((string) $pool->first_usable);
-        $lastLong = CidrHelper::ipToUnsigned((string) $pool->last_usable);
-
-        if ($firstLong === null || $lastLong === null || $lastLong < $firstLong) {
+        try {
+            $first = IpAddress::fromString((string) $pool->first_usable);
+            $last = IpAddress::fromString((string) $pool->last_usable);
+        } catch (InvalidIpAddressException) {
             return [
                 'total' => 0,
                 'allocated' => 0,
                 'cooling' => 0,
                 'free' => 0,
                 'percent' => 0.0,
+                'has_free' => false,
+                'capped' => false,
             ];
         }
 
-        $rawTotal = ($lastLong - $firstLong) + 1;
-        $effectiveExcludedSet = $pool->effectiveExcludedLongs();
-        $usableTotal = max(0, $rawTotal - count($effectiveExcludedSet));
+        if ($first->family() !== $last->family() || $first->compare($last) > 0) {
+            return [
+                'total' => 0,
+                'allocated' => 0,
+                'cooling' => 0,
+                'free' => 0,
+                'percent' => 0.0,
+                'has_free' => false,
+                'capped' => false,
+            ];
+        }
+
+        $effectiveExcluded = $pool->effectiveExcludedAddresses();
+        $excludedCount = count($effectiveExcluded);
+        $capWithExclusions = $excludedCount <= (PHP_INT_MAX - NetworkConstants::JS_SAFE_MAX_INT)
+            ? NetworkConstants::JS_SAFE_MAX_INT + $excludedCount
+            : PHP_INT_MAX;
+        $rangeCount = Cidr::rangeCountCapped($first, $last, $capWithExclusions);
+
+        $capped = $rangeCount['capped'] || ($rangeCount['value'] - $excludedCount) > NetworkConstants::JS_SAFE_MAX_INT;
+        $usableTotal = $capped
+            ? NetworkConstants::JS_SAFE_MAX_INT
+            : max(0, $rangeCount['value'] - $excludedCount);
 
         if ($allocatedCount === null || $coolingCount === null || $overlapCount === null) {
             $excludedIps = array_map(
-                static fn (int $long): string => long2ip($long),
-                array_values($effectiveExcludedSet),
+                static fn (IpAddress $addr): string => $addr->toString(),
+                $effectiveExcluded,
             );
 
             // Query 1: allocated count and overlap with effective exclusions
@@ -312,10 +366,18 @@ final class IpManagementService
             $overlapCount = $allocatedOverlap + $coolingOverlap;
         }
 
-        // Section 7.2 rule 7: free = usable - |excluded ∪ occupied|, counting any overlap once
+        // free = usable - |excluded ∪ occupied|, counting any overlap once
         $effectiveOccupied = max(0, ($allocatedCount + $coolingCount) - $overlapCount);
-        $freeCount = max(0, $usableTotal - $effectiveOccupied);
-        $percent = $usableTotal > 0 ? round(((float) $effectiveOccupied / (float) $usableTotal) * 100.0, 1) : 0.0;
+
+        if ($capped) {
+            $freeCount = NetworkConstants::JS_SAFE_MAX_INT;
+            $hasFree = true;
+            $percent = round(((float) $effectiveOccupied / (float) $usableTotal) * 100.0, 1);
+        } else {
+            $freeCount = max(0, $usableTotal - $effectiveOccupied);
+            $hasFree = $freeCount > 0;
+            $percent = $usableTotal > 0 ? round(((float) $effectiveOccupied / (float) $usableTotal) * 100.0, 1) : 0.0;
+        }
 
         return [
             'total' => $usableTotal,
@@ -323,13 +385,15 @@ final class IpManagementService
             'cooling' => $coolingCount,
             'free' => $freeCount,
             'percent' => $percent,
+            'has_free' => $hasFree,
+            'capped' => $capped,
         ];
     }
 
     /**
      * Calculate live capacity and utilization metrics for an IP pool.
      *
-     * @return array{total: int, allocated: int, cooling: int, free: int, percent: float}
+     * @return array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}
      */
     public function getPoolUtilization(IpPool $pool): array
     {
@@ -339,7 +403,7 @@ final class IpManagementService
     /**
      * Build the filtered query for IP allocations.
      *
-     * @param  array{user_id?: int|null, host_id?: int|null, pool_id?: int|null, status?: string|null, search?: string|null}  $filters
+     * @param  array{user_id?: int|null, host_id?: int|null, pool_id?: int|null, status?: string|null, search?: string|null, ip_version?: int|null}  $filters
      * @return Builder<IpAllocation>
      */
     private function buildAllocationsQuery(User $user, array $filters = []): Builder
@@ -364,6 +428,13 @@ final class IpManagementService
             $query->where('pool_id', $filters['pool_id']);
         }
 
+        if (isset($filters['ip_version'])) {
+            $ipVersion = Cast::intOrNull($filters['ip_version']);
+            if ($ipVersion === 4 || $ipVersion === 6) {
+                $query->where('ip_allocations.ip_version', $ipVersion);
+            }
+        }
+
         if (isset($filters['status']) && $filters['status'] !== '') {
             $query->where('status', $filters['status']);
         }
@@ -377,7 +448,26 @@ final class IpManagementService
             if (preg_match('/^\d{1,3}(\.\d{1,3}){0,3}\.?$/', $search) === 1) {
                 $this->applyEscapedLike($query, 'ip_string', "{$escaped}%");
             } elseif (str_contains($search, ':') && preg_match('/^[0-9a-fA-F:]+$/', $search) === 1) {
-                $this->applyEscapedLike($query, 'mac_address', strtolower($escaped).'%');
+                $lowerPrefix = strtolower($escaped).'%';
+                $exactCanonicalIpv6 = null;
+                try {
+                    $parsed = IpAddress::fromString($search);
+                    if ($parsed->family() === 6) {
+                        $exactCanonicalIpv6 = $parsed->toString();
+                    }
+                } catch (InvalidIpAddressException) {
+                    $exactCanonicalIpv6 = null;
+                }
+
+                $query->where(function (Builder $q) use ($exactCanonicalIpv6, $lowerPrefix): void {
+                    if ($exactCanonicalIpv6 !== null) {
+                        $q->where('ip_string', $exactCanonicalIpv6);
+                    } else {
+                        $this->applyEscapedLike($q, 'ip_string', $lowerPrefix);
+                    }
+
+                    $this->applyEscapedLike($q, 'mac_address', $lowerPrefix, true);
+                });
             } else {
                 $contains = "%{$escaped}%";
                 $query->where(function (Builder $q) use ($contains): void {
@@ -502,16 +592,18 @@ final class IpManagementService
 
         /** @var array<int, int> $poolCooldowns */
         $poolCooldowns = [];
-        /** @var array<int, array<int, int>> $excludedLongsByPool */
-        $excludedLongsByPool = [];
+        /** @var array<int, array<string, true>> $excludedIpsByPool */
+        $excludedIpsByPool = [];
         $allExcludedIps = [];
         foreach ($poolList as $pool) {
             $poolCooldowns[$pool->id] = $pool->cooldown_seconds;
-            $excludedLongs = $pool->effectiveExcludedLongs();
-            $excludedLongsByPool[$pool->id] = $excludedLongs;
-            foreach ($excludedLongs as $long) {
-                $allExcludedIps[] = long2ip($long);
+            $excludedMap = [];
+            foreach ($pool->effectiveExcludedAddresses() as $addr) {
+                $canonical = $addr->toString();
+                $excludedMap[$canonical] = true;
+                $allExcludedIps[] = $canonical;
             }
+            $excludedIpsByPool[$pool->id] = $excludedMap;
         }
         $allExcludedIps = array_values(array_unique($allExcludedIps));
 
@@ -564,10 +656,14 @@ final class IpManagementService
             if ($releasedAt->copy()->addSeconds($cooldownSeconds)->greaterThan($now)) {
                 $coolingCounts[$pid] = ($coolingCounts[$pid] ?? 0) + 1;
 
-                if (is_string($row->ip_string)) {
-                    $ipLong = CidrHelper::ipToUnsigned($row->ip_string);
-                    if ($ipLong !== null && isset($excludedLongsByPool[$pid][$ipLong])) {
-                        $coolingOverlaps[$pid] = ($coolingOverlaps[$pid] ?? 0) + 1;
+                if (is_string($row->ip_string) && $row->ip_string !== '') {
+                    try {
+                        $canonicalIp = IpAddress::fromString($row->ip_string)->toString();
+                        if (isset($excludedIpsByPool[$pid][$canonicalIp])) {
+                            $coolingOverlaps[$pid] = ($coolingOverlaps[$pid] ?? 0) + 1;
+                        }
+                    } catch (InvalidIpAddressException) {
+                        // Ignore malformed ip_string rows when matching exclusions.
                     }
                 }
             }
@@ -615,7 +711,7 @@ final class IpManagementService
      * @return array{
      *     data: list<array{
      *         ip: string,
-     *         state: 'free'|'allocated'|'cooling'|'excluded',
+     *         state: 'free'|'allocated'|'cooling'|'excluded'|'out_of_range',
      *         is_gateway: bool,
      *         cooldown_remaining_seconds: int,
      *         allocation: array{
@@ -637,6 +733,8 @@ final class IpManagementService
      *         to: int|null,
      *     },
      * }
+     *
+     * @throws FreeListingNotSupportedForIpv6Exception
      */
     public function paginatePoolAddresses(
         IpPool $pool,
@@ -651,6 +749,10 @@ final class IpManagementService
         $page = max(1, $page);
         $perPage = max(1, min(100, $perPage));
         $normalizedSearch = $search !== null ? trim($search) : '';
+
+        if ($pool->ip_version === 6) {
+            return $this->paginateIpv6PoolAddresses($pool, $state, $normalizedSearch, $page, $perPage);
+        }
 
         $firstLong = CidrHelper::ipToUnsigned($pool->first_usable);
         $lastLong = CidrHelper::ipToUnsigned($pool->last_usable);
@@ -1059,9 +1161,380 @@ final class IpManagementService
     }
 
     /**
+     * Paginate non-free entries or perform exact address lookup for an IPv6 pool without range enumeration.
+     *
+     * @return array{
+     *     data: list<array{
+     *         ip: string,
+     *         state: 'free'|'allocated'|'cooling'|'excluded'|'out_of_range',
+     *         is_gateway: bool,
+     *         cooldown_remaining_seconds: int,
+     *         allocation: array{
+     *             id: int,
+     *             mac_address: string|null,
+     *             status: string,
+     *             allocated_at: string|null,
+     *             released_at: string|null,
+     *             virtual_machine: array{id: int, name: string, status: string}|null,
+     *             user: array{id: int, name: string, email: string}|null,
+     *         }|null,
+     *     }>,
+     *     meta: array{
+     *         current_page: int,
+     *         last_page: int,
+     *         per_page: int,
+     *         total: int,
+     *         from: int|null,
+     *         to: int|null,
+     *     },
+     * }
+     *
+     * @throws FreeListingNotSupportedForIpv6Exception
+     */
+    private function paginateIpv6PoolAddresses(
+        IpPool $pool,
+        string $state,
+        string $normalizedSearch,
+        int $page,
+        int $perPage,
+    ): array {
+        if ($state === 'free') {
+            throw new FreeListingNotSupportedForIpv6Exception;
+        }
+
+        try {
+            $cidr = Cidr::fromString((string) $pool->cidr);
+            $first = IpAddress::fromString((string) $pool->first_usable);
+            $last = IpAddress::fromString((string) $pool->last_usable);
+        } catch (InvalidCidrException|InvalidIpAddressException) {
+            return [
+                'data' => [],
+                'meta' => $this->buildPoolAddressPaginationMeta(0, $page, $perPage, 0),
+            ];
+        }
+
+        if ($cidr->family() !== 6 || $first->family() !== 6 || $last->family() !== 6 || $first->compare($last) > 0) {
+            return [
+                'data' => [],
+                'meta' => $this->buildPoolAddressPaginationMeta(0, $page, $perPage, 0),
+            ];
+        }
+
+        $gatewayAddr = null;
+        if (is_string($pool->gateway) && trim($pool->gateway) !== '') {
+            try {
+                $parsedGateway = IpAddress::fromString($pool->gateway);
+                if ($parsedGateway->family() === 6) {
+                    $gatewayAddr = $parsedGateway;
+                }
+            } catch (InvalidIpAddressException) {
+                $gatewayAddr = null;
+            }
+        }
+
+        if ($normalizedSearch !== '') {
+            try {
+                $parsedSearch = IpAddress::fromString($normalizedSearch);
+                if ($parsedSearch->family() === 6) {
+                    return $this->lookupIpv6ExactAddress($pool, $cidr, $first, $last, $gatewayAddr, $parsedSearch, $state, $page, $perPage);
+                }
+            } catch (InvalidIpAddressException) {
+                // Non-exact search falls through to filtering non-free entries.
+            }
+        }
+
+        $entries = $this->buildIpv6NonFreePoolAddressEntries($pool, $first, $last, $gatewayAddr);
+
+        if ($state !== 'all') {
+            $entries = array_values(array_filter(
+                $entries,
+                static fn (array $entry): bool => $entry['state'] === $state,
+            ));
+        }
+
+        if ($normalizedSearch !== '') {
+            $needle = strtolower($normalizedSearch);
+            $entries = array_values(array_filter(
+                $entries,
+                fn (array $entry): bool => $this->matchesIpv6NonFreeSearch($entry, $needle),
+            ));
+        }
+
+        $offset = ($page - 1) * $perPage;
+        $total = count($entries);
+        $items = array_slice($entries, $offset, $perPage);
+
+        return [
+            'data' => $items,
+            'meta' => $this->buildPoolAddressPaginationMeta($total, $page, $perPage, count($items)),
+        ];
+    }
+
+    /**
+     * Evaluate the live state of a single exact IPv6 address inside (or outside) a pool without range enumeration.
+     *
+     * @return array{
+     *     data: list<array{
+     *         ip: string,
+     *         state: 'free'|'allocated'|'cooling'|'excluded'|'out_of_range',
+     *         is_gateway: bool,
+     *         cooldown_remaining_seconds: int,
+     *         allocation: array{
+     *             id: int,
+     *             mac_address: string|null,
+     *             status: string,
+     *             allocated_at: string|null,
+     *             released_at: string|null,
+     *             virtual_machine: array{id: int, name: string, status: string}|null,
+     *             user: array{id: int, name: string, email: string}|null,
+     *         }|null,
+     *     }>,
+     *     meta: array{
+     *         current_page: int,
+     *         last_page: int,
+     *         per_page: int,
+     *         total: int,
+     *         from: int|null,
+     *         to: int|null,
+     *     },
+     * }
+     */
+    private function lookupIpv6ExactAddress(
+        IpPool $pool,
+        Cidr $cidr,
+        IpAddress $first,
+        IpAddress $last,
+        ?IpAddress $gatewayAddr,
+        IpAddress $target,
+        string $state,
+        int $page,
+        int $perPage,
+    ): array {
+        $canonicalIp = $target->toString();
+        $isGateway = $gatewayAddr !== null && $target->equals($gatewayAddr);
+        $inRange = $cidr->contains($target) && $target->compare($first) >= 0 && $target->compare($last) <= 0;
+
+        if (! $inRange) {
+            $entry = $this->makePoolAddressEntry($canonicalIp, 'out_of_range', $isGateway, 0, null);
+        } else {
+            $now = now();
+            /** @var IpAllocation|null $allocation */
+            $allocation = $pool->allocations()
+                ->with(['virtualMachine:id,name,status', 'user:id,name,email'])
+                ->where('address', $target->packed())
+                ->first();
+
+            if ($allocation !== null && $allocation->status === IpAllocationStatus::Allocated) {
+                $entry = $this->makePoolAddressEntry(
+                    $canonicalIp,
+                    'allocated',
+                    $isGateway,
+                    0,
+                    $this->formatPoolAllocation($allocation),
+                );
+            } elseif (
+                $allocation !== null
+                && $allocation->released_at !== null
+                && ($coolingUntil = $allocation->released_at->copy()->addSeconds($pool->cooldown_seconds))->greaterThan($now)
+            ) {
+                $diff = max(1, (int) ceil($now->diffInSeconds($coolingUntil, false)));
+                $entry = $this->makePoolAddressEntry(
+                    $canonicalIp,
+                    'cooling',
+                    $isGateway,
+                    $diff,
+                    $this->formatPoolAllocation($allocation),
+                );
+            } else {
+                $isExcluded = false;
+                foreach ($pool->effectiveExcludedAddresses() as $excludedAddr) {
+                    if ($excludedAddr->equals($target)) {
+                        $isExcluded = true;
+                        break;
+                    }
+                }
+
+                $entry = $this->makePoolAddressEntry(
+                    $canonicalIp,
+                    $isExcluded ? 'excluded' : 'free',
+                    $isGateway,
+                    0,
+                    null,
+                );
+            }
+        }
+
+        $matches = ($state === 'all' || $entry['state'] === $state) ? [$entry] : [];
+        $offset = ($page - 1) * $perPage;
+        $total = count($matches);
+        $items = array_slice($matches, $offset, $perPage);
+
+        return [
+            'data' => $items,
+            'meta' => $this->buildPoolAddressPaginationMeta($total, $page, $perPage, count($items)),
+        ];
+    }
+
+    /**
+     * Build a list of non-free (allocated, actively cooling, or excluded) IPv6 entries sorted by packed bytes.
+     *
+     * @return list<array{
+     *     ip: string,
+     *     state: 'free'|'allocated'|'cooling'|'excluded'|'out_of_range',
+     *     is_gateway: bool,
+     *     cooldown_remaining_seconds: int,
+     *     allocation: array{
+     *         id: int,
+     *         mac_address: string|null,
+     *         status: string,
+     *         allocated_at: string|null,
+     *         released_at: string|null,
+     *         virtual_machine: array{id: int, name: string, status: string}|null,
+     *         user: array{id: int, name: string, email: string}|null,
+     *     }|null,
+     * }>
+     */
+    private function buildIpv6NonFreePoolAddressEntries(
+        IpPool $pool,
+        IpAddress $first,
+        IpAddress $last,
+        ?IpAddress $gatewayAddr,
+    ): array {
+        $now = now();
+        $allocations = $pool->allocations()
+            ->with(['virtualMachine:id,name,status', 'user:id,name,email'])
+            ->get();
+
+        /** @var array<string, array{
+         *     ip: string,
+         *     state: 'free'|'allocated'|'cooling'|'excluded'|'out_of_range',
+         *     is_gateway: bool,
+         *     cooldown_remaining_seconds: int,
+         *     allocation: array{
+         *         id: int,
+         *         mac_address: string|null,
+         *         status: string,
+         *         allocated_at: string|null,
+         *         released_at: string|null,
+         *         virtual_machine: array{id: int, name: string, status: string}|null,
+         *         user: array{id: int, name: string, email: string}|null,
+         *     }|null,
+         * }> $entriesByPacked
+         */
+        $entriesByPacked = [];
+
+        foreach ($allocations as $allocation) {
+            try {
+                $addr = $allocation->address !== ''
+                    ? IpAddress::fromPacked($allocation->address)
+                    : IpAddress::fromString($allocation->ip_string);
+            } catch (InvalidIpAddressException) {
+                continue;
+            }
+
+            if ($addr->family() !== 6 || $addr->compare($first) < 0 || $addr->compare($last) > 0) {
+                continue;
+            }
+
+            $packed = $addr->packed();
+            $canonicalIp = $addr->toString();
+            $isGateway = $gatewayAddr !== null && $addr->equals($gatewayAddr);
+
+            if ($allocation->status === IpAllocationStatus::Allocated) {
+                $entriesByPacked[$packed] = $this->makePoolAddressEntry(
+                    $canonicalIp,
+                    'allocated',
+                    $isGateway,
+                    0,
+                    $this->formatPoolAllocation($allocation),
+                );
+            } elseif ($allocation->released_at !== null) {
+                $coolingUntil = $allocation->released_at->copy()->addSeconds($pool->cooldown_seconds);
+                if ($coolingUntil->greaterThan($now)) {
+                    $diff = max(1, (int) ceil($now->diffInSeconds($coolingUntil, false)));
+                    $entriesByPacked[$packed] = $this->makePoolAddressEntry(
+                        $canonicalIp,
+                        'cooling',
+                        $isGateway,
+                        $diff,
+                        $this->formatPoolAllocation($allocation),
+                    );
+                }
+            }
+        }
+
+        foreach ($pool->effectiveExcludedAddresses() as $excludedAddr) {
+            if ($excludedAddr->family() !== 6 || $excludedAddr->compare($first) < 0 || $excludedAddr->compare($last) > 0) {
+                continue;
+            }
+
+            $packed = $excludedAddr->packed();
+            if (isset($entriesByPacked[$packed])) {
+                continue;
+            }
+
+            $isGateway = $gatewayAddr !== null && $excludedAddr->equals($gatewayAddr);
+            $entriesByPacked[$packed] = $this->makePoolAddressEntry(
+                $excludedAddr->toString(),
+                'excluded',
+                $isGateway,
+                0,
+                null,
+            );
+        }
+
+        ksort($entriesByPacked, SORT_STRING);
+
+        return array_values($entriesByPacked);
+    }
+
+    /**
+     * Match a non-free IPv6 pool entry against a lowercase search query (IP prefix or VM/user metadata).
+     *
+     * @param  array{
+     *     ip: string,
+     *     state: 'free'|'allocated'|'cooling'|'excluded'|'out_of_range',
+     *     is_gateway: bool,
+     *     cooldown_remaining_seconds: int,
+     *     allocation: array{
+     *         id: int,
+     *         mac_address: string|null,
+     *         status: string,
+     *         allocated_at: string|null,
+     *         released_at: string|null,
+     *         virtual_machine: array{id: int, name: string, status: string}|null,
+     *         user: array{id: int, name: string, email: string}|null,
+     *     }|null,
+     * }  $entry
+     */
+    private function matchesIpv6NonFreeSearch(array $entry, string $needle): bool
+    {
+        if (str_starts_with(strtolower($entry['ip']), $needle)) {
+            return true;
+        }
+
+        $allocation = $entry['allocation'];
+        if ($allocation === null) {
+            return false;
+        }
+
+        $vm = $allocation['virtual_machine'];
+        if ($vm !== null && str_contains(strtolower($vm['name']), $needle)) {
+            return true;
+        }
+
+        $user = $allocation['user'];
+
+        return $user !== null
+            && (str_contains(strtolower($user['name']), $needle) || str_contains(strtolower($user['email']), $needle));
+    }
+
+    /**
      * Build a single pool address item entry.
      *
-     * @param  'free'|'allocated'|'cooling'|'excluded'  $state
+     * @template TState of 'free'|'allocated'|'cooling'|'excluded'|'out_of_range'
+     *
+     * @param  TState  $state
      * @param  array{
      *     id: int,
      *     mac_address: string|null,
@@ -1073,7 +1546,7 @@ final class IpManagementService
      * }|null  $allocation
      * @return array{
      *     ip: string,
-     *     state: 'free'|'allocated'|'cooling'|'excluded',
+     *     state: TState,
      *     is_gateway: bool,
      *     cooldown_remaining_seconds: int,
      *     allocation: array{
@@ -1168,16 +1641,16 @@ final class IpManagementService
 
     /**
      * Check if a candidate CIDR overlaps with existing pools according to isolation rules.
-     * Rule: Must not overlap any pool on the same host; for public pools, must not overlap any public pool on any host.
+     * Rule: Must not overlap any pool of the same family on the same host; for public pools, must not overlap any public pool of the same family on any host.
+     *
+     * @throws InvalidCidrException
      */
     public function checkPoolOverlap(string $cidr, int $hostId, bool $isPublic, ?int $ignorePoolId = null): ?IpPool
     {
-        $candidateRange = CidrHelper::subnetRange($cidr);
-        if ($candidateRange === null) {
-            return null;
-        }
+        $parsedCidr = Cidr::fromString($cidr);
 
         $existingPools = IpPool::query()
+            ->where('ip_version', $parsedCidr->family())
             ->when($ignorePoolId !== null, fn (Builder $q) => $q->where('id', '!=', $ignorePoolId))
             ->where(function (Builder $q) use ($hostId, $isPublic): void {
                 $q->where('host_id', $hostId);
@@ -1192,7 +1665,7 @@ final class IpManagementService
                 continue;
             }
 
-            if (CidrHelper::overlaps($cidr, $existingPool->cidr)) {
+            if ($parsedCidr->overlaps(Cidr::fromString((string) $existingPool->cidr))) {
                 return $existingPool;
             }
         }
@@ -1208,25 +1681,27 @@ final class IpManagementService
         return DB::transaction(function () use ($dto): IpPool {
             Host::where('id', $dto->hostId)->lockForUpdate()->first();
 
-            $cidr = $dto->cidr;
-
             $configErrors = IpPoolConfigValidator::validate(
                 $dto->networkMode,
-                $cidr,
+                $dto->cidr,
                 $dto->gateway,
                 $dto->excludedIps ?? [],
                 $dto->firstUsable,
                 $dto->lastUsable,
+                $dto->ipVersion,
             );
             if ($configErrors !== []) {
                 throw ValidationException::withMessages($configErrors);
             }
 
-            if ($conflictingPool = $this->checkPoolOverlap($cidr, $dto->hostId, $dto->isPublic)) {
+            $parsedCidr = Cidr::fromString($dto->cidr);
+            $canonicalCidr = $parsedCidr->toString();
+
+            if ($conflictingPool = $this->checkPoolOverlap($canonicalCidr, $dto->hostId, $dto->isPublic)) {
                 throw ValidationException::withMessages([
                     'cidr' => [sprintf(
                         "Subnet '%s' overlaps with existing pool '%s' (ID #%d, CIDR %s).",
-                        $cidr,
+                        $canonicalCidr,
                         $conflictingPool->name,
                         $conflictingPool->id,
                         $conflictingPool->cidr
@@ -1234,35 +1709,59 @@ final class IpManagementService
                 ]);
             }
 
-            $calculated = CidrHelper::calculateUsableRange($cidr);
-            if ($calculated === null) {
-                throw ValidationException::withMessages([
-                    'cidr' => ['Invalid CIDR network format.'],
-                ]);
+            $defaultRange = $parsedCidr->defaultUsableRange();
+            $firstUsable = ($dto->firstUsable !== null && trim($dto->firstUsable) !== '')
+                ? IpAddress::fromString($dto->firstUsable)->toString()
+                : $defaultRange['first']->toString();
+            $lastUsable = ($dto->lastUsable !== null && trim($dto->lastUsable) !== '')
+                ? IpAddress::fromString($dto->lastUsable)->toString()
+                : $defaultRange['last']->toString();
+
+            $gateway = ($dto->gateway !== null && trim($dto->gateway) !== '')
+                ? IpAddress::fromString($dto->gateway)->toString()
+                : null;
+
+            $excluded = [];
+            foreach ($dto->excludedIps ?? [] as $entry) {
+                if (trim($entry) !== '') {
+                    $excluded[] = IpAddress::fromString($entry)->toString();
+                }
             }
+            $excluded = array_values(array_unique($excluded));
 
-            $firstUsable = $dto->firstUsable ?: $calculated['first'];
-            $lastUsable = $dto->lastUsable ?: $calculated['last'];
+            $dnsServers = ($dto->dnsServers !== null && $dto->dnsServers !== [])
+                ? array_map(
+                    static function (string $dns): string {
+                        $trimmed = trim($dns);
 
-            $excluded = $dto->excludedIps ?? [];
+                        try {
+                            return IpAddress::fromString($trimmed)->toString();
+                        } catch (InvalidIpAddressException) {
+                            return $trimmed;
+                        }
+                    },
+                    $dto->dnsServers
+                )
+                : NetworkConstants::defaultDnsServersForFamily($dto->ipVersion);
 
             /** @var IpPool $pool */
             $pool = IpPool::create([
                 'name' => $dto->name,
                 'host_id' => $dto->hostId,
-                'cidr' => $cidr,
+                'ip_version' => $dto->ipVersion,
+                'cidr' => $canonicalCidr,
                 'first_usable' => $firstUsable,
                 'last_usable' => $lastUsable,
                 'network_mode' => $dto->networkMode,
                 'parent_interface' => $dto->parentInterface,
-                'gateway' => $dto->gateway,
-                'dns_servers' => $dto->dnsServers ?? ['1.1.1.1', '8.8.8.8'],
-                'excluded_ips' => array_values(array_unique(array_filter($excluded, 'is_string'))),
+                'gateway' => $gateway,
+                'dns_servers' => $dnsServers,
+                'excluded_ips' => $excluded,
                 'cooldown_seconds' => $dto->cooldownSeconds,
                 'is_public' => $dto->isPublic,
                 'active' => $dto->active,
                 'description' => $dto->description,
-                'subnet' => $cidr,
+                'subnet' => $canonicalCidr,
             ]);
 
             $this->logger()->record(new AuditEntry(
@@ -1275,6 +1774,7 @@ final class IpManagementService
                     'name' => $pool->name,
                     'cidr' => $pool->cidr,
                     'host_id' => $pool->host_id,
+                    'ip_version' => $pool->ip_version,
                 ],
             ));
 
@@ -1296,6 +1796,17 @@ final class IpManagementService
             /** @var IpPool $lockedPool */
             $lockedPool = IpPool::where('id', $pool->id)->lockForUpdate()->firstOrFail();
 
+            if (array_key_exists('ip_version', $data) && $data['ip_version'] !== null && $data['ip_version'] !== '') {
+                $requestedVersion = is_numeric($data['ip_version']) ? (int) $data['ip_version'] : null;
+                if ($requestedVersion !== $lockedPool->ip_version) {
+                    $translated = __('messages.ip.ip_version_immutable');
+
+                    throw ValidationException::withMessages([
+                        'ip_version' => [is_string($translated) ? $translated : 'IP version cannot be changed after the pool is created.'],
+                    ]);
+                }
+            }
+
             $cooldownLimit = now()->subSeconds($lockedPool->cooldown_seconds);
             $activeOrCoolingQuery = $lockedPool->allocations()
                 ->where(function (Builder $query) use ($cooldownLimit): void {
@@ -1308,33 +1819,52 @@ final class IpManagementService
 
             $hasAllocations = (clone $activeOrCoolingQuery)->count() > 0;
 
-            $gateway = array_key_exists('gateway', $data)
+            $rawGateway = array_key_exists('gateway', $data)
                 ? (is_string($data['gateway']) && trim($data['gateway']) !== '' ? trim($data['gateway']) : null)
                 : $lockedPool->gateway;
 
             if ($hasAllocations) {
-                if (isset($data['cidr']) && $data['cidr'] !== $lockedPool->cidr) {
-                    throw ValidationException::withMessages(['cidr' => ['CIDR cannot be modified when allocations exist in the pool.']]);
+                if (isset($data['cidr']) && is_string($data['cidr'])) {
+                    try {
+                        $incomingCidr = Cidr::fromString($data['cidr'])->toString();
+                    } catch (InvalidCidrException) {
+                        $incomingCidr = $data['cidr'];
+                    }
+                    if ($incomingCidr !== $lockedPool->cidr) {
+                        throw ValidationException::withMessages(['cidr' => ['CIDR cannot be modified when allocations exist in the pool.']]);
+                    }
                 }
-                if (isset($data['host_id']) && (int) $data['host_id'] !== $lockedPool->host_id) {
+                if (isset($data['host_id']) && is_numeric($data['host_id']) && (int) $data['host_id'] !== $lockedPool->host_id) {
                     throw ValidationException::withMessages(['host_id' => ['Host node cannot be modified when allocations exist in the pool.']]);
                 }
                 if (isset($data['network_mode']) && $data['network_mode'] !== $lockedPool->network_mode) {
                     throw ValidationException::withMessages(['network_mode' => ['Network mode cannot be modified when allocations exist in the pool.']]);
                 }
-                if (array_key_exists('gateway', $data) && $gateway !== $lockedPool->gateway && ($lockedPool->network_mode === 'bridged' || $lockedPool->network_mode === 'macvlan')) {
+                $normalizedIncomingGateway = $rawGateway;
+                if ($normalizedIncomingGateway !== null) {
+                    try {
+                        $normalizedIncomingGateway = IpAddress::fromString($normalizedIncomingGateway)->toString();
+                    } catch (InvalidIpAddressException) {
+                        // Keep raw string for mismatch comparison
+                    }
+                }
+                if (array_key_exists('gateway', $data) && $normalizedIncomingGateway !== $lockedPool->gateway && ($lockedPool->network_mode === 'bridged' || $lockedPool->network_mode === 'macvlan')) {
                     throw ValidationException::withMessages(['gateway' => ['Gateway cannot be modified when allocations exist in bridged or macvlan pools.']]);
                 }
             }
 
-            $effectiveCidr = (string) ($data['cidr'] ?? $lockedPool->cidr);
-            $effectiveHostId = isset($data['host_id']) ? (int) $data['host_id'] : $lockedPool->host_id;
+            $effectiveCidrRaw = isset($data['cidr']) && is_string($data['cidr']) && trim($data['cidr']) !== ''
+                ? trim($data['cidr'])
+                : $lockedPool->cidr;
+            $effectiveHostId = isset($data['host_id']) && is_numeric($data['host_id'])
+                ? (int) $data['host_id']
+                : $lockedPool->host_id;
             $effectiveIsPublic = isset($data['is_public']) ? (bool) $data['is_public'] : $lockedPool->is_public;
             $effectiveMode = isset($data['network_mode']) && is_string($data['network_mode']) && $data['network_mode'] !== ''
                 ? $data['network_mode']
                 : $lockedPool->network_mode;
 
-            $excluded = array_key_exists('excluded_ips', $data)
+            $excludedRaw = array_key_exists('excluded_ips', $data)
                 ? (is_array($data['excluded_ips'])
                     ? array_values(array_unique(array_filter(array_map(
                         static fn (mixed $ip): ?string => is_string($ip) ? trim($ip) : null,
@@ -1343,22 +1873,56 @@ final class IpManagementService
                     : [])
                 : ($lockedPool->excluded_ips ?? []);
 
-            $cidrChanged = $effectiveCidr !== $lockedPool->cidr;
-            $calculatedRange = $cidrChanged ? CidrHelper::calculateUsableRange($effectiveCidr) : null;
-            $firstUsable = (string) ($data['first_usable'] ?? ($calculatedRange !== null ? $calculatedRange['first'] : $lockedPool->first_usable));
-            $lastUsable = (string) ($data['last_usable'] ?? ($calculatedRange !== null ? $calculatedRange['last'] : $lockedPool->last_usable));
+            try {
+                $cidrChanged = Cidr::fromString($effectiveCidrRaw)->toString() !== $lockedPool->cidr;
+            } catch (InvalidCidrException) {
+                $cidrChanged = $effectiveCidrRaw !== $lockedPool->cidr;
+            }
+
+            $calculatedRange = null;
+            if ($cidrChanged) {
+                try {
+                    $parsedNewCidr = Cidr::fromString($effectiveCidrRaw);
+                    if ($parsedNewCidr->family() === $lockedPool->ip_version) {
+                        $usable = $parsedNewCidr->defaultUsableRange();
+                        $calculatedRange = [
+                            'first' => $usable['first']->toString(),
+                            'last' => $usable['last']->toString(),
+                        ];
+                    }
+                } catch (InvalidCidrException) {
+                    // Reported below by IpPoolConfigValidator::validate().
+                }
+            }
+
+            $firstUsableRaw = isset($data['first_usable']) && is_string($data['first_usable']) && trim($data['first_usable']) !== ''
+                ? trim($data['first_usable'])
+                : ($calculatedRange !== null ? $calculatedRange['first'] : $lockedPool->first_usable);
+            $lastUsableRaw = isset($data['last_usable']) && is_string($data['last_usable']) && trim($data['last_usable']) !== ''
+                ? trim($data['last_usable'])
+                : ($calculatedRange !== null ? $calculatedRange['last'] : $lockedPool->last_usable);
 
             $configErrors = IpPoolConfigValidator::validate(
                 $effectiveMode,
-                $effectiveCidr,
-                $gateway,
-                $excluded,
-                $firstUsable,
-                $lastUsable,
+                $effectiveCidrRaw,
+                $rawGateway,
+                $excludedRaw,
+                $firstUsableRaw,
+                $lastUsableRaw,
+                $lockedPool->ip_version,
             );
             if ($configErrors !== []) {
                 throw ValidationException::withMessages($configErrors);
             }
+
+            $effectiveCidr = Cidr::fromString($effectiveCidrRaw)->toString();
+            $firstUsable = IpAddress::fromString($firstUsableRaw)->toString();
+            $lastUsable = IpAddress::fromString($lastUsableRaw)->toString();
+            $gateway = $rawGateway !== null ? IpAddress::fromString($rawGateway)->toString() : null;
+            $excluded = array_values(array_unique(array_map(
+                static fn (string $ip): string => IpAddress::fromString($ip)->toString(),
+                $excludedRaw,
+            )));
 
             if ($conflictingPool = $this->checkPoolOverlap($effectiveCidr, $effectiveHostId, $effectiveIsPublic, $lockedPool->id)) {
                 throw ValidationException::withMessages([
@@ -1372,24 +1936,26 @@ final class IpManagementService
                 ]);
             }
 
-            $firstLong = CidrHelper::ipToUnsigned($firstUsable);
-            $lastLong = CidrHelper::ipToUnsigned($lastUsable);
+            $firstAddr = IpAddress::fromString($firstUsable);
+            $lastAddr = IpAddress::fromString($lastUsable);
+            $allocations = (clone $activeOrCoolingQuery)->get(['ip_string']);
 
-            if ($firstLong !== null && $lastLong !== null) {
-                $allocations = (clone $activeOrCoolingQuery)->get(['ip_string']);
+            foreach ($allocations as $alloc) {
+                try {
+                    $allocAddr = IpAddress::fromString($alloc->ip_string);
+                } catch (InvalidIpAddressException) {
+                    continue;
+                }
 
-                foreach ($allocations as $alloc) {
-                    $allocLong = CidrHelper::ipToUnsigned($alloc->ip_string);
-                    if ($allocLong !== null && ($allocLong < $firstLong || $allocLong > $lastLong)) {
-                        throw ValidationException::withMessages([
-                            'first_usable' => [sprintf(
-                                'Cannot adjust IP range: existing allocation %s falls outside the new range (%s - %s).',
-                                $alloc->ip_string,
-                                $firstUsable,
-                                $lastUsable
-                            )],
-                        ]);
-                    }
+                if ($allocAddr->family() === $firstAddr->family() && ($allocAddr->compare($firstAddr) < 0 || $allocAddr->compare($lastAddr) > 0)) {
+                    throw ValidationException::withMessages([
+                        'first_usable' => [sprintf(
+                            'Cannot adjust IP range: existing allocation %s falls outside the new range (%s - %s).',
+                            $alloc->ip_string,
+                            $firstUsable,
+                            $lastUsable
+                        )],
+                    ]);
                 }
             }
 
@@ -1399,22 +1965,28 @@ final class IpManagementService
                     ->get(['id', 'ip_string']);
 
                 foreach ($activeAllocations as $alloc) {
-                    if ($gateway !== null && $gateway === $alloc->ip_string) {
-                        throw new PoolAllocationConflictException($alloc->id, $alloc->ip_string, 'gateway');
+                    try {
+                        $allocIp = IpAddress::fromString($alloc->ip_string)->toString();
+                    } catch (InvalidIpAddressException) {
+                        $allocIp = $alloc->ip_string;
                     }
 
-                    if (in_array($alloc->ip_string, $excluded, true)) {
-                        throw new PoolAllocationConflictException($alloc->id, $alloc->ip_string, 'excluded_ips');
+                    if ($gateway !== null && $gateway === $allocIp) {
+                        throw new PoolAllocationConflictException($alloc->id, $allocIp, 'gateway');
+                    }
+
+                    if (in_array($allocIp, $excluded, true)) {
+                        throw new PoolAllocationConflictException($alloc->id, $allocIp, 'excluded_ips');
                     }
                 }
             }
 
             $fieldsToUpdate = [
-                'name' => $data['name'] ?? $lockedPool->name,
-                'description' => array_key_exists('description', $data) ? $data['description'] : $lockedPool->description,
-                'dns_servers' => $data['dns_servers'] ?? $lockedPool->dns_servers,
-                'cooldown_seconds' => isset($data['cooldown_seconds']) ? (int) $data['cooldown_seconds'] : $lockedPool->cooldown_seconds,
-                'active' => isset($data['active']) ? (bool) $data['active'] : $lockedPool->active,
+                'name' => isset($data['name']) && is_string($data['name']) ? $data['name'] : $lockedPool->name,
+                'description' => array_key_exists('description', $data) ? (is_string($data['description']) ? $data['description'] : null) : $lockedPool->description,
+                'dns_servers' => isset($data['dns_servers']) && is_array($data['dns_servers']) ? $data['dns_servers'] : $lockedPool->dns_servers,
+                'cooldown_seconds' => isset($data['cooldown_seconds']) && is_numeric($data['cooldown_seconds']) ? (int) $data['cooldown_seconds'] : $lockedPool->cooldown_seconds,
+                'active' => array_key_exists('active', $data) && $data['active'] !== null ? (bool) $data['active'] : $lockedPool->active,
                 'is_public' => $effectiveIsPublic,
                 'gateway' => $gateway,
                 'first_usable' => $firstUsable,
@@ -1427,13 +1999,13 @@ final class IpManagementService
 
             if (! $hasAllocations) {
                 if (isset($data['cidr'])) {
-                    $fieldsToUpdate['cidr'] = $data['cidr'];
-                    $fieldsToUpdate['subnet'] = $data['cidr'];
+                    $fieldsToUpdate['cidr'] = $effectiveCidr;
+                    $fieldsToUpdate['subnet'] = $effectiveCidr;
                 }
-                if (isset($data['host_id'])) {
+                if (isset($data['host_id']) && is_numeric($data['host_id'])) {
                     $fieldsToUpdate['host_id'] = (int) $data['host_id'];
                 }
-                if (isset($data['network_mode'])) {
+                if (isset($data['network_mode']) && is_string($data['network_mode'])) {
                     $fieldsToUpdate['network_mode'] = $data['network_mode'];
                 }
             }

@@ -12,6 +12,8 @@ use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
+use App\Support\Network\Exceptions\InvalidIpAddressException;
+use App\Support\Network\IpAddress;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 
@@ -213,14 +215,28 @@ final class UserQuotaService
 
         if (isset($filters['search']) && $filters['search'] !== '') {
             $search = $filters['search'];
-            $query->where(function (Builder $q) use ($search): void {
+            $canonicalIpv6 = null;
+            try {
+                $parsedSearch = IpAddress::fromString($search);
+                if ($parsedSearch->family() === 6) {
+                    $canonicalIpv6 = $parsedSearch->toString();
+                }
+            } catch (InvalidIpAddressException) {
+                $canonicalIpv6 = null;
+            }
+
+            $query->where(function (Builder $q) use ($search, $canonicalIpv6): void {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('incus_project', 'like', "%{$search}%")
                     ->orWhere('ipv4_address', 'like', "%{$search}%")
-                    ->orWhereHas('user', function (Builder $uq) use ($search): void {
-                        $uq->where('name', 'like', "%{$search}%")
-                            ->orWhere('email', 'like', "%{$search}%");
-                    });
+                    ->orWhere('ipv6_address', 'like', "%{$search}%");
+                if ($canonicalIpv6 !== null) {
+                    $q->orWhere('ipv6_address', $canonicalIpv6);
+                }
+                $q->orWhereHas('user', function (Builder $uq) use ($search): void {
+                    $uq->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%");
+                });
             });
         }
 

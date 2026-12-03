@@ -75,6 +75,7 @@ return [
         'bridged_macvlan_ipv6_prefix' => 'Режимите bridged и macvlan поддържат само IPv6 подмрежи от /48 до /126.',
         'forbidden_ipv6_range' => 'Резервирани или специални IPv6 адреси (неуказан, loopback, multicast, link-local или IPv4-mapped) не могат да се използват тук.',
         'invalid_ipv6_gateway' => 'Шлюзът (gateway) трябва да бъде валиден IPv6 адрес в CIDR на пула (или link-local адрес за режими bridged/macvlan/manual).',
+        'free_listing_not_supported_for_ipv6' => 'Показването на списък със свободни адреси не се поддържа за IPv6 пулове. Потърсете конкретен IPv6 адрес.',
     ],
     'admin' => [
         'user_created' => 'Потребителят бе създаден успешно.',

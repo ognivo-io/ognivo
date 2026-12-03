@@ -42,7 +42,7 @@ use Override;
  * @property string|null $description
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
- * @property array{total: int, allocated: int, cooling: int, free: int, percent: float}|null $utilization
+ * @property array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}|null $utilization
  * @property-read Host $host
  * @property-read Collection<int, IpAllocation> $allocations
  */

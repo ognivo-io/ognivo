@@ -101,19 +101,21 @@ final class CreateIpPoolRequest extends FormRequest
                 }
             }
 
-            // Overlap detection
-            $hostId = (int) $this->input('host_id');
-            $isPublic = $this->has('is_public') ? (bool) $this->input('is_public') : true;
+            if (! $v->errors()->has('cidr')) {
+                // Overlap detection
+                $hostId = (int) $this->input('host_id');
+                $isPublic = $this->has('is_public') ? (bool) $this->input('is_public') : true;
 
-            $conflictingPool = app(IpManagementService::class)->checkPoolOverlap($cidr, $hostId, $isPublic);
-            if ($conflictingPool !== null) {
-                $v->errors()->add('cidr', sprintf(
-                    "Subnet '%s' overlaps with existing pool '%s' (ID #%d, CIDR %s).",
-                    $cidr,
-                    $conflictingPool->name,
-                    $conflictingPool->id,
-                    $conflictingPool->cidr
-                ));
+                $conflictingPool = app(IpManagementService::class)->checkPoolOverlap($cidr, $hostId, $isPublic);
+                if ($conflictingPool !== null) {
+                    $v->errors()->add('cidr', sprintf(
+                        "Subnet '%s' overlaps with existing pool '%s' (ID #%d, CIDR %s).",
+                        $cidr,
+                        $conflictingPool->name,
+                        $conflictingPool->id,
+                        $conflictingPool->cidr
+                    ));
+                }
             }
         });
     }

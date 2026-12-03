@@ -192,19 +192,21 @@ final class UpdateIpPoolRequest extends FormRequest
                 // Reported above by IpPoolConfigValidator::validate().
             }
 
-            // Overlap check
-            $effectiveHostId = (int) ($this->input('host_id') ?: $pool->host_id);
-            $effectiveIsPublic = $this->has('is_public') ? (bool) $this->input('is_public') : $pool->is_public;
+            if (in_array($effectiveMode, ['routed', 'bridged', 'macvlan', 'manual'], true) && ! $v->errors()->has('cidr')) {
+                // Overlap check
+                $effectiveHostId = (int) ($this->input('host_id') ?: $pool->host_id);
+                $effectiveIsPublic = $this->has('is_public') ? (bool) $this->input('is_public') : $pool->is_public;
 
-            $conflictingPool = app(IpManagementService::class)->checkPoolOverlap($effectiveCidr, $effectiveHostId, $effectiveIsPublic, $pool->id);
-            if ($conflictingPool !== null) {
-                $v->errors()->add('cidr', sprintf(
-                    "Subnet '%s' overlaps with existing pool '%s' (ID #%d, CIDR %s).",
-                    $effectiveCidr,
-                    $conflictingPool->name,
-                    $conflictingPool->id,
-                    $conflictingPool->cidr
-                ));
+                $conflictingPool = app(IpManagementService::class)->checkPoolOverlap($effectiveCidr, $effectiveHostId, $effectiveIsPublic, $pool->id);
+                if ($conflictingPool !== null) {
+                    $v->errors()->add('cidr', sprintf(
+                        "Subnet '%s' overlaps with existing pool '%s' (ID #%d, CIDR %s).",
+                        $effectiveCidr,
+                        $conflictingPool->name,
+                        $conflictingPool->id,
+                        $conflictingPool->cidr
+                    ));
+                }
             }
         });
     }
