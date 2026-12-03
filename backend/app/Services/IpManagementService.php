@@ -556,7 +556,7 @@ final class IpManagementService
     /**
      * List all IP allocations accessible by the specified user.
      *
-     * @param  array{user_id?: int|null, host_id?: int|null, pool_id?: int|null, status?: string|null, search?: string|null}  $filters
+     * @param  array{user_id?: int|null, host_id?: int|null, pool_id?: int|null, ip_version?: int|null, status?: string|null, search?: string|null}  $filters
      * @return Collection<int, IpAllocation>
      */
     public function listForUser(User $user, array $filters = []): Collection
@@ -567,7 +567,7 @@ final class IpManagementService
     /**
      * Paginate IP allocations accessible by the specified user.
      *
-     * @param  array{user_id?: int|null, host_id?: int|null, pool_id?: int|null, status?: string|null, search?: string|null}  $filters
+     * @param  array{user_id?: int|null, host_id?: int|null, pool_id?: int|null, ip_version?: int|null, status?: string|null, search?: string|null}  $filters
      * @return LengthAwarePaginator<int, IpAllocation>
      */
     public function paginateForUser(User $user, array $filters = [], int $perPage = 10): LengthAwarePaginator

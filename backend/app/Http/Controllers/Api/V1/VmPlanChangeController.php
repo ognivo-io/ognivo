@@ -56,7 +56,7 @@ final class VmPlanChangeController extends Controller
         $user = $this->authorizeVmAccess($request, $vm, 'changePlan', requireRequestGate: true);
         $isAdmin = $user->hasRole('admin');
 
-        $vm->loadMissing(['host', 'primaryAllocation.pool', 'vpsPlanVersion.vpsPlan']);
+        $vm->loadMissing(['host', 'primaryAllocation.pool', 'ipv4Allocation.pool', 'ipv6Allocation.pool', 'vpsPlanVersion.vpsPlan']);
 
         $plans = $this->catalogService->listPublishedPlans();
 
@@ -84,7 +84,7 @@ final class VmPlanChangeController extends Controller
         $user = $this->authorizeVmAccess($request, $vm, 'changePlan', requireRequestGate: true);
         $isAdmin = $user->hasRole('admin');
 
-        $vm->loadMissing(['host', 'primaryAllocation.pool', 'vpsPlanVersion.vpsPlan']);
+        $vm->loadMissing(['host', 'primaryAllocation.pool', 'ipv4Allocation.pool', 'ipv6Allocation.pool', 'vpsPlanVersion.vpsPlan']);
         $targetVersion = $this->resolveTargetVersion($request, $isAdmin);
         $validation = $this->validator->validate($vm, $targetVersion, $isAdmin);
 
@@ -104,7 +104,7 @@ final class VmPlanChangeController extends Controller
         $user = $this->authorizeVmAccess($request, $vm, 'changePlan', requireRequestGate: true);
         $isAdmin = $user->hasRole('admin');
 
-        $vm->loadMissing(['host', 'primaryAllocation.pool', 'vpsPlanVersion.vpsPlan']);
+        $vm->loadMissing(['host', 'primaryAllocation.pool', 'ipv4Allocation.pool', 'ipv6Allocation.pool', 'vpsPlanVersion.vpsPlan']);
         $targetVersion = $this->resolveTargetVersion($request, $isAdmin);
 
         try {

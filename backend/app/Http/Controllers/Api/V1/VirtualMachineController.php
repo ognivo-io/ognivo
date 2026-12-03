@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\ConsoleTicketService;
 use App\Services\HostCapacityGuard;
+use App\Services\HostSelector;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\VmLifecycleService;
 use App\Services\VmProvisioningService;
@@ -68,7 +69,14 @@ final class VirtualMachineController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        $query = VirtualMachine::with(['host', 'primaryAllocation.pool', 'user:id,name,email', 'image']);
+        $query = VirtualMachine::with([
+            'host',
+            'primaryAllocation.pool',
+            'ipv4Allocation.pool',
+            'ipv6Allocation.pool',
+            'user:id,name,email',
+            'image',
+        ]);
 
         if (! $user->hasRole('admin')) {
             $query->where('user_id', $user->id);
@@ -142,6 +150,20 @@ final class VirtualMachineController extends Controller
             }
         }
 
+        /** @var array<int, list<int>> $familiesByHostId */
+        $familiesByHostId = [];
+        $hostSelector = app(HostSelector::class);
+
+        foreach ($vms->getCollection() as $vm) {
+            if ($vm->relationLoaded('host') && $vm->host !== null) {
+                $hostId = Cast::int($vm->host->id);
+                if (! array_key_exists($hostId, $familiesByHostId)) {
+                    $familiesByHostId[$hostId] = $hostSelector->availableIpFamilies($vm->host);
+                }
+                $vm->host->setAttribute('precomputed_ip_families_available', $familiesByHostId[$hostId]);
+            }
+        }
+
         return VirtualMachineResource::collection($vms)->additional([
             'current_page' => $vms->currentPage(),
             'last_page' => $vms->lastPage(),
@@ -176,7 +198,13 @@ final class VirtualMachineController extends Controller
     {
         Gate::authorize('view', $virtualMachine);
 
-        $virtualMachine->load(['host', 'primaryAllocation.pool', 'user']);
+        $virtualMachine->load([
+            'host',
+            'primaryAllocation.pool',
+            'ipv4Allocation.pool',
+            'ipv6Allocation.pool',
+            'user',
+        ]);
 
         return response()->json(new VirtualMachineResource($virtualMachine));
     }

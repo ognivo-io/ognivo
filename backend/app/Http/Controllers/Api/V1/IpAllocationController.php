@@ -40,11 +40,12 @@ final class IpAllocationController extends Controller
         /** @var array<string, mixed> $validated */
         $validated = $request->validated();
 
-        /** @var array{user_id?: int|null, host_id?: int|null, pool_id?: int|null, status?: string|null, search?: string|null} $filters */
+        /** @var array{user_id?: int|null, host_id?: int|null, pool_id?: int|null, ip_version?: int|null, status?: string|null, search?: string|null} $filters */
         $filters = [
             'user_id' => Cast::intOrNull($validated['user_id'] ?? null),
             'host_id' => Cast::intOrNull($validated['host_id'] ?? null),
             'pool_id' => Cast::intOrNull($validated['pool_id'] ?? null),
+            'ip_version' => Cast::intOrNull($validated['ip_version'] ?? null),
             'status' => Cast::stringOrNull($validated['status'] ?? null),
             'search' => Cast::stringOrNull($validated['search'] ?? null),
         ];
