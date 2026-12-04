@@ -4,16 +4,26 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\Image\CapabilitiesSource;
+use App\Enums\Image\SshServerMode;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
+use App\Enums\Vm\AccessMethod;
+use App\Enums\Vm\AccessStatus;
+use App\Jobs\AccessProvisionJob;
 use App\Jobs\ReinstallVmJob;
+use App\Models\AccessProvision;
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\ImageTypeProfile;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
+use App\Models\SshKey;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
+use App\Services\Access\GuestPasswordHasher;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
 use App\States\Vm\Deleted;
@@ -24,15 +34,20 @@ use App\States\Vm\Running;
 use App\States\Vm\Stopped;
 use App\States\Vm\Suspended;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Spatie\Permission\Models\Role;
+use Tests\Support\SecretLeakHarness;
 use Tests\TestCase;
 
 final class VmReinstallTest extends TestCase
 {
     use RefreshDatabase;
+
+    private SecretLeakHarness $harness;
 
     private User $tenant;
 
@@ -57,6 +72,8 @@ final class VmReinstallTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->harness = SecretLeakHarness::capture();
 
         config(['app.allow_fake_driver' => true]);
         $this->driver = new FakeHypervisorDriver;
@@ -118,6 +135,7 @@ final class VmReinstallTest extends TestCase
             ]
         );
         $this->linuxImage->hosts()->syncWithoutDetaching([$this->host->id]);
+        $this->ensureDefaultProfiles($this->linuxImage, defaultVmUser: 'ubuntu');
 
         $this->otherLinuxImage = Image::firstOrCreate(
             ['name' => 'debian/12'],
@@ -129,6 +147,7 @@ final class VmReinstallTest extends TestCase
             ]
         );
         $this->otherLinuxImage->hosts()->syncWithoutDetaching([$this->host->id]);
+        $this->ensureDefaultProfiles($this->otherLinuxImage, defaultVmUser: 'debian');
 
         $this->windowsImage = Image::firstOrCreate(
             ['name' => 'windows/server-2022'],
@@ -140,6 +159,16 @@ final class VmReinstallTest extends TestCase
             ]
         );
         $this->windowsImage->hosts()->syncWithoutDetaching([$this->host->id]);
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $this->windowsImage->id, 'instance_type' => 'virtual-machine'],
+            [
+                'has_cloud_init' => false,
+                'has_agent' => true,
+                'ssh_server' => SshServerMode::Absent,
+                'default_user' => 'Administrator',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ],
+        );
 
         $this->disabledImage = Image::firstOrCreate(
             ['name' => 'archlinux/current'],
@@ -160,8 +189,34 @@ final class VmReinstallTest extends TestCase
     protected function tearDown(): void
     {
         HypervisorManager::resetFake();
+        $this->harness->cleanup();
 
         parent::tearDown();
+    }
+
+    private function ensureDefaultProfiles(Image $image, string $defaultVmUser): void
+    {
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $image->id, 'instance_type' => 'container'],
+            [
+                'has_cloud_init' => false,
+                'has_agent' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'root',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ],
+        );
+
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $image->id, 'instance_type' => 'virtual-machine'],
+            [
+                'has_cloud_init' => true,
+                'has_agent' => true,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => $defaultVmUser,
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ],
+        );
     }
 
     /**
@@ -301,7 +356,7 @@ final class VmReinstallTest extends TestCase
         $this->assertTrue($vm->status->equals(Provisioning::class));
 
         Queue::assertPushed(ReinstallVmJob::class, function (ReinstallVmJob $job) use ($vm): bool {
-            return $job->vm->id === $vm->id;
+            return $job->vmId === $vm->id;
         });
 
         $context = $this->assertAuditLogEntry(
@@ -547,7 +602,7 @@ final class VmReinstallTest extends TestCase
 
         // Execute ReinstallVmJob directly
         $manager = app(HypervisorManager::class);
-        $job = new ReinstallVmJob($vm);
+        $job = new ReinstallVmJob($vm->id);
         $job->handle($manager);
 
         // After job completes, IP is still preserved
@@ -581,8 +636,9 @@ final class VmReinstallTest extends TestCase
 
         $newImage = $this->otherLinuxImage->name;
         $newCloudInit = ['user-data' => '#new-cloud-config'];
+        $vm->update(['cloud_init' => $newCloudInit]);
 
-        $job = new ReinstallVmJob($vm, $newImage, $newCloudInit);
+        $job = new ReinstallVmJob($vm->id, $newImage);
         $job->handle(app(HypervisorManager::class));
 
         $this->assertTrue($this->driver->wasInstanceDeleted($vm));
@@ -609,8 +665,9 @@ final class VmReinstallTest extends TestCase
 
         $newImage = $this->otherLinuxImage->name;
         $newCloudInit = ['user-data' => '#sync-dispatched-config'];
+        $vm->update(['cloud_init' => $newCloudInit]);
 
-        ReinstallVmJob::dispatchSync($vm, $newImage, $newCloudInit);
+        ReinstallVmJob::dispatchSync($vm->id, $newImage);
 
         $this->assertTrue($this->driver->wasInstanceDeleted($vm));
 
@@ -691,9 +748,10 @@ final class VmReinstallTest extends TestCase
 
         $newImage = $this->otherLinuxImage->name;
         $newCloudInit = ['user-data' => '#new-config'];
+        $vm->update(['cloud_init' => $newCloudInit]);
         $manager = app(HypervisorManager::class);
 
-        $job = new ReinstallVmJob($vm, $newImage, $newCloudInit);
+        $job = new ReinstallVmJob($vm->id, $newImage);
         // Simulate Redis queue payload serialization before first execution
         $serializedJob = serialize($job);
 
@@ -799,7 +857,7 @@ final class VmReinstallTest extends TestCase
         ]);
 
         $manager = app(HypervisorManager::class);
-        $job = new ReinstallVmJob($vm, null, null);
+        $job = new ReinstallVmJob($vm->id);
         $serializedJob = serialize($job);
 
         $job->handle($manager);
@@ -832,7 +890,7 @@ final class VmReinstallTest extends TestCase
         $this->driver->setInstanceStatus($vm, 'Unknown');
         $this->driver->shouldFail['createInstance'] = true;
 
-        $job = new ReinstallVmJob($vm, null, null);
+        $job = new ReinstallVmJob($vm->id);
         $job->handle(app(HypervisorManager::class));
 
         $vm->refresh();
@@ -846,5 +904,407 @@ final class VmReinstallTest extends TestCase
         $this->assertSame(IpAllocationStatus::Allocated, $allocation->status);
         $this->assertSame($vm->id, $allocation->virtual_machine_id);
         $this->assertSame('10.60.0.37', $vm->ipv4_address);
+    }
+
+    public function test_serialized_reinstall_job_payload_contains_vm_id_without_eloquent_model(): void
+    {
+        $vm = $this->createVm(['status' => Running::class]);
+
+        $serialized = serialize(new ReinstallVmJob($vm->id));
+
+        $this->assertStringContainsString('vmId', $serialized);
+        $this->assertStringNotContainsString('VirtualMachine', $serialized);
+    }
+
+    public function test_reinstall_handle_returns_cleanly_when_vm_does_not_exist(): void
+    {
+        /** @var list<MessageLogged> $loggedEvents */
+        $loggedEvents = [];
+        Log::listen(function (MessageLogged $event) use (&$loggedEvents): void {
+            $loggedEvents[] = $event;
+        });
+
+        (new ReinstallVmJob(999999))->handle(app(HypervisorManager::class));
+
+        $this->assertNotEmpty($loggedEvents);
+        $this->assertTrue(
+            collect($loggedEvents)->contains(
+                static fn (MessageLogged $event): bool => $event->level === 'info'
+                    && str_contains($event->message, 'Skipping ReinstallVmJob for missing VM #999999')
+            )
+        );
+    }
+
+    public function test_reinstall_failed_handler_sanitizes_exception_message(): void
+    {
+        $vm = $this->createVm(['status' => Running::class]);
+
+        /** @var list<MessageLogged> $loggedEvents */
+        $loggedEvents = [];
+        Log::listen(function (MessageLogged $event) use (&$loggedEvents): void {
+            $loggedEvents[] = $event;
+        });
+
+        $job = new ReinstallVmJob($vm->id);
+        $job->failed(new \RuntimeException('SensitiveSecretInReinstall_98765'));
+
+        $freshVm = $vm->fresh();
+        $this->assertNotNull($freshVm);
+        $this->assertTrue($freshVm->status->equals(Failed::class));
+        $this->assertStringNotContainsString(
+            'SensitiveSecretInReinstall_98765',
+            (string) json_encode($freshVm->metadata),
+        );
+
+        $this->assertTrue(
+            collect($loggedEvents)->contains(
+                static fn (MessageLogged $event): bool => $event->level === 'error'
+                    && str_contains($event->message, 'code=reinstall_job_failed')
+                    && str_contains($event->message, 'exception=RuntimeException')
+                    && ! array_key_exists('exception', $event->context)
+            )
+        );
+
+        foreach ($loggedEvents as $event) {
+            $this->assertStringNotContainsString('SensitiveSecretInReinstall_98765', $event->message);
+            $this->assertStringNotContainsString(
+                'SensitiveSecretInReinstall_98765',
+                (string) json_encode($event->context),
+            );
+        }
+    }
+
+    public function test_reinstall_generate_password_mode_returns_no_store_creates_provision_and_redacts_replay(): void
+    {
+        Queue::fake([ReinstallVmJob::class]);
+
+        $vm = $this->createVm([
+            'access_method' => AccessMethod::Exec,
+            'access_status' => AccessStatus::Failed,
+            'access_progress' => ['password' => false, 'keys' => true],
+            'access_error' => 'agent_unavailable',
+            'access_applied_at' => now()->subHour(),
+            'credential_revision' => 2,
+        ]);
+        $this->assignIp($vm, '10.60.0.41');
+
+        $response = $this->actingAs($this->tenant)
+            ->withHeader('Idempotency-Key', 'p71-reinstall-gen-001')
+            ->postJson("/api/v1/vms/{$vm->id}/action", [
+                'action' => 'reinstall',
+                'os_image' => $this->otherLinuxImage->name,
+                'password_mode' => 'generate',
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('virtual_machine.status', 'provisioning')
+            ->assertJsonPath('virtual_machine.access_method', AccessMethod::Exec->value)
+            ->assertJsonPath('virtual_machine.access_status', AccessStatus::Pending->value)
+            ->assertJsonPath('virtual_machine.default_user', 'debian')
+            ->assertJsonPath('virtual_machine.credential_revision', 3);
+
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+
+        $generatedPassword = $response->json('generated_password');
+        $this->assertIsString($generatedPassword);
+        $this->assertSame(20, strlen($generatedPassword));
+
+        $vm->refresh();
+        $this->assertSame(3, $vm->credential_revision);
+        $this->assertSame(AccessStatus::Pending, $vm->access_status);
+        $this->assertNull($vm->access_progress);
+        $this->assertNull($vm->access_error);
+        $this->assertNull($vm->access_applied_at);
+        $this->assertSame('debian', $vm->default_user);
+
+        /** @var AccessProvision $provision */
+        $provision = AccessProvision::query()
+            ->where('vm_id', $vm->id)
+            ->where('credential_revision', 3)
+            ->firstOrFail();
+        $this->assertNotNull($provision->hashed_password);
+        $this->assertTrue(app(GuestPasswordHasher::class)->verify($generatedPassword, (string) $provision->hashed_password));
+
+        $replay = $this->actingAs($this->tenant)
+            ->withHeader('Idempotency-Key', 'p71-reinstall-gen-001')
+            ->postJson("/api/v1/vms/{$vm->id}/action", [
+                'action' => 'reinstall',
+                'os_image' => $this->otherLinuxImage->name,
+                'password_mode' => 'generate',
+            ]);
+
+        $replay->assertStatus(200)
+            ->assertHeader('X-Idempotent-Replay', 'true');
+        $this->assertNull($replay->json('generated_password'));
+        $this->assertTrue((bool) $replay->json('password_already_revealed'));
+
+        $this->harness->assertNoSecretLeaks([$generatedPassword, (string) $provision->hashed_password]);
+    }
+
+    public function test_reinstall_with_ssh_keys_and_password_mode_none_syncs_keys_and_skips_access_provision(): void
+    {
+        Queue::fake([ReinstallVmJob::class]);
+
+        $oldKey = SshKey::factory()->create(['user_id' => $this->tenant->id]);
+        $newKey = SshKey::factory()->create(['user_id' => $this->tenant->id]);
+
+        $vm = $this->createVm([
+            'credential_revision' => 1,
+        ]);
+        $vm->sshKeys()->sync([$oldKey->id]);
+
+        $invalidNone = $this->actingAs($this->tenant)
+            ->postJson("/api/v1/vms/{$vm->id}/action", [
+                'action' => 'reinstall',
+                'password_mode' => 'none',
+                'ssh_key_ids' => [],
+            ]);
+        $invalidNone->assertStatus(422)->assertJsonValidationErrors(['password_mode']);
+
+        $response = $this->actingAs($this->tenant)
+            ->postJson("/api/v1/vms/{$vm->id}/action", [
+                'action' => 'reinstall',
+                'password_mode' => 'none',
+                'ssh_key_ids' => [$newKey->id],
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('virtual_machine.access_status', AccessStatus::Pending->value)
+            ->assertJsonPath('virtual_machine.credential_revision', 2)
+            ->assertJsonCount(1, 'virtual_machine.ssh_keys')
+            ->assertJsonPath('virtual_machine.ssh_keys.0.id', $newKey->id);
+
+        $this->assertNull($response->json('generated_password'));
+        $this->assertDatabaseMissing('ssh_key_vm', [
+            'virtual_machine_id' => $vm->id,
+            'ssh_key_id' => $oldKey->id,
+        ]);
+        $this->assertDatabaseHas('ssh_key_vm', [
+            'virtual_machine_id' => $vm->id,
+            'ssh_key_id' => $newKey->id,
+        ]);
+        $this->assertSame(0, AccessProvision::query()->where('vm_id', $vm->id)->count());
+    }
+
+    public function test_admin_reinstall_validates_ssh_key_ids_against_vm_owner(): void
+    {
+        Queue::fake([ReinstallVmJob::class]);
+
+        $ownerKey = SshKey::factory()->create(['user_id' => $this->tenant->id]);
+        $adminKey = SshKey::factory()->create(['user_id' => $this->admin->id]);
+        $vm = $this->createVm();
+
+        $foreignKeyResponse = $this->actingAs($this->admin)
+            ->postJson("/api/v1/vms/{$vm->id}/action", [
+                'action' => 'reinstall',
+                'password_mode' => 'none',
+                'ssh_key_ids' => [$adminKey->id],
+            ]);
+        $foreignKeyResponse->assertStatus(422)->assertJsonValidationErrors(['ssh_key_ids.0']);
+
+        $ownerKeyResponse = $this->actingAs($this->admin)
+            ->postJson("/api/v1/vms/{$vm->id}/action", [
+                'action' => 'reinstall',
+                'password_mode' => 'none',
+                'ssh_key_ids' => [$ownerKey->id],
+            ]);
+        $ownerKeyResponse->assertStatus(200)
+            ->assertJsonPath('virtual_machine.ssh_keys.0.id', $ownerKey->id);
+    }
+
+    public function test_reinstall_job_payload_excludes_cloud_init_and_dispatches_access_provision_job_on_completion(): void
+    {
+        Queue::fake([ReinstallVmJob::class, AccessProvisionJob::class]);
+        SystemSetting::updateOrCreate(['key' => 'allow_tenant_cloud_init'], ['value' => true]);
+
+        $vm = $this->createVm(['credential_revision' => 1]);
+        $this->assignIp($vm, '10.60.0.42');
+
+        $userDataMarker = "#cloud-config\nhostname: p71-secret-check";
+
+        $response = $this->actingAs($this->tenant)
+            ->postJson("/api/v1/vms/{$vm->id}/action", [
+                'action' => 'reinstall',
+                'os_image' => $this->otherLinuxImage->name,
+                'password_mode' => 'generate',
+                'cloud_init' => [
+                    'user-data' => $userDataMarker,
+                ],
+            ]);
+
+        $response->assertStatus(200);
+        $generatedPassword = $response->json('generated_password');
+        $this->assertIsString($generatedPassword);
+
+        $vm->refresh();
+        $this->assertSame(['user-data' => $userDataMarker], $vm->cloud_init);
+        $this->assertSame(2, $vm->credential_revision);
+
+        /** @var AccessProvision $provision */
+        $provision = AccessProvision::query()
+            ->where('vm_id', $vm->id)
+            ->where('credential_revision', 2)
+            ->firstOrFail();
+
+        Queue::assertPushed(ReinstallVmJob::class, function (ReinstallVmJob $job) use ($vm, $userDataMarker, $generatedPassword, $provision): bool {
+            $serialized = serialize($job);
+
+            return $job->vmId === $vm->id
+                && $job->osImage === $this->otherLinuxImage->name
+                && ! str_contains($serialized, 'cloudInit')
+                && ! str_contains($serialized, $userDataMarker)
+                && ! str_contains($serialized, $generatedPassword)
+                && ! str_contains($serialized, (string) $provision->hashed_password);
+        });
+
+        $this->driver->setInstanceStatus($vm, 'Unknown');
+        $this->driver->setActionCallback('createInstance', function (VirtualMachine $createdVm): bool {
+            $this->driver->setInstanceStatus($createdVm, 'Stopped');
+
+            return true;
+        });
+        $this->driver->setActionCallback('startInstance', function (VirtualMachine $startedVm): bool {
+            $this->driver->setInstanceStatus($startedVm, 'Running');
+
+            return true;
+        });
+        $this->driver->setInstanceState($vm, [
+            'status' => 'Running',
+            'network' => [
+                'eth0' => [
+                    'addresses' => [
+                        [
+                            'family' => 'inet',
+                            'address' => '10.60.0.42',
+                            'netmask' => '32',
+                            'scope' => 'global',
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        $job = new ReinstallVmJob($vm->id, $this->otherLinuxImage->name);
+        $job->handle(app(HypervisorManager::class));
+
+        $vm->refresh();
+        $this->assertTrue($vm->status->equals(Running::class));
+        $this->assertSame(AccessStatus::Pending, $vm->access_status);
+
+        Queue::assertPushed(AccessProvisionJob::class, function (AccessProvisionJob $accessJob) use ($vm, $provision): bool {
+            return $accessJob->vmId === $vm->id
+                && $accessJob->accessProvisionId === $provision->id
+                && $accessJob->credentialRevision === 2;
+        });
+
+        $this->harness->assertNoSecretLeaks([$generatedPassword, (string) $provision->hashed_password]);
+    }
+
+    public function test_reinstall_cloud_init_access_conflict_returns_422_before_mutating_state(): void
+    {
+        Queue::fake([ReinstallVmJob::class]);
+        SystemSetting::updateOrCreate(['key' => 'allow_tenant_cloud_init'], ['value' => true]);
+
+        $fallbackImage = Image::firstOrCreate(
+            ['name' => 'ubuntu/24.04-fallback-reinstall'],
+            [
+                'source' => 'https://images.linuxcontainers.org',
+                'protocol' => 'simplestreams',
+                'os_type' => 'linux',
+                'enabled' => true,
+            ],
+        );
+        $fallbackImage->hosts()->syncWithoutDetaching([$this->host->id]);
+
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $fallbackImage->id, 'instance_type' => 'virtual-machine'],
+            [
+                'has_cloud_init' => true,
+                'has_agent' => false,
+                'ssh_server' => SshServerMode::Present,
+                'default_user' => 'ubuntu',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ],
+        );
+
+        $sshKey = SshKey::factory()->create(['user_id' => $this->tenant->id]);
+        $vm = $this->createVm([
+            'status' => Running::class,
+            'os_image' => $this->linuxImage->name,
+            'access_method' => AccessMethod::Exec,
+            'access_status' => AccessStatus::Applied,
+            'credential_revision' => 3,
+            'cloud_init' => ['user-data' => "#cloud-config\nhostname: original\n"],
+        ]);
+
+        $response = $this->actingAs($this->tenant)
+            ->postJson("/api/v1/vms/{$vm->id}/action", [
+                'action' => 'reinstall',
+                'os_image' => $fallbackImage->name,
+                'password_mode' => 'generate',
+                'ssh_key_ids' => [$sshKey->id],
+                'cloud_init' => [
+                    'user-data' => "#cloud-config\nssh_pwauth: false\n",
+                ],
+            ]);
+
+        $response->assertStatus(422)
+            ->assertJsonPath('code', 'ACCESS_CONFLICT');
+
+        Queue::assertNotPushed(ReinstallVmJob::class);
+
+        $vm->refresh();
+        $this->assertTrue($vm->status->equals(Running::class));
+        $this->assertSame(AccessMethod::Exec, $vm->access_method);
+        $this->assertSame(AccessStatus::Applied, $vm->access_status);
+        $this->assertSame(3, $vm->credential_revision);
+        $this->assertSame(['user-data' => "#cloud-config\nhostname: original\n"], $vm->cloud_init);
+        $this->assertDatabaseMissing('ssh_key_vm', [
+            'virtual_machine_id' => $vm->id,
+            'ssh_key_id' => $sshKey->id,
+        ]);
+        $this->assertSame(0, AccessProvision::query()->where('vm_id', $vm->id)->count());
+    }
+
+    public function test_reinstall_custom_password_has_no_secret_leaks_and_creates_verified_provision(): void
+    {
+        Queue::fake([ReinstallVmJob::class]);
+
+        $customSecret = 'ReinstallCustomSecret!#91aZ';
+        $vm = $this->createVm(['credential_revision' => 1]);
+        $this->assignIp($vm, '10.60.0.43');
+
+        $response = $this->actingAs($this->tenant)
+            ->withHeader('Idempotency-Key', 'p71-reinstall-custom-001')
+            ->postJson("/api/v1/vms/{$vm->id}/action", [
+                'action' => 'reinstall',
+                'password_mode' => 'custom',
+                'password' => $customSecret,
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('virtual_machine.credential_revision', 2)
+            ->assertJsonPath('virtual_machine.access_status', AccessStatus::Pending->value);
+        $this->assertNull($response->json('generated_password'));
+
+        /** @var AccessProvision $provision */
+        $provision = AccessProvision::query()
+            ->where('vm_id', $vm->id)
+            ->where('credential_revision', 2)
+            ->firstOrFail();
+        $this->assertTrue(app(GuestPasswordHasher::class)->verify($customSecret, (string) $provision->hashed_password));
+
+        $replay = $this->actingAs($this->tenant)
+            ->withHeader('Idempotency-Key', 'p71-reinstall-custom-001')
+            ->postJson("/api/v1/vms/{$vm->id}/action", [
+                'action' => 'reinstall',
+                'password_mode' => 'custom',
+                'password' => $customSecret,
+            ]);
+
+        $replay->assertStatus(200)
+            ->assertHeader('X-Idempotent-Replay', 'true');
+
+        $this->harness->assertNoSecretLeaks([$customSecret, (string) $provision->hashed_password]);
     }
 }

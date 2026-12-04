@@ -152,11 +152,6 @@
       <code><![CDATA[$exception?->getMessage()]]></code>
     </PossiblyNullArgument>
   </file>
-  <file src="app/Jobs/ProvisionVmJob.php">
-    <PossiblyNullArgument>
-      <code><![CDATA[$exception?->getMessage()]]></code>
-    </PossiblyNullArgument>
-  </file>
   <file src="app/Listeners/SyncUserQuotaToHypervisorProjectListener.php">
     <ClassMustBeFinal>
       <code><![CDATA[SyncUserQuotaToHypervisorProjectListener]]></code>

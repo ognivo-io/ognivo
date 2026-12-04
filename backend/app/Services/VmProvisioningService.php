@@ -12,23 +12,31 @@ use App\Contracts\Data\VpsAuthorizationInitiator;
 use App\Contracts\Data\VpsProvisioningAuthorizationRequest;
 use App\Contracts\Data\VpsProvisioningAuthorizationResult;
 use App\Contracts\VpsProvisioningAuthorizerInterface;
+use App\Enums\Image\SshServerMode;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
+use App\Enums\Vm\AccessMethod;
+use App\Enums\Vm\AccessStatus;
 use App\Enums\Vps\VpsAuthorizationStatus;
 use App\Exceptions\IpPoolExhaustedException;
 use App\Exceptions\Ipv6OnlyNotSupportedException;
 use App\Exceptions\Ipv6PoolUnavailableException;
 use App\Jobs\ProvisionVmJob;
+use App\Models\AccessProvision;
 use App\Models\Host;
 use App\Models\Image;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
+use App\Models\SshKey;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlan;
 use App\Models\VpsPlanVersion;
+use App\Services\Access\GuestPasswordHasher;
+use App\Services\Hypervisor\CloudConfigComposer;
+use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\Services\Vps\ResourceReservationService;
 use App\States\Host\Ok as HostOk;
 use App\States\User\Active as UserActive;
@@ -59,6 +67,10 @@ final class VmProvisioningService
         private readonly HostCapacityGuard $capacityGuard = new HostCapacityGuard,
         private readonly ResourceReservationService $reservationService = new ResourceReservationService,
         private readonly ?VpsProvisioningAuthorizerInterface $authorizer = null,
+        private readonly ?ImageProfileValidator $profileValidator = null,
+        private readonly ?GuestPasswordHasher $passwordHasher = null,
+        private readonly ?CloudConfigComposer $cloudConfigComposer = null,
+        private readonly ?GuestOsResolver $guestOsResolver = null,
     ) {}
 
     private function logger(): AuditLogger
@@ -69,6 +81,26 @@ final class VmProvisioningService
     private function authorizer(): VpsProvisioningAuthorizerInterface
     {
         return $this->authorizer ?? app(VpsProvisioningAuthorizerInterface::class);
+    }
+
+    private function profileValidator(): ImageProfileValidator
+    {
+        return $this->profileValidator ?? app(ImageProfileValidator::class);
+    }
+
+    private function passwordHasher(): GuestPasswordHasher
+    {
+        return $this->passwordHasher ?? app(GuestPasswordHasher::class);
+    }
+
+    private function cloudConfigComposer(): CloudConfigComposer
+    {
+        return $this->cloudConfigComposer ?? app(CloudConfigComposer::class);
+    }
+
+    private function guestOsResolver(): GuestOsResolver
+    {
+        return $this->guestOsResolver ?? app(GuestOsResolver::class);
     }
 
     /**
@@ -84,7 +116,10 @@ final class VmProvisioningService
      *     host_id?: int|null,
      *     cloud_init?: array<string, mixed>|null,
      *     vps_plan_id?: int|null,
-     *     ip_families?: mixed
+     *     ip_families?: mixed,
+     *     ssh_key_ids?: list<int>|array<array-key, mixed>|null,
+     *     password_mode?: string|null,
+     *     password?: string|null
      * } $data
      *
      * @throws ValidationException
@@ -93,6 +128,35 @@ final class VmProvisioningService
      */
     public function provision(User $user, array $data): VirtualMachine
     {
+        return $this->provisionWithAccess($user, $data)['vm'];
+    }
+
+    /**
+     * Provision a new virtual machine or container with initial guest access material.
+     *
+     * @param array{
+     *     name: string,
+     *     cpu_cores?: int|null,
+     *     ram_mb?: int|null,
+     *     disk_gb?: int|null,
+     *     os_image: string,
+     *     instance_type?: string|null,
+     *     host_id?: int|null,
+     *     cloud_init?: array<string, mixed>|null,
+     *     vps_plan_id?: int|null,
+     *     ip_families?: mixed,
+     *     ssh_key_ids?: list<int>|array<array-key, mixed>|null,
+     *     password_mode?: string|null,
+     *     password?: string|null
+     * } $data
+     * @return array{vm: VirtualMachine, generated_password: ?string}
+     *
+     * @throws ValidationException
+     * @throws Ipv6OnlyNotSupportedException
+     * @throws Ipv6PoolUnavailableException
+     */
+    public function provisionWithAccess(User $user, array $data): array
+    {
         if (! $user->status->equals(UserActive::class)) {
             throw ValidationException::withMessages([
                 'user' => [__($user->status->inactiveMessageKey())],
@@ -100,6 +164,35 @@ final class VmProvisioningService
         }
 
         $ipFamilies = $this->extractAndValidateIpFamilies($data);
+
+        $rawPasswordMode = $data['password_mode'] ?? null;
+        $passwordMode = is_string($rawPasswordMode) && $rawPasswordMode !== ''
+            ? $rawPasswordMode
+            : 'generate';
+
+        if (! in_array($passwordMode, ['generate', 'custom', 'none'], true)) {
+            throw ValidationException::withMessages([
+                'password_mode' => ['The selected password_mode is invalid.'],
+            ]);
+        }
+
+        $rawPassword = $data['password'] ?? null;
+        if ($passwordMode === 'custom') {
+            if (! is_string($rawPassword) || $rawPassword === '') {
+                throw ValidationException::withMessages([
+                    'password' => ['The password field is required when password_mode is custom.'],
+                ]);
+            }
+
+            $passwordLength = mb_strlen($rawPassword);
+            if ($passwordLength < 12 || $passwordLength > 128) {
+                throw ValidationException::withMessages([
+                    'password' => ['The password field must be between 12 and 128 characters.'],
+                ]);
+            }
+        }
+
+        $sshKeyIds = $this->extractSshKeyIds($data);
 
         // 1. Resolve plan snapshot or custom resource specifications
         $vpsPlanId = $data['vps_plan_id'] ?? null;
@@ -179,6 +272,82 @@ final class VmProvisioningService
             throw ValidationException::withMessages([
                 'instance_type' => ['Containers (LXC) can only run Linux operating system images.'],
             ]);
+        }
+
+        // 4b. Enforce usable image capability profile and tenant cloud-init compatibility before host selection
+        $cloudInit = $data['cloud_init'] ?? null;
+        $hasTenantCloudInit = is_array($cloudInit) && array_filter(
+            $cloudInit,
+            static fn (mixed $value): bool => $value !== null && $value !== ''
+        ) !== [];
+        $tenantUserData = is_array($cloudInit) && isset($cloudInit['user-data']) && is_string($cloudInit['user-data']) && $cloudInit['user-data'] !== ''
+            ? $cloudInit['user-data']
+            : null;
+
+        $profile = $this->profileValidator()->validateProfileForCreation(
+            $allowedImage,
+            $instanceType,
+            hasTenantCloudInit: $hasTenantCloudInit,
+        );
+
+        $this->profileValidator()->validateAccessRequestOptions($profile, $sshKeyIds, $passwordMode);
+
+        /** @var list<string> $sshPublicKeys */
+        $sshPublicKeys = [];
+        if ($sshKeyIds !== []) {
+            /** @var Collection<int, SshKey> $sshKeyModels */
+            $sshKeyModels = SshKey::query()
+                ->where('user_id', $user->id)
+                ->whereIn('id', $sshKeyIds)
+                ->orderBy('id')
+                ->get(['id', 'public_key']);
+
+            if ($sshKeyModels->count() !== count($sshKeyIds)) {
+                throw ValidationException::withMessages([
+                    'ssh_key_ids' => ['One or more selected SSH keys do not belong to the authenticated user.'],
+                ]);
+            }
+
+            foreach ($sshKeyModels as $sshKeyModel) {
+                if ($sshKeyModel->public_key !== '') {
+                    $sshPublicKeys[] = $sshKeyModel->public_key;
+                }
+            }
+        }
+
+        $accessMethod = $profile->initialAccessMethod();
+        $defaultUser = $profile->default_user;
+
+        $hasher = $this->passwordHasher();
+        $generatedPassword = null;
+        $hashedPassword = null;
+
+        if ($passwordMode === 'generate') {
+            $generatedPassword = $hasher->generatePlaintext();
+            $hashedPassword = $hasher->hash($generatedPassword);
+        } elseif ($passwordMode === 'custom') {
+            $hashedPassword = $hasher->hash(Cast::string($rawPassword));
+        }
+
+        /** @var list<string> $warnings */
+        $warnings = [];
+        if ($tenantUserData !== null || $accessMethod === 'cloud_init') {
+            $osAdapter = $this->guestOsResolver()->resolve($allowedImage);
+            $sshInstallSpec = $profile->ssh_server === SshServerMode::Install
+                ? $osAdapter->sshInstallSpec()
+                : null;
+
+            $composed = $this->cloudConfigComposer()->compose(
+                tenantUserData: $tenantUserData,
+                accessMethod: $accessMethod,
+                defaultUser: $defaultUser,
+                hashedPassword: $hashedPassword,
+                sshPublicKeys: $sshPublicKeys,
+                sshInstallSpec: $sshInstallSpec,
+                osAdapter: $osAdapter,
+                instanceType: $instanceType,
+            );
+            $warnings = $composed->warnings;
         }
 
         // 5. Optimistic Host selection / validation before entering transaction
@@ -303,6 +472,8 @@ final class VmProvisioningService
             $provisionedVm = $lock->block(5, function () use (
                 $user,
                 $data,
+                $allowedImage,
+                $hasTenantCloudInit,
                 $instanceType,
                 $hostId,
                 $cpuCores,
@@ -313,10 +484,17 @@ final class VmProvisioningService
                 $netUploadMbps,
                 $requiresNetworkLimits,
                 $ipFamilies,
+                $accessMethod,
+                $defaultUser,
+                $warnings,
+                $sshKeyIds,
+                $hashedPassword,
             ): VirtualMachine {
                 return DB::transaction(function () use (
                     $user,
                     $data,
+                    $allowedImage,
+                    $hasTenantCloudInit,
                     $instanceType,
                     $hostId,
                     $cpuCores,
@@ -327,6 +505,11 @@ final class VmProvisioningService
                     $netUploadMbps,
                     $requiresNetworkLimits,
                     $ipFamilies,
+                    $accessMethod,
+                    $defaultUser,
+                    $warnings,
+                    $sshKeyIds,
+                    $hashedPassword,
                 ): VirtualMachine {
                     // Lock quota row to prevent race conditions during concurrent requests
                     $quota = UserQuota::firstOrCreate(
@@ -424,6 +607,24 @@ final class VmProvisioningService
                     // Select eligible pool(s) explicitly filtered by ip_version under the host row lock
                     $selectedPools = $this->selectProvisioningPools($hostId, $ipFamilies, $requiresNetworkLimits);
 
+                    $v4Pool = null;
+                    $v6Pool = null;
+                    foreach ($selectedPools as $selectedPool) {
+                        if ($selectedPool->ip_version === 4 && $v4Pool === null) {
+                            $v4Pool = $selectedPool;
+                        } elseif ($selectedPool->ip_version === 6 && $v6Pool === null) {
+                            $v6Pool = $selectedPool;
+                        }
+                    }
+
+                    $this->profileValidator()->validateProfileForCreation(
+                        $allowedImage,
+                        $instanceType,
+                        $v4Pool,
+                        $v6Pool,
+                        $hasTenantCloudInit,
+                    );
+
                     // Tenant isolation project name per user (UUID-based project assigned to user)
                     $incusProject = $user->ensureProjectName();
 
@@ -441,11 +642,29 @@ final class VmProvisioningService
                         'disk_gb' => $diskGb,
                         'os_image' => $data['os_image'],
                         'cloud_init' => $data['cloud_init'] ?? null,
+                        'access_method' => AccessMethod::from($accessMethod),
+                        'access_status' => AccessStatus::Pending,
+                        'default_user' => $defaultUser,
+                        'credential_revision' => 1,
+                        'access_warnings' => $warnings !== [] ? $warnings : null,
                     ]);
                     $vm->vps_plan_version_id = $vpsPlanVersionId;
                     $vm->net_download_mbps = $netDownloadMbps;
                     $vm->net_upload_mbps = $netUploadMbps;
                     $vm->save();
+
+                    if ($sshKeyIds !== []) {
+                        $vm->sshKeys()->sync($sshKeyIds);
+                    }
+
+                    if ($hashedPassword !== null) {
+                        AccessProvision::create([
+                            'vm_id' => $vm->id,
+                            'credential_revision' => 1,
+                            'hashed_password' => $hashedPassword,
+                            'expires_at' => now()->addMinutes(Cast::int(config('provisioning.access_material_ttl_minutes', 30), 30)),
+                        ]);
+                    }
 
                     $spec = [
                         'name' => $data['name'],
@@ -501,13 +720,16 @@ final class VmProvisioningService
                     }
 
                     // Dispatch async creation job after database transaction commits
-                    ProvisionVmJob::dispatch($vm, $v4Allocation->id, $allocationIds)->afterCommit();
+                    ProvisionVmJob::dispatch($vm->id, $v4Allocation->id, $allocationIds)->afterCommit();
 
-                    return $vm->fresh(['ipv4Allocation.pool', 'ipv6Allocation.pool', 'primaryAllocation.pool', 'host', 'vpsPlanVersion.vpsPlan']) ?? $vm;
+                    return $vm->fresh(['ipv4Allocation.pool', 'ipv6Allocation.pool', 'primaryAllocation.pool', 'host', 'vpsPlanVersion.vpsPlan', 'sshKeys']) ?? $vm;
                 });
             });
 
-            return $provisionedVm;
+            return [
+                'vm' => $provisionedVm,
+                'generated_password' => $generatedPassword,
+            ];
         } catch (LockTimeoutException) {
             throw ValidationException::withMessages([
                 'quota' => ['A provisioning request is already being processed for your account. Please retry in a moment.'],
@@ -624,6 +846,32 @@ final class VmProvisioningService
         }
 
         return $families;
+    }
+
+    /**
+     * Extract and deduplicate integer SSH key IDs from provisioning input.
+     *
+     * @param  array<string, mixed>  $data
+     * @return list<int>
+     */
+    private function extractSshKeyIds(array $data): array
+    {
+        $raw = $data['ssh_key_ids'] ?? null;
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        /** @var list<int> $ids */
+        $ids = [];
+        foreach ($raw as $value) {
+            if (is_int($value)) {
+                $ids[] = $value;
+            } elseif (is_string($value) && ctype_digit($value)) {
+                $ids[] = (int) $value;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     /**

@@ -205,13 +205,20 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
 
         $driver = Mockery::mock(HypervisorDriverInterface::class);
         $driver->shouldReceive('getInstanceStatus')->andReturn('Unknown');
-        $driver->shouldReceive('createInstance')->once()->with($vm)->andReturn(false);
-        $driver->shouldReceive('deleteInstance')->atMost()->once()->with($vm)->andReturn(true);
+        $driver->shouldReceive('createInstance')
+            ->once()
+            ->withArgs(static fn (VirtualMachine $target): bool => $target->id === $vm->id)
+            ->andReturn(false);
+        $driver->shouldReceive('deleteInstance')
+            ->atMost()
+            ->once()
+            ->withArgs(static fn (VirtualMachine $target): bool => $target->id === $vm->id)
+            ->andReturn(true);
 
         HypervisorManager::fake($driver);
         $manager = new HypervisorManager;
 
-        $job = new ProvisionVmJob($vm);
+        $job = new ProvisionVmJob($vm->id);
         $job->handle($manager);
 
         $fresh = $vm->fresh();
@@ -343,7 +350,7 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
             'os_image' => 'images:alpine/3.20',
         ]);
 
-        $provisionJob = new ProvisionVmJob($vm);
+        $provisionJob = new ProvisionVmJob($vm->id);
         $actionJob = new ExecuteVmActionJob($vm, 'start');
 
         $provisionMiddleware = $provisionJob->middleware();

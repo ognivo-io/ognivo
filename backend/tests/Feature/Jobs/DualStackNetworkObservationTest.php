@@ -191,7 +191,7 @@ final class DualStackNetworkObservationTest extends TestCase
             ],
         ]);
 
-        $job = new ProvisionVmJob($vm, $v4Alloc->id, [$v4Alloc->id, $v6Alloc->id]);
+        $job = new ProvisionVmJob($vm->id, $v4Alloc->id, [$v4Alloc->id, $v6Alloc->id]);
         $job->handle($this->manager);
 
         $vm->refresh();
@@ -244,7 +244,7 @@ final class DualStackNetworkObservationTest extends TestCase
             ],
         ]);
 
-        $job = new ProvisionVmJob($vm, $v4Alloc->id, [$v4Alloc->id, $v6Alloc->id]);
+        $job = new ProvisionVmJob($vm->id, $v4Alloc->id, [$v4Alloc->id, $v6Alloc->id]);
         $job->handle($this->manager);
 
         $vm->refresh();
@@ -270,7 +270,7 @@ final class DualStackNetworkObservationTest extends TestCase
             ],
         ]);
 
-        $job = new ProvisionVmJob($vm, $v4Alloc->id, [$v4Alloc->id, $v6Alloc->id]);
+        $job = new ProvisionVmJob($vm->id, $v4Alloc->id, [$v4Alloc->id, $v6Alloc->id]);
         $job->handle($this->manager);
 
         $vm->refresh();
@@ -370,7 +370,7 @@ final class DualStackNetworkObservationTest extends TestCase
             ],
         ]);
 
-        $job = new ProvisionVmJob($vm, $v4Alloc->id, [$v4Alloc->id, $v6Alloc->id]);
+        $job = new ProvisionVmJob($vm->id, $v4Alloc->id, [$v4Alloc->id, $v6Alloc->id]);
         $job->handle($this->manager);
 
         $vm->refresh();
@@ -426,7 +426,7 @@ final class DualStackNetworkObservationTest extends TestCase
             'network' => [],
         ]);
 
-        $job = new ProvisionVmJob($vm, $v4Alloc->id, [$v4Alloc->id, $v6Alloc->id]);
+        $job = new ProvisionVmJob($vm->id, $v4Alloc->id, [$v4Alloc->id, $v6Alloc->id]);
         $job->handle($this->manager);
 
         $vm->refresh();
@@ -468,7 +468,7 @@ final class DualStackNetworkObservationTest extends TestCase
             ],
         ]);
 
-        $job = new ReinstallVmJob($vm);
+        $job = new ReinstallVmJob($vm->id);
         $job->handle($this->manager);
 
         $vm->refresh();

@@ -113,6 +113,17 @@ final class SystemSetting extends Model
     }
 
     /**
+     * Check if non-admin tenants are allowed to supply custom cloud-init user-data.
+     */
+    public static function isTenantCloudInitAllowed(): bool
+    {
+        /** @var mixed $setting */
+        $setting = self::getSetting('allow_tenant_cloud_init', false);
+
+        return $setting === true || $setting === 'true' || $setting === 1 || $setting === '1';
+    }
+
+    /**
      * Retrieve the public web panel URL for email links and notifications.
      */
     public static function getFrontendUrl(): string

@@ -28,6 +28,7 @@ final class UpdateSettingsRequest extends FormRequest
             'registration_enabled' => ['sometimes', 'boolean'],
             'allow_virtual_machines' => ['sometimes', 'boolean'],
             'allow_containers' => ['sometimes', 'boolean'],
+            'allow_tenant_cloud_init' => ['sometimes', 'boolean'],
             'frontend_url' => ['sometimes', 'nullable', 'string', 'url', 'max:255'],
             'smtp' => ['sometimes', 'nullable', 'array'],
             'smtp.enabled' => ['sometimes', 'boolean'],

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\Vm\AccessStatus;
 use App\Exceptions\DriverUnavailableException;
+use App\Jobs\AccessProvisionJob;
 use App\Models\DriftReport;
 use App\Models\Host;
 use App\Models\IpAllocation;
@@ -18,7 +20,9 @@ use App\States\Host\Ok;
 use App\States\Host\Unreachable;
 use App\States\Vm\Running as VmRunning;
 use App\States\Vm\Stopped as VmStopped;
+use App\Support\Cast;
 use App\Support\Vps\ResourceBounds;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -68,10 +72,51 @@ class VmReconciliationService
                 $stats['drifts_resolved'] += $hostStats['drifts_resolved'];
             }
 
+            $this->sweepStalePendingAccess($targetHost?->id);
+
             return $stats;
         } finally {
             self::$isReconciling = false;
         }
+    }
+
+    /**
+     * Sweep Running instances stuck in pending guest access provisioning beyond the configured threshold
+     * and re-dispatch AccessProvisionJob using scalar identifiers.
+     */
+    public function sweepStalePendingAccess(?int $hostId = null): int
+    {
+        $sweepSeconds = max(30, Cast::int(config('provisioning.access_provision_sweep_seconds', 120), 120));
+        $cutoff = now()->subSeconds($sweepSeconds);
+        $dispatched = 0;
+
+        $query = VirtualMachine::query()
+            ->where('status', VmRunning::$name)
+            ->where('access_status', AccessStatus::Pending->value)
+            ->where('updated_at', '<=', $cutoff);
+
+        if ($hostId !== null) {
+            $query->where('host_id', $hostId);
+        }
+
+        $query->chunkById(100, function (Collection $vms) use (&$dispatched): void {
+            /** @var VirtualMachine $vm */
+            foreach ($vms as $vm) {
+                $provisionId = $vm->latestAccessProvision()->value('id');
+                $credentialRevision = $vm->credential_revision > 0 ? $vm->credential_revision : 1;
+
+                AccessProvisionJob::dispatch(
+                    $vm->id,
+                    $provisionId !== null ? Cast::int($provisionId) : null,
+                    $credentialRevision,
+                );
+                $dispatched++;
+
+                Log::info(sprintf('Re-dispatched AccessProvisionJob for stale pending VM #%d.', $vm->id));
+            }
+        });
+
+        return $dispatched;
     }
 
     /**

@@ -345,7 +345,7 @@ final class DualStackReleaseAndCompensationTest extends TestCase
             ],
         ]);
 
-        $job = new ReinstallVmJob($vm);
+        $job = new ReinstallVmJob($vm->id);
         $job->handle(app(HypervisorManager::class));
 
         $vm->refresh();

@@ -392,7 +392,7 @@ test('provisioning with empty network state through a real queue worker', functi
             'provisioning.poll_interval_seconds' => 1,
         ]);
 
-        ProvisionVmJob::dispatch($vm, $allocation->id);
+        ProvisionVmJob::dispatch($vm->id, $allocation->id);
 
         $startTime = time();
         while (time() - $startTime < 15) {

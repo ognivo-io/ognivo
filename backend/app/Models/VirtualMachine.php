@@ -6,6 +6,8 @@ namespace App\Models;
 
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
+use App\Enums\Vm\AccessMethod;
+use App\Enums\Vm\AccessStatus;
 use App\Events\AdminVirtualMachineStatusUpdated;
 use App\Events\VirtualMachineStatusUpdated;
 use App\Jobs\PurgeVmMetricsJob;
@@ -16,6 +18,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
@@ -48,9 +51,19 @@ use Spatie\ModelStates\HasStates;
  * @property NetworkStatus|null $ipv6_network_status
  * @property Carbon|null $ipv6_network_wait_started_at
  * @property array<string, mixed>|null $cloud_init
+ * @property AccessMethod $access_method
+ * @property AccessStatus|null $access_status
+ * @property array<string, mixed>|null $access_progress
+ * @property Carbon|null $access_applied_at
+ * @property string|null $access_error
+ * @property string|null $default_user
+ * @property int $credential_revision
+ * @property array<array-key, mixed>|null $access_warnings
  * @property array<string, mixed>|null $metadata
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property-read Collection<int, AccessProvision> $accessProvisions
+ * @property-read AccessProvision|null $latestAccessProvision
  */
 final class VirtualMachine extends Model
 {
@@ -82,6 +95,14 @@ final class VirtualMachine extends Model
         'ipv6_network_status',
         'ipv6_network_wait_started_at',
         'cloud_init',
+        'access_method',
+        'access_status',
+        'access_progress',
+        'access_applied_at',
+        'access_error',
+        'default_user',
+        'credential_revision',
+        'access_warnings',
         'metadata',
     ];
 
@@ -103,6 +124,14 @@ final class VirtualMachine extends Model
             'net_download_mbps' => 'integer',
             'net_upload_mbps' => 'integer',
             'cloud_init' => 'array',
+            'access_method' => AccessMethod::class,
+            'access_status' => AccessStatus::class,
+            'access_progress' => 'array',
+            'access_applied_at' => 'datetime',
+            'access_error' => 'string',
+            'default_user' => 'string',
+            'credential_revision' => 'integer',
+            'access_warnings' => 'array',
             'metadata' => 'array',
             'status' => VmState::class,
             'network_status' => NetworkStatus::class,
@@ -270,6 +299,36 @@ final class VirtualMachine extends Model
     public function snapshots(): HasMany
     {
         return $this->hasMany(VmSnapshot::class, 'virtual_machine_id');
+    }
+
+    /**
+     * SSH public keys attached to this virtual machine.
+     *
+     * @return BelongsToMany<SshKey, $this>
+     */
+    public function sshKeys(): BelongsToMany
+    {
+        return $this->belongsToMany(SshKey::class, 'ssh_key_vm', 'virtual_machine_id', 'ssh_key_id');
+    }
+
+    /**
+     * Ephemeral credential provision records associated with this virtual machine.
+     *
+     * @return HasMany<AccessProvision, $this>
+     */
+    public function accessProvisions(): HasMany
+    {
+        return $this->hasMany(AccessProvision::class, 'vm_id');
+    }
+
+    /**
+     * Most recent ephemeral credential provision record for this virtual machine.
+     *
+     * @return HasOne<AccessProvision, $this>
+     */
+    public function latestAccessProvision(): HasOne
+    {
+        return $this->hasOne(AccessProvision::class, 'vm_id')->latestOfMany('id');
     }
 
     /**

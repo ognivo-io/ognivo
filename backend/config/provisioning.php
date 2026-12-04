@@ -30,4 +30,16 @@ return [
     |
     */
     'storage_pool' => env('PROVISION_STORAGE_POOL', 'default'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Ephemeral Guest Access Material
+    |--------------------------------------------------------------------------
+    |
+    | TTL and sweep intervals for ephemeral hashed guest passwords stored in
+    | access_provisions during provisioning and credential resets.
+    |
+    */
+    'access_material_ttl_minutes' => (int) env('ACCESS_MATERIAL_TTL_MINUTES', 30),
+    'access_provision_sweep_seconds' => (int) env('ACCESS_PROVISION_SWEEP_SECONDS', 120),
 ];

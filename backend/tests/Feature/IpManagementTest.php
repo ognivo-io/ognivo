@@ -549,7 +549,7 @@ final class IpManagementTest extends TestCase
         ]);
 
         // ProvisionVmJob ends with 'unverified' network_status without 120s polling
-        $job = new ProvisionVmJob($vm, $alloc->id);
+        $job = new ProvisionVmJob($vm->id, $alloc->id);
         $job->handle(app(HypervisorManager::class));
 
         $vm->refresh();

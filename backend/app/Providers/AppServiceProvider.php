@@ -12,9 +12,11 @@ use App\Listeners\AuditLockoutListener;
 use App\Listeners\HostStateChangedListener;
 use App\Listeners\SnapshotStateChangedListener;
 use App\Listeners\VmStateChangedListener;
+use App\Models\SshKey;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\VirtualMachine;
+use App\Policies\SshKeyPolicy;
 use App\Policies\VirtualMachinePolicy;
 use App\Services\Backup\LocalSnapshotTarget;
 use App\Services\Hypervisor\Contracts\IncusEventTransportInterface;
@@ -104,6 +106,7 @@ final class AppServiceProvider extends ServiceProvider
         });
 
         Gate::policy(VirtualMachine::class, VirtualMachinePolicy::class);
+        Gate::policy(SshKey::class, SshKeyPolicy::class);
         Gate::define('vps.plans.manage', static fn (User $user): bool => $user->hasRole('admin'));
         Gate::define('vps.plan_change.manage', static fn (User $user): bool => $user->hasRole('admin'));
         Gate::define('vps.plan_change.request', static fn (User $user): bool => true);
@@ -166,6 +169,23 @@ final class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinutes($decayMinutes, $maxAttempts)
                 ->by($key)
+                ->response(static function (Request $request, array $headers): JsonResponse {
+                    $retryAfter = Cast::int($headers['Retry-After'] ?? 60, 60);
+
+                    return response()->json([
+                        'message' => __('messages.vm.rate_limit_exceeded', ['seconds' => $retryAfter]),
+                        'retry_after' => $retryAfter,
+                    ], 429, $headers);
+                });
+        });
+
+        // Configure named rate limiter for per-instance post-creation password resets (5/hour/instance)
+        RateLimiter::for('vm-access-password-reset', static function (Request $request): Limit {
+            $vm = $request->route('virtualMachine');
+            $vmKey = $vm instanceof VirtualMachine ? (string) $vm->id : Cast::string($vm);
+
+            return Limit::perHour(5)
+                ->by('vm:'.$vmKey)
                 ->response(static function (Request $request, array $headers): JsonResponse {
                     $retryAfter = Cast::int($headers['Retry-After'] ?? 60, 60);
 

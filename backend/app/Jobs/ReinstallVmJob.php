@@ -6,6 +6,7 @@ namespace App\Jobs;
 
 use App\Enums\NetworkStatus;
 use App\Enums\QueueName;
+use App\Enums\Vm\AccessStatus;
 use App\Jobs\Concerns\InteractsWithHypervisorNetwork;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\HypervisorManager;
@@ -14,6 +15,7 @@ use App\States\Vm\Deleting;
 use App\States\Vm\Failed;
 use App\States\Vm\Provisioning;
 use App\States\Vm\Running;
+use App\Support\Cast;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -56,13 +58,9 @@ final class ReinstallVmJob implements ShouldQueue
         return now()->addSeconds(is_numeric($deadline) ? (int) $deadline : 900);
     }
 
-    /**
-     * @param  array<string, mixed>|string|null  $cloudInit
-     */
     public function __construct(
-        public readonly VirtualMachine $vm,
+        public readonly int $vmId,
         public readonly ?string $osImage = null,
-        public readonly array|string|null $cloudInit = null,
     ) {
         $this->onQueue(QueueName::Heavy);
     }
@@ -75,7 +73,7 @@ final class ReinstallVmJob implements ShouldQueue
     public function middleware(): array
     {
         return [
-            (new WithoutOverlapping("vm:{$this->vm->id}"))
+            (new WithoutOverlapping("vm:{$this->vmId}"))
                 ->releaseAfter(10)
                 ->expireAfter(300),
         ];
@@ -86,37 +84,42 @@ final class ReinstallVmJob implements ShouldQueue
      */
     public function handle(HypervisorManager $manager): void
     {
-        Log::info(sprintf('Processing reinstallation step for VM #%d (%s)', $this->vm->id, $this->vm->name));
-
-        $lock = Cache::lock("vm:{$this->vm->id}", 30);
+        $lock = Cache::lock("vm:{$this->vmId}", 30);
 
         $lock->block(10, function () use ($manager): void {
-            $this->vm->refresh();
+            $vm = VirtualMachine::query()->find($this->vmId);
+            if ($vm === null) {
+                Log::info(sprintf('Skipping ReinstallVmJob for missing VM #%d', $this->vmId));
 
-            // Return immediately if the VM is being deleted or has been deleted
-            if ($this->vm->status->equals(Deleting::class, Deleted::class)) {
                 return;
             }
 
-            $meta = is_array($this->vm->metadata) ? $this->vm->metadata : [];
+            Log::info(sprintf('Processing reinstallation step for VM #%d (%s)', $vm->id, $vm->name));
+
+            // Return immediately if the VM is being deleted or has been deleted
+            if ($vm->status->equals(Deleting::class, Deleted::class)) {
+                return;
+            }
+
+            $meta = is_array($vm->metadata) ? $vm->metadata : [];
             $reinstallInProgress = ($meta['reinstall_in_progress'] ?? false) === true;
 
             // If reinstallation was already initiated and VM is Failed, stop processing
-            if ($reinstallInProgress && $this->vm->status->equals(Failed::class)) {
+            if ($reinstallInProgress && $vm->status->equals(Failed::class)) {
                 return;
             }
 
             // If reinstallation was already initiated and VM has finished reinstallation
-            if ($reinstallInProgress && $this->vm->status->equals(Running::class) && $this->areAllRequestedNetworkFamiliesTerminal($this->vm)) {
+            if ($reinstallInProgress && $vm->status->equals(Running::class) && $this->areAllRequestedNetworkFamiliesTerminal($vm)) {
                 return;
             }
 
-            $driver = $manager->driverForVm($this->vm);
+            $driver = $manager->driverForVm($vm);
 
             // Step 0: Initial run - delete existing hypervisor instance, update configs, and transition state
             if (! $reinstallInProgress) {
                 try {
-                    $driver->deleteInstance($this->vm);
+                    $driver->deleteInstance($vm);
                 } catch (Throwable $e) {
                     if ($this->isTransient($e)) {
                         throw $e;
@@ -124,58 +127,46 @@ final class ReinstallVmJob implements ShouldQueue
 
                     Log::warning(sprintf(
                         'ReinstallVmJob: deleteInstance ignored error for VM #%d (%s): %s',
-                        $this->vm->id,
-                        $this->vm->name,
+                        $vm->id,
+                        $vm->name,
                         $e->getMessage()
                     ));
                 }
 
                 if ($this->osImage !== null && $this->osImage !== '') {
-                    $this->vm->os_image = $this->osImage;
+                    $vm->os_image = $this->osImage;
                 }
 
-                if ($this->cloudInit !== null) {
-                    if (is_array($this->cloudInit)) {
-                        $this->vm->cloud_init = $this->cloudInit;
-                    } else {
-                        /** @var mixed $decoded */
-                        $decoded = json_decode($this->cloudInit, true);
-                        /** @var array<string, mixed> $cloudInitData */
-                        $cloudInitData = is_array($decoded) ? $decoded : ['user-data' => $this->cloudInit];
-                        $this->vm->cloud_init = $cloudInitData;
-                    }
-                }
-
-                $meta = is_array($this->vm->metadata) ? $this->vm->metadata : [];
+                $meta = is_array($vm->metadata) ? $vm->metadata : [];
                 $meta['reinstall_in_progress'] = true;
-                $this->vm->metadata = $meta;
+                $vm->metadata = $meta;
 
-                $this->vm->network_wait_started_at = null;
-                $this->vm->ipv6_network_wait_started_at = null;
-                $this->vm->network_status = NetworkStatus::Assigned;
-                $this->vm->ipv6_network_status = ($this->vm->ipv6_address !== null || $this->vm->ipv6Allocation()->exists())
+                $vm->network_wait_started_at = null;
+                $vm->ipv6_network_wait_started_at = null;
+                $vm->network_status = NetworkStatus::Assigned;
+                $vm->ipv6_network_status = ($vm->ipv6_address !== null || $vm->ipv6Allocation()->exists())
                     ? NetworkStatus::Assigned
                     : null;
 
-                if (! $this->vm->status->equals(Provisioning::class)) {
-                    $this->vm->status->transitionTo(Provisioning::class);
+                if (! $vm->status->equals(Provisioning::class)) {
+                    $vm->status->transitionTo(Provisioning::class);
                 }
 
-                $this->vm->save();
+                $vm->save();
             }
 
             // Step 1: Create instance ONLY when the driver reports it does not exist ('Unknown')
-            $status = $driver->getInstanceStatus($this->vm);
+            $status = $driver->getInstanceStatus($vm);
             $justCreated = false;
             if ($status === 'Unknown') {
                 try {
-                    $created = $driver->createInstance($this->vm);
+                    $created = $driver->createInstance($vm);
                     if (! $created) {
                         $driverError = method_exists($driver, 'getLastError') ? $driver->getLastError() : null;
                         $reason = is_string($driverError) && $driverError !== ''
                             ? sprintf('Hypervisor rejected instance creation during reinstall: %s', $driverError)
                             : 'Hypervisor rejected instance creation during reinstall.';
-                        $this->failVm($reason);
+                        $this->failVm($vm, $reason);
 
                         return;
                     }
@@ -185,23 +176,23 @@ final class ReinstallVmJob implements ShouldQueue
                         throw $e;
                     }
 
-                    $this->failVm($e->getMessage());
+                    $this->failVm($vm, $e->getMessage());
 
                     return;
                 }
             }
 
             // Step 2: Start instance only if it is not running
-            $status = $justCreated ? 'Stopped' : $driver->getInstanceStatus($this->vm);
+            $status = $justCreated ? 'Stopped' : $driver->getInstanceStatus($vm);
             if ($status !== 'Running') {
                 try {
-                    $started = $driver->startInstance($this->vm);
+                    $started = $driver->startInstance($vm);
                     if (! $started) {
                         $driverError = method_exists($driver, 'getLastError') ? $driver->getLastError() : null;
                         $reason = is_string($driverError) && $driverError !== ''
                             ? sprintf('Hypervisor rejected instance startup during reinstall: %s', $driverError)
                             : 'Hypervisor rejected instance startup during reinstall.';
-                        $this->failVm($reason);
+                        $this->failVm($vm, $reason);
 
                         return;
                     }
@@ -210,85 +201,98 @@ final class ReinstallVmJob implements ShouldQueue
                         throw $e;
                     }
 
-                    $this->failVm($e->getMessage());
+                    $this->failVm($vm, $e->getMessage());
 
                     return;
                 }
             }
 
             // Step 3: await_network - check observed IP per family on instance state
-            $state = $driver->getInstanceState($this->vm);
-            $ipv4Allocation = $this->vm->ipv4Allocation()->first();
-            $ipv6Allocation = $this->vm->ipv6Allocation()->first();
+            $state = $driver->getInstanceState($vm);
+            $ipv4Allocation = $vm->ipv4Allocation()->first();
+            $ipv6Allocation = $vm->ipv6Allocation()->first();
             /** @var list<int> $allocationIds */
             $allocationIds = array_values(array_filter(
                 [$ipv4Allocation?->id, $ipv6Allocation?->id],
                 static fn (?int $id): bool => $id !== null,
             ));
-            $observation = $this->evaluateNetworkObservation($this->vm, $allocationIds, $state);
+            $observation = $this->evaluateNetworkObservation($vm, $allocationIds, $state);
 
-            $this->applyNetworkObservation($this->vm, $observation);
+            $this->applyNetworkObservation($vm, $observation);
 
             if ($observation['all_terminal']) {
-                $this->completeReinstall();
-                $this->logCompletedNetworkObservation($this->vm, $observation, 'Reinstall');
+                $this->completeReinstall($vm);
+                $this->logCompletedNetworkObservation($vm, $observation, 'Reinstall');
 
                 return;
             }
 
-            if ($this->vm->isDirty()) {
-                $this->vm->save();
+            if ($vm->isDirty()) {
+                $vm->save();
             }
 
             $waitingElapsed = max($observation['ipv4']['elapsed'], $observation['ipv6']['elapsed']);
-            Log::info(sprintf('VM #%d (%s) waiting for network during reinstall (%ds/%ds). Releasing for %ds.', $this->vm->id, $this->vm->name, $waitingElapsed, $observation['wait_limit'], $observation['poll_interval']));
+            Log::info(sprintf('VM #%d (%s) waiting for network during reinstall (%ds/%ds). Releasing for %ds.', $vm->id, $vm->name, $waitingElapsed, $observation['wait_limit'], $observation['poll_interval']));
             $this->release($observation['poll_interval']);
         });
     }
 
     /**
-     * Clear the reinstall flag, transition the VM to Running, and persist per-family network statuses.
+     * Clear the reinstall flag, transition the VM to Running, persist network/access statuses,
+     * and dispatch guest access provisioning for the active credential revision.
      */
-    private function completeReinstall(): void
+    private function completeReinstall(VirtualMachine $vm): void
     {
-        $meta = is_array($this->vm->metadata) ? $this->vm->metadata : [];
+        $meta = is_array($vm->metadata) ? $vm->metadata : [];
         unset($meta['reinstall_in_progress']);
-        $this->vm->metadata = $meta;
-        if (! $this->vm->status->equals(Running::class)) {
-            $this->vm->status->transitionTo(Running::class);
+        $vm->metadata = $meta;
+        if (! $vm->status->equals(Running::class)) {
+            $vm->status->transitionTo(Running::class);
         }
-        $this->vm->save();
+        $vm->access_status = AccessStatus::Pending;
+        $vm->save();
+
+        $credentialRevision = $vm->credential_revision > 0 ? $vm->credential_revision : 1;
+        $provisionId = $vm->latestAccessProvision()
+            ->where('credential_revision', $credentialRevision)
+            ->value('id');
+
+        AccessProvisionJob::dispatch(
+            $vm->id,
+            Cast::intOrNull($provisionId),
+            $credentialRevision,
+        )->afterCommit();
     }
 
     /**
      * Mark VM as Failed with failure_reason in metadata WITHOUT releasing IP allocation.
      */
-    protected function failVm(string $reason): void
+    protected function failVm(VirtualMachine $vm, string $reason): void
     {
         Log::error(sprintf(
             'ReinstallVmJob: Reinstallation failed for VM #%d (%s): %s',
-            $this->vm->id,
-            $this->vm->name,
+            $vm->id,
+            $vm->name,
             $reason
         ));
 
         try {
-            $this->vm->refresh();
-            $existingMeta = is_array($this->vm->metadata) ? $this->vm->metadata : [];
+            $vm->refresh();
+            $existingMeta = is_array($vm->metadata) ? $vm->metadata : [];
             unset($existingMeta['reinstall_in_progress']);
-            $this->vm->metadata = array_merge($existingMeta, [
+            $vm->metadata = array_merge($existingMeta, [
                 'failure_reason' => $reason,
                 'failed_at' => now()->toIso8601String(),
             ]);
-            if (! $this->vm->status->equals(Failed::class)) {
-                $this->vm->status->transitionTo(Failed::class);
+            if (! $vm->status->equals(Failed::class)) {
+                $vm->status->transitionTo(Failed::class);
             }
-            $this->vm->save();
+            $vm->save();
         } catch (Throwable $e) {
             Log::error(sprintf(
                 'ReinstallVmJob: Failed to persist Failed state for VM #%d (%s): %s',
-                $this->vm->id,
-                $this->vm->name,
+                $vm->id,
+                $vm->name,
                 $e->getMessage()
             ));
         }
@@ -299,12 +303,15 @@ final class ReinstallVmJob implements ShouldQueue
      */
     public function failed(?Throwable $exception): void
     {
-        Log::error(sprintf('ReinstallVmJob failed permanently for VM #%d (%s): %s', $this->vm->id, $this->vm->name, $exception?->getMessage() ?? 'Unknown error'), [
-            'exception' => $exception,
-        ]);
+        Log::error(sprintf(
+            'ReinstallVmJob failed permanently for VM #%d [code=reinstall_job_failed, exception=%s]',
+            $this->vmId,
+            $exception !== null ? $exception::class : 'none',
+        ));
 
-        $this->failVm(
-            $exception?->getMessage() ?? 'Reinstallation job deadline or retries exceeded.'
-        );
+        $vm = VirtualMachine::query()->find($this->vmId);
+        if ($vm !== null) {
+            $this->failVm($vm, 'Reinstallation job deadline or retries exceeded.');
+        }
     }
 }

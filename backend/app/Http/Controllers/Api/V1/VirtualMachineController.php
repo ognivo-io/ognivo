@@ -175,19 +175,27 @@ final class VirtualMachineController extends Controller
     /**
      * Provision a new virtual machine or container under quota constraints.
      */
-    #[Post('', name: 'vms.store', middleware: ['throttle:vm-actions', 'idempotency'])]
+    #[Post('', name: 'vms.store', middleware: ['throttle:vm-actions', 'idempotency:redact=generated_password'])]
     public function store(CreateVmRequest $request): JsonResponse
     {
         /** @var User $user */
         $user = $request->user();
 
         $dto = $request->toDTO();
-        $vm = $this->provisioningService->provision($user, $dto->toArray());
+        ['vm' => $vm, 'generated_password' => $generatedPassword] = $this->provisioningService->provisionWithAccess($user, $dto->toArray());
 
-        return response()->json([
+        $payload = [
             'message' => __('messages.vm.provisioning_initiated'),
             'virtual_machine' => new VirtualMachineResource($vm),
-        ], 202);
+        ];
+
+        if ($generatedPassword !== null) {
+            $payload['generated_password'] = $generatedPassword;
+
+            return response()->json($payload, 202)->header('Cache-Control', 'no-store');
+        }
+
+        return response()->json($payload, 202);
     }
 
     /**
@@ -210,16 +218,16 @@ final class VirtualMachineController extends Controller
     }
 
     /**
-     * Dispatch lifecycle actions (start, stop, restart, delete).
+     * Dispatch lifecycle actions (start, stop, restart, delete, reinstall).
      */
-    #[Post('{virtualMachine}/action', name: 'vms.action', middleware: ['throttle:vm-actions'])]
+    #[Post('{virtualMachine}/action', name: 'vms.action', middleware: ['throttle:vm-actions', 'idempotency:redact=generated_password'])]
     public function action(VmActionRequest $request, VirtualMachine $virtualMachine): JsonResponse
     {
         $dto = $request->toDTO();
         /** @var User|null $user */
         $user = $request->user();
 
-        $this->lifecycleService->handleActionRequest(
+        $generatedPassword = $this->lifecycleService->handleActionRequestWithResult(
             $virtualMachine,
             $dto->action,
             $dto->force,
@@ -229,10 +237,19 @@ final class VirtualMachineController extends Controller
             $dto,
         );
 
-        return response()->json([
+        $freshVm = $virtualMachine->fresh(['sshKeys']) ?? $virtualMachine;
+        $payload = [
             'message' => __('messages.vm.action_executed', ['action' => $dto->action]),
-            'virtual_machine' => new VirtualMachineResource($virtualMachine->fresh() ?? $virtualMachine),
-        ]);
+            'virtual_machine' => new VirtualMachineResource($freshVm),
+        ];
+
+        if ($generatedPassword !== null) {
+            $payload['generated_password'] = $generatedPassword;
+
+            return response()->json($payload)->header('Cache-Control', 'no-store');
+        }
+
+        return response()->json($payload);
     }
 
     /**
