@@ -27,6 +27,7 @@ use Override;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Collection<int, Host> $hosts
+ * @property-read Collection<int, ImageTypeProfile> $profiles
  * @property-read Collection<int, VirtualMachine> $virtualMachines
  */
 final class Image extends Model
@@ -90,6 +91,32 @@ final class Image extends Model
     public function hosts(): BelongsToMany
     {
         return $this->belongsToMany(Host::class, 'host_image')->withTimestamps();
+    }
+
+    /**
+     * Instance-type capability profiles associated with this image.
+     *
+     * @return HasMany<ImageTypeProfile, $this>
+     */
+    public function profiles(): HasMany
+    {
+        return $this->hasMany(ImageTypeProfile::class);
+    }
+
+    /**
+     * Retrieve the capability profile for the given instance type ('container' or 'virtual-machine'/'vm').
+     */
+    public function profileForType(string $instanceType): ?ImageTypeProfile
+    {
+        $normalized = $instanceType === 'vm' ? 'virtual-machine' : $instanceType;
+
+        if ($this->relationLoaded('profiles')) {
+            return $this->profiles->first(
+                static fn (ImageTypeProfile $profile): bool => $profile->instance_type === $normalized
+            );
+        }
+
+        return $this->profiles()->where('instance_type', $normalized)->first();
     }
 
     /**

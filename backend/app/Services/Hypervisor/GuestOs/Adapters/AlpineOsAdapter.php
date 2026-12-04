@@ -8,6 +8,7 @@ use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\GuestAddress;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
+use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Override;
 use Symfony\Component\Yaml\Yaml;
 
@@ -201,5 +202,53 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
         ];
 
         return "#cloud-config\n".Yaml::dump($data, inline: 10, indent: 2);
+    }
+
+    #[Override]
+    public function sshInstallSpec(): SshInstallSpec
+    {
+        return new SshInstallSpec(
+            packages: ['openssh', 'sudo'],
+            installCommands: ['apk add --no-cache openssh'],
+            enableStartCommands: ['rc-update add sshd default', 'rc-service sshd start'],
+            verifyCommand: 'rc-service sshd status',
+            cloudInitRuncmd: ['rc-update add sshd default', 'rc-service sshd start'],
+        );
+    }
+
+    #[Override]
+    public function sudoGroup(): string
+    {
+        return 'wheel';
+    }
+
+    #[Override]
+    public function sudoPackage(): string
+    {
+        return 'sudo';
+    }
+
+    /**
+     * @return list<string>
+     */
+    #[Override]
+    public function sudoInstallCommands(): array
+    {
+        return ['apk update && apk add --no-cache sudo'];
+    }
+
+    /**
+     * @return list<string>
+     */
+    #[Override]
+    public function userCreateCommand(string $username, string $sudoGroup): array
+    {
+        $safeUser = preg_match('/^[a-zA-Z0-9_.-]+$/', $username) === 1 ? $username : escapeshellarg($username);
+        $safeGroup = preg_match('/^[a-zA-Z0-9_.-]+$/', $sudoGroup) === 1 ? $sudoGroup : escapeshellarg($sudoGroup);
+
+        return [
+            sprintf('adduser -D -s /bin/sh %s', $safeUser),
+            sprintf('addgroup %s %s', $safeUser, $safeGroup),
+        ];
     }
 }

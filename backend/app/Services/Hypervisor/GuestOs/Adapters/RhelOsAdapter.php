@@ -7,6 +7,7 @@ namespace App\Services\Hypervisor\GuestOs\Adapters;
 use App\Support\Cast;
 use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
+use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Override;
 use Symfony\Component\Yaml\Yaml;
 
@@ -176,5 +177,26 @@ final class RhelOsAdapter extends AbstractLinuxCloudInitOsAdapter
         ];
 
         return "#cloud-config\n".Yaml::dump($data, inline: 10, indent: 2, flags: Yaml::DUMP_MULTI_LINE_LITERAL_BLOCK);
+    }
+
+    #[Override]
+    public function sshInstallSpec(): SshInstallSpec
+    {
+        return new SshInstallSpec(
+            packages: ['openssh-server'],
+            installCommands: ['dnf install -y openssh-server'],
+            enableStartCommands: ['systemctl enable --now sshd'],
+            verifyCommand: 'systemctl is-active --quiet sshd',
+            cloudInitRuncmd: ['systemctl enable --now sshd'],
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    #[Override]
+    public function sudoInstallCommands(): array
+    {
+        return ['dnf install -y sudo'];
     }
 }

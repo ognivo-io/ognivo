@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Adapters;
 
+use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Override;
 
 /**
@@ -34,5 +35,20 @@ final class ArchOsAdapter extends AbstractLinuxCloudInitOsAdapter
         }
 
         return [];
+    }
+
+    #[Override]
+    public function sshInstallSpec(): ?SshInstallSpec
+    {
+        return null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    #[Override]
+    public function sudoInstallCommands(): array
+    {
+        return ['pacman -Sy --noconfirm sudo'];
     }
 }

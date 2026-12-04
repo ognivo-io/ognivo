@@ -410,7 +410,7 @@ final class GuestOsResolverTest extends TestCase
             mac: '02:54:00:00:00:24',
             instanceType: 'virtual-machine',
             mode: 'bridged',
-            addresses: [new GuestAddress(4, '10.241.79.50', 24, '10.241.79.1', false)],
+            addresses: [new GuestAddress(4, '198.51.100.50', 24, '198.51.100.1', false)],
             dnsServers: ['1.1.1.1'],
         ));
         $this->assertNotNull($subnetYaml);
@@ -423,10 +423,10 @@ final class GuestOsResolverTest extends TestCase
         $this->assertIsArray($vtnet0Subnet);
         $this->assertArrayNotHasKey('match', $vtnet0Subnet);
         $this->assertArrayNotHasKey('set-name', $vtnet0Subnet);
-        $this->assertSame(['10.241.79.50/24'], $vtnet0Subnet['addresses'] ?? null);
-        $this->assertSame('10.241.79.1', $vtnet0Subnet['gateway4'] ?? null);
+        $this->assertSame(['198.51.100.50/24'], $vtnet0Subnet['addresses'] ?? null);
+        $this->assertSame('198.51.100.1', $vtnet0Subnet['gateway4'] ?? null);
         $this->assertSame([
-            ['to' => '0.0.0.0/0', 'via' => '10.241.79.1'],
+            ['to' => '0.0.0.0/0', 'via' => '198.51.100.1'],
         ], $vtnet0Subnet['routes'] ?? null);
         $this->assertSame(['addresses' => ['1.1.1.1']], $vtnet0Subnet['nameservers'] ?? null);
 
@@ -558,5 +558,121 @@ final class GuestOsResolverTest extends TestCase
         $this->assertSame($expectedVmConfig, $adapter->extraInstanceConfig('virtual-machine'));
         $this->assertSame([], $adapter->extraInstanceConfig('container'));
         $this->assertArrayNotHasKey('migration.stateful', $adapter->extraInstanceConfig('virtual-machine'));
+    }
+
+    public function test_resolve_known_returns_null_for_unknown_images_while_resolve_falls_back_to_ubuntu(): void
+    {
+        foreach (['unknown/os', 'unknown-distro', '', null, new Image(['name' => 'custom/os'])] as $unknown) {
+            $this->assertNull($this->resolver->resolveKnown($unknown));
+            $this->assertInstanceOf(UbuntuOsAdapter::class, $this->resolver->resolve($unknown));
+        }
+
+        foreach (['ubuntu/24.04', 'linuxmint/22', 'pop-os/24.04', 'pop_os/24.04'] as $ubuntuFamily) {
+            $this->assertInstanceOf(UbuntuOsAdapter::class, $this->resolver->resolveKnown($ubuntuFamily));
+        }
+
+        $this->assertInstanceOf(DebianOsAdapter::class, $this->resolver->resolveKnown('debian/12/cloud'));
+        $this->assertInstanceOf(AlpineOsAdapter::class, $this->resolver->resolveKnown('alpine/3.20'));
+        $this->assertInstanceOf(RhelOsAdapter::class, $this->resolver->resolveKnown('almalinux/9'));
+        $this->assertInstanceOf(ArchOsAdapter::class, $this->resolver->resolveKnown('archlinux'));
+        $this->assertInstanceOf(SuseOsAdapter::class, $this->resolver->resolveKnown('opensuse/15.6'));
+        $this->assertInstanceOf(GentooOsAdapter::class, $this->resolver->resolveKnown('gentoo/current'));
+        $this->assertInstanceOf(BsdOsAdapter::class, $this->resolver->resolveKnown('freebsd/14.1'));
+    }
+
+    public function test_suggest_default_user_for_variants_sources_and_unknown_images(): void
+    {
+        $this->assertSame('root', $this->resolver->suggestDefaultUser('ubuntu/24.04', 'default'));
+        $this->assertSame('root', $this->resolver->suggestDefaultUser('ubuntu/24.04/default'));
+        $this->assertSame('root', $this->resolver->suggestDefaultUser('debian/12', 'default'));
+        $this->assertSame('root', $this->resolver->suggestDefaultUser('rockylinux/9', 'default', 'https://images.linuxcontainers.org'));
+
+        $this->assertSame('ubuntu', $this->resolver->suggestDefaultUser('ubuntu/24.04', 'cloud'));
+        $this->assertSame('ubuntu', $this->resolver->suggestDefaultUser('ubuntu/24.04/cloud'));
+        $this->assertSame('debian', $this->resolver->suggestDefaultUser('debian/12', 'cloud'));
+        $this->assertSame('debian', $this->resolver->suggestDefaultUser('debian/12/cloud'));
+        $this->assertSame('alpine', $this->resolver->suggestDefaultUser('alpine/3.20', 'cloud'));
+        $this->assertSame('almalinux', $this->resolver->suggestDefaultUser('almalinux/9', 'cloud'));
+
+        $this->assertSame(
+            'cloud-user',
+            $this->resolver->suggestDefaultUser('rockylinux/9', 'cloud', 'https://images.linuxcontainers.org'),
+        );
+        $this->assertSame('rocky', $this->resolver->suggestDefaultUser('rockylinux/9', 'cloud'));
+        $this->assertSame(
+            'rocky',
+            $this->resolver->suggestDefaultUser('rockylinux/9', 'cloud', 'https://dl.rockylinux.org'),
+        );
+
+        $this->assertSame(
+            'ubuntu',
+            $this->resolver->suggestDefaultUser('ubuntu/24.04', null, 'https://cloud-images.ubuntu.com/releases'),
+        );
+        $this->assertNull($this->resolver->suggestDefaultUser('ubuntu/24.04'));
+        $this->assertNull($this->resolver->suggestDefaultUser('debian/12'));
+
+        $this->assertNull($this->resolver->suggestDefaultUser('unknown/os'));
+        $this->assertNull($this->resolver->suggestDefaultUser('unknown/os', 'cloud'));
+        $this->assertNull($this->resolver->suggestDefaultUser('unknown/os', 'default'));
+        $this->assertNull($this->resolver->suggestDefaultUser('', 'cloud'));
+    }
+
+    public function test_adapters_expose_sudo_group_package_install_commands_and_user_create_commands(): void
+    {
+        $debian = new DebianOsAdapter;
+        $this->assertSame('sudo', $debian->sudoGroup());
+        $this->assertSame('sudo', $debian->sudoPackage());
+        $this->assertSame([
+            'DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update && DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y sudo',
+        ], $debian->sudoInstallCommands());
+        $this->assertSame(['useradd -m -s /bin/bash -G sudo debian'], $debian->userCreateCommand('debian', $debian->sudoGroup()));
+        $this->assertSame(['openssh-server', 'sudo'], $debian->sshInstallSpec()->packages);
+
+        $ubuntu = new UbuntuOsAdapter;
+        $this->assertSame('sudo', $ubuntu->sudoGroup());
+        $this->assertSame('sudo', $ubuntu->sudoPackage());
+        $this->assertSame($debian->sudoInstallCommands(), $ubuntu->sudoInstallCommands());
+        $this->assertSame(['useradd -m -s /bin/bash -G sudo ubuntu'], $ubuntu->userCreateCommand('ubuntu', $ubuntu->sudoGroup()));
+        $this->assertSame(['openssh-server', 'sudo'], $ubuntu->sshInstallSpec()->packages);
+
+        $alpine = new AlpineOsAdapter;
+        $this->assertSame('wheel', $alpine->sudoGroup());
+        $this->assertSame('sudo', $alpine->sudoPackage());
+        $this->assertSame(['apk update && apk add --no-cache sudo'], $alpine->sudoInstallCommands());
+        $this->assertSame([
+            'adduser -D -s /bin/sh alpine',
+            'addgroup alpine wheel',
+        ], $alpine->userCreateCommand('alpine', $alpine->sudoGroup()));
+        $this->assertSame(['openssh', 'sudo'], $alpine->sshInstallSpec()->packages);
+
+        $rhel = new RhelOsAdapter('rocky');
+        $this->assertSame('wheel', $rhel->sudoGroup());
+        $this->assertSame('sudo', $rhel->sudoPackage());
+        $this->assertSame(['dnf install -y sudo'], $rhel->sudoInstallCommands());
+        $this->assertSame(['useradd -m -s /bin/bash -G wheel rocky'], $rhel->userCreateCommand('rocky', $rhel->sudoGroup()));
+
+        $arch = new ArchOsAdapter;
+        $this->assertSame('wheel', $arch->sudoGroup());
+        $this->assertSame('sudo', $arch->sudoPackage());
+        $this->assertSame(['pacman -Sy --noconfirm sudo'], $arch->sudoInstallCommands());
+        $this->assertSame(['useradd -m -s /bin/bash -G wheel arch'], $arch->userCreateCommand('arch', $arch->sudoGroup()));
+
+        $suse = new SuseOsAdapter;
+        $this->assertSame('wheel', $suse->sudoGroup());
+        $this->assertSame('sudo', $suse->sudoPackage());
+        $this->assertSame(['zypper --non-interactive install -y sudo'], $suse->sudoInstallCommands());
+        $this->assertSame(['useradd -m -s /bin/bash -G wheel opensuse'], $suse->userCreateCommand('opensuse', $suse->sudoGroup()));
+
+        $gentoo = new GentooOsAdapter;
+        $this->assertSame('wheel', $gentoo->sudoGroup());
+        $this->assertNull($gentoo->sudoPackage());
+        $this->assertSame([], $gentoo->sudoInstallCommands());
+        $this->assertSame(['useradd -m -s /bin/bash -G wheel gentoo'], $gentoo->userCreateCommand('gentoo', $gentoo->sudoGroup()));
+
+        $bsd = new BsdOsAdapter;
+        $this->assertSame('wheel', $bsd->sudoGroup());
+        $this->assertNull($bsd->sudoPackage());
+        $this->assertSame([], $bsd->sudoInstallCommands());
+        $this->assertSame(['pw useradd -n freebsd -m -s /bin/sh -G wheel'], $bsd->userCreateCommand('freebsd', $bsd->sudoGroup()));
     }
 }

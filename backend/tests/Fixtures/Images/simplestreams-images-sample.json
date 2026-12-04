@@ -1,0 +1,535 @@
+{
+    "content_id": "images",
+    "datatype": "image-downloads",
+    "format": "products:1.0",
+    "products": {
+        "debian:bookworm:amd64:default": {
+            "aliases": "debian/bookworm/default,debian/12/default,debian/bookworm,debian/12",
+            "arch": "amd64",
+            "os": "Debian",
+            "release": "bookworm",
+            "release_title": "bookworm",
+            "requirements": {},
+            "variant": "default",
+            "versions": {
+                "20261203_05:24": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "90dba0fdec37baed27599dbf65d3b458992af9b33f6a56a249bd112c8d71fcee",
+                            "size": 696,
+                            "path": "images/debian/bookworm/amd64/default/20261203_05:24/incus.tar.xz",
+                            "combined_sha256": "e155d273d7371ec9e1fa14a9069c2bd8635a3fbc9e837e477f7317e9e88db023",
+                            "combined_rootxz_sha256": "e155d273d7371ec9e1fa14a9069c2bd8635a3fbc9e837e477f7317e9e88db023",
+                            "combined_squashfs_sha256": "a5453539d4756bce21ae57046f4a21b901dc61dcc87bed793b4229d42256234e",
+                            "combined_disk-kvm-img_sha256": "d7ebbdd08e8869eddeec43108c6ea44b6c9249e7d4ded5cd98fca9ce7179049e"
+                        },
+                        "root.tar.xz": {
+                            "ftype": "root.tar.xz",
+                            "sha256": "40ca7521e851ef9235b7ae4688093583c1837b83143d448632f7504be730f0ec",
+                            "size": 98764160,
+                            "path": "images/debian/bookworm/amd64/default/20261203_05:24/rootfs.tar.xz"
+                        },
+                        "root.squashfs": {
+                            "ftype": "squashfs",
+                            "sha256": "d3cab1e1cfa3fcec6533212162843753d3815f87da1d649357c69bb393adde28",
+                            "size": 111554560,
+                            "path": "images/debian/bookworm/amd64/default/20261203_05:24/rootfs.squashfs"
+                        },
+                        "disk.qcow2": {
+                            "ftype": "disk-kvm.img",
+                            "sha256": "a607e38fa74e6c122934c4a98a3fd05f2ef8e58da36353c31e22401e7935b062",
+                            "size": 376723456,
+                            "path": "images/debian/bookworm/amd64/default/20261203_05:24/disk.qcow2"
+                        },
+                        "root.20261202_05:30.vcdiff": {
+                            "ftype": "squashfs.vcdiff",
+                            "sha256": "fc6a014e56861db8aa4dc1318007e40d181af348942a52786b46ba5297dfb8ca",
+                            "size": 762650,
+                            "path": "images/debian/bookworm/amd64/default/20261203_05:24/delta-20261202_05:30.vcdiff",
+                            "delta_base": "20261202_05:30"
+                        }
+                    }
+                }
+            }
+        },
+        "debian:bookworm:amd64:cloud": {
+            "aliases": "debian/bookworm/cloud,debian/12/cloud",
+            "arch": "amd64",
+            "os": "Debian",
+            "release": "bookworm",
+            "release_title": "bookworm",
+            "requirements": {},
+            "variant": "cloud",
+            "versions": {
+                "20261203_05:24": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "7a5909f9a6af5284cacf15ea481e8863263b038bdc3210813e34bcd78070fd62",
+                            "size": 1208,
+                            "path": "images/debian/bookworm/amd64/cloud/20261203_05:24/incus.tar.xz",
+                            "combined_sha256": "152c6a47f627c55f6eb47901b89ced0b3ea2d59f461307675cfcab60fa6da4fc",
+                            "combined_rootxz_sha256": "152c6a47f627c55f6eb47901b89ced0b3ea2d59f461307675cfcab60fa6da4fc",
+                            "combined_squashfs_sha256": "5dac79587a1832dfdc6abef95453421ea84695334bc205f7a8a29a43744bcf6f",
+                            "combined_disk-kvm-img_sha256": "14b913b83a538bd7a43f54d8d63abc821593790886462a91cf5ac189a4090fb7"
+                        },
+                        "root.tar.xz": {
+                            "ftype": "root.tar.xz",
+                            "sha256": "573a2f028e7496eb7b6f875efdebaffda709d1c4f37e6fe545eb889a37365a6b",
+                            "size": 128228228,
+                            "path": "images/debian/bookworm/amd64/cloud/20261203_05:24/rootfs.tar.xz"
+                        },
+                        "root.squashfs": {
+                            "ftype": "squashfs",
+                            "sha256": "fffd5890b9d271b9fa0397505f767874af83029a8b9a437fb39910f38f6d1776",
+                            "size": 144728064,
+                            "path": "images/debian/bookworm/amd64/cloud/20261203_05:24/rootfs.squashfs"
+                        },
+                        "disk.qcow2": {
+                            "ftype": "disk-kvm.img",
+                            "sha256": "6a2b7f31dba7ee621384f4fbe28fff6dcbbc4f3c8fb5eaa57b25531d74489fc4",
+                            "size": 414061568,
+                            "path": "images/debian/bookworm/amd64/cloud/20261203_05:24/disk.qcow2"
+                        },
+                        "root.20261202_05:35.vcdiff": {
+                            "ftype": "squashfs.vcdiff",
+                            "sha256": "168f5d425749606f7e2d43ef35b410734ac4a93c65b5974b1d59fdf78854abb9",
+                            "size": 856789,
+                            "path": "images/debian/bookworm/amd64/cloud/20261203_05:24/delta-20261202_05:35.vcdiff",
+                            "delta_base": "20261202_05:35"
+                        }
+                    }
+                }
+            }
+        },
+        "ubuntu:noble:amd64:default": {
+            "aliases": "ubuntu/noble/default,ubuntu/24.04/default,ubuntu/noble,ubuntu/24.04",
+            "arch": "amd64",
+            "os": "Ubuntu",
+            "release": "noble",
+            "release_title": "noble",
+            "requirements": {
+                "cgroup": "v2"
+            },
+            "variant": "default",
+            "versions": {
+                "20261203_07:42": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "144f209a8e7a39ae9e785d0b0a5991a42760ae5ef142150091925d00c0d5f7ac",
+                            "size": 684,
+                            "path": "images/ubuntu/noble/amd64/default/20261203_07:42/incus.tar.xz",
+                            "combined_sha256": "c7ce7f44551b5eacf4e7f5d02b2f2c4203951dd4502c7d86e88cef806eaba5b4",
+                            "combined_rootxz_sha256": "c7ce7f44551b5eacf4e7f5d02b2f2c4203951dd4502c7d86e88cef806eaba5b4",
+                            "combined_squashfs_sha256": "afa7339f0b6fd83819cba8bf95d0a17911c0ac4ce3eac126fbe7c71981e5cd63",
+                            "combined_disk-kvm-img_sha256": "996232ec0700b2ce79b9fb473948656c58942841c4b47780faeb3ac1ab88206d"
+                        },
+                        "root.tar.xz": {
+                            "ftype": "root.tar.xz",
+                            "sha256": "69b17cc988f18e7aa0733e75652359beb31c01a2e28abe6e7ca54cda994c984e",
+                            "size": 130653384,
+                            "path": "images/ubuntu/noble/amd64/default/20261203_07:42/rootfs.tar.xz"
+                        },
+                        "root.squashfs": {
+                            "ftype": "squashfs",
+                            "sha256": "47e8739905b6721a7706645d03f19bebd8a91eb6a248583bad2158c0276ca3b2",
+                            "size": 142237696,
+                            "path": "images/ubuntu/noble/amd64/default/20261203_07:42/rootfs.squashfs"
+                        },
+                        "disk.qcow2": {
+                            "ftype": "disk-kvm.img",
+                            "sha256": "1f7b3e438dff3f832365f6d84f2897fd7b2199e907fc7e2fab97f735fce53793",
+                            "size": 307897856,
+                            "path": "images/ubuntu/noble/amd64/default/20261203_07:42/disk.qcow2"
+                        },
+                        "root.20261202_07:42.vcdiff": {
+                            "ftype": "squashfs.vcdiff",
+                            "sha256": "df5d15d0dcd634a6c5fbf0d0d3645572c1efcc53e3904c8e9987e235975c6cef",
+                            "size": 18496052,
+                            "path": "images/ubuntu/noble/amd64/default/20261203_07:42/delta-20261202_07:42.vcdiff",
+                            "delta_base": "20261202_07:42"
+                        }
+                    }
+                }
+            }
+        },
+        "ubuntu:noble:amd64:cloud": {
+            "aliases": "ubuntu/noble/cloud,ubuntu/24.04/cloud",
+            "arch": "amd64",
+            "os": "Ubuntu",
+            "release": "noble",
+            "release_title": "noble",
+            "requirements": {
+                "cgroup": "v2"
+            },
+            "variant": "cloud",
+            "versions": {
+                "20261203_07:42": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "c0afee47b33f76e6f029d0c6e6bba931ee7997987b9664652eca952ea721a102",
+                            "size": 1168,
+                            "path": "images/ubuntu/noble/amd64/cloud/20261203_07:42/incus.tar.xz",
+                            "combined_sha256": "993c9521891e1dcbee6f6e78c70f87d47718ba81da860d8d1c9a46b5ef90b853",
+                            "combined_rootxz_sha256": "993c9521891e1dcbee6f6e78c70f87d47718ba81da860d8d1c9a46b5ef90b853",
+                            "combined_squashfs_sha256": "929edacc0c2f3fb4b55027e2819decbc392070887e6157d1235baf11c012277a",
+                            "combined_disk-kvm-img_sha256": "8cab78c8efa23136b38ef2e216834a465f9bf4d5be4025f1059b3333f0440d76"
+                        },
+                        "root.tar.xz": {
+                            "ftype": "root.tar.xz",
+                            "sha256": "3011a9698f1a616116f2494296e7b8266894dcbe8b5e954c92443345eda15372",
+                            "size": 158074108,
+                            "path": "images/ubuntu/noble/amd64/cloud/20261203_07:42/rootfs.tar.xz"
+                        },
+                        "root.squashfs": {
+                            "ftype": "squashfs",
+                            "sha256": "4ccb795a0e6c0c6d19bfd3ab1b0fa17d2ba25911d1c0ff766813d1979baecff1",
+                            "size": 171081728,
+                            "path": "images/ubuntu/noble/amd64/cloud/20261203_07:42/rootfs.squashfs"
+                        },
+                        "disk.qcow2": {
+                            "ftype": "disk-kvm.img",
+                            "sha256": "1c404e18d6ea2f42f8ca32f8788d40f7d4cabad2d5f3544b5515c64fd0efcb48",
+                            "size": 344827392,
+                            "path": "images/ubuntu/noble/amd64/cloud/20261203_07:42/disk.qcow2"
+                        },
+                        "root.20261202_07:42.vcdiff": {
+                            "ftype": "squashfs.vcdiff",
+                            "sha256": "0f43db3257c05aa4b98570d2862facc0581d4c5bb77a7b2b465b262ccaf1621b",
+                            "size": 21282676,
+                            "path": "images/ubuntu/noble/amd64/cloud/20261203_07:42/delta-20261202_07:42.vcdiff",
+                            "delta_base": "20261202_07:42"
+                        }
+                    }
+                }
+            }
+        },
+        "ubuntu:noble:amd64:desktop": {
+            "aliases": "ubuntu/noble/desktop,ubuntu/24.04/desktop",
+            "arch": "amd64",
+            "os": "Ubuntu",
+            "release": "noble",
+            "release_title": "noble",
+            "requirements": {
+                "cgroup": "v2"
+            },
+            "variant": "desktop",
+            "versions": {
+                "20261203_07:42": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "62e5c17aff2f5d06f0ecae5a0d60aa7e66893e2e0bf2ddac50b817f273a8c93a",
+                            "size": 704,
+                            "path": "images/ubuntu/noble/amd64/desktop/20261203_07:42/incus.tar.xz",
+                            "combined_disk-kvm-img_sha256": "79b83f016fa9629393fb57c394b6189242a83f59175f61eac3639446aea7545a"
+                        },
+                        "disk.qcow2": {
+                            "ftype": "disk-kvm.img",
+                            "sha256": "fc75c094cbc1d1e5d7d62080189749147bb239f177a3d1e55e68a69cdc3aa5fb",
+                            "size": 1187405312,
+                            "path": "images/ubuntu/noble/amd64/desktop/20261203_07:42/disk.qcow2"
+                        }
+                    }
+                }
+            }
+        },
+        "alpine:3.21:amd64:default": {
+            "aliases": "alpine/3.21/default,alpine/3.21",
+            "arch": "amd64",
+            "os": "Alpine",
+            "release": "3.21",
+            "release_title": "3.21",
+            "requirements": {
+                "secureboot": "false"
+            },
+            "variant": "default",
+            "versions": {
+                "20261109_13:00": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "fe562d23dfe4399760c3a5bf706a534ade800d4d396c7b47a4c8a32458ccc43a",
+                            "size": 888,
+                            "path": "images/alpine/3.21/amd64/default/20261109_13:00/incus.tar.xz",
+                            "combined_sha256": "fbab21c5dacc2a28c470e8e59dbf4efb5f02335ba05e97cd66578f041cfba0bd",
+                            "combined_rootxz_sha256": "fbab21c5dacc2a28c470e8e59dbf4efb5f02335ba05e97cd66578f041cfba0bd",
+                            "combined_squashfs_sha256": "8c525b16dae3981c8e0741ec7e895e52f7a3e11729c912e80e5ad62fb63e8fd0",
+                            "combined_disk-kvm-img_sha256": "9f8d272aac33e8a65994dfb67344ff8b1bb2aba491e50d4cbb50677222c12396"
+                        },
+                        "root.tar.xz": {
+                            "ftype": "root.tar.xz",
+                            "sha256": "e7834a33ea49ab484559225ea2b2a67a403355184768ef2abd5dddc77e7a6e8e",
+                            "size": 3270588,
+                            "path": "images/alpine/3.21/amd64/default/20261109_13:00/rootfs.tar.xz"
+                        },
+                        "root.squashfs": {
+                            "ftype": "squashfs",
+                            "sha256": "871eaf9cc5c0f48777f4c7c5def07f496cfaac113bedf9a834524597a50aaeef",
+                            "size": 3366912,
+                            "path": "images/alpine/3.21/amd64/default/20261109_13:00/rootfs.squashfs"
+                        },
+                        "disk.qcow2": {
+                            "ftype": "disk-kvm.img",
+                            "sha256": "903454c3a08db51dc2c1e95131dc4327ab2501e459ef7dd0f24bad1a4d5cbb29",
+                            "size": 71041024,
+                            "path": "images/alpine/3.21/amd64/default/20261109_13:00/disk.qcow2"
+                        },
+                        "root.20261108_13:00.vcdiff": {
+                            "ftype": "squashfs.vcdiff",
+                            "sha256": "b526c48a8de2af7221702d3e32b6842bd0fc02f32015be8e43ef7e5f379ab62c",
+                            "size": 8130,
+                            "path": "images/alpine/3.21/amd64/default/20261109_13:00/delta-20261108_13:00.vcdiff",
+                            "delta_base": "20261108_13:00"
+                        }
+                    }
+                }
+            }
+        },
+        "alpine:3.21:amd64:cloud": {
+            "aliases": "alpine/3.21/cloud",
+            "arch": "amd64",
+            "os": "Alpine",
+            "release": "3.21",
+            "release_title": "3.21",
+            "requirements": {
+                "secureboot": "false"
+            },
+            "variant": "cloud",
+            "versions": {
+                "20261109_13:00": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "9dbd239e8ba3849be87fed717a29885f5d42e30eb35ffe532171bf6092801ed0",
+                            "size": 1296,
+                            "path": "images/alpine/3.21/amd64/cloud/20261109_13:00/incus.tar.xz",
+                            "combined_sha256": "a1f1f67bd956637718533bd426194fab4f4858d97bc2138bb81fe5b89782253c",
+                            "combined_rootxz_sha256": "a1f1f67bd956637718533bd426194fab4f4858d97bc2138bb81fe5b89782253c",
+                            "combined_squashfs_sha256": "3df97905b89fabffeef62d797b92e2b693cd2fff166309bead4f254614497275",
+                            "combined_disk-kvm-img_sha256": "63489972d5c7c120e2902d77e3aed48fd32a0f96e43a44c8fee91ccba0a91e33"
+                        },
+                        "root.tar.xz": {
+                            "ftype": "root.tar.xz",
+                            "sha256": "f2d6f490dcd20ac72f753ac1c3e85989432ed88427aeade17fcef6f389fd4aa2",
+                            "size": 19008532,
+                            "path": "images/alpine/3.21/amd64/cloud/20261109_13:00/rootfs.tar.xz"
+                        },
+                        "root.squashfs": {
+                            "ftype": "squashfs",
+                            "sha256": "cdb9708647b3e42d8eec0d18b95e962620d2f32d524d8db35617d66abe64b880",
+                            "size": 20185088,
+                            "path": "images/alpine/3.21/amd64/cloud/20261109_13:00/rootfs.squashfs"
+                        },
+                        "disk.qcow2": {
+                            "ftype": "disk-kvm.img",
+                            "sha256": "42d9b0282f7bdc2cb5a15f78d8b29fd302cc051b199cf341d2bc8567f396242e",
+                            "size": 93278720,
+                            "path": "images/alpine/3.21/amd64/cloud/20261109_13:00/disk.qcow2"
+                        },
+                        "root.20261108_13:00.vcdiff": {
+                            "ftype": "squashfs.vcdiff",
+                            "sha256": "56abadcbd3b6522480ea1f4d2958e5d1b9e61da9f9e838d0f0656eb7309a3deb",
+                            "size": 62015,
+                            "path": "images/alpine/3.21/amd64/cloud/20261109_13:00/delta-20261108_13:00.vcdiff",
+                            "delta_base": "20261108_13:00"
+                        }
+                    }
+                }
+            }
+        },
+        "rockylinux:9:amd64:default": {
+            "aliases": "rockylinux/9/default,rockylinux/9",
+            "arch": "amd64",
+            "os": "Rockylinux",
+            "release": "9",
+            "release_title": "9",
+            "requirements": {
+                "cdrom_agent": "true"
+            },
+            "variant": "default",
+            "versions": {
+                "20261204_02:06": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "d77221b83a6658f989cf10bb8897906f1f040d4ca552e0eb910ce826d001df9d",
+                            "size": 924,
+                            "path": "images/rockylinux/9/amd64/default/20261204_02:06/incus.tar.xz",
+                            "combined_sha256": "029cd2f6deaada735dfd4be72297a36095e251264830fdcdcfcb2865f205586a",
+                            "combined_rootxz_sha256": "029cd2f6deaada735dfd4be72297a36095e251264830fdcdcfcb2865f205586a",
+                            "combined_squashfs_sha256": "77d8058424c91a3fac48971ff0c3f9bb62e130b74fa6a99765da8fdf5785bc27",
+                            "combined_disk-kvm-img_sha256": "2f1c36e847804fd802f0862145423816ca1c691c9f352beb8fd02a181252009e"
+                        },
+                        "root.tar.xz": {
+                            "ftype": "root.tar.xz",
+                            "sha256": "5c88ca8081011dd625bcb2fa9743203d24599f9a92180d5adc15af487cf0caad",
+                            "size": 107547444,
+                            "path": "images/rockylinux/9/amd64/default/20261204_02:06/rootfs.tar.xz"
+                        },
+                        "root.squashfs": {
+                            "ftype": "squashfs",
+                            "sha256": "19ad029b3db936552b21620e18a7c7e98ab0e8a78e9b246403e7a89778507d6c",
+                            "size": 119779328,
+                            "path": "images/rockylinux/9/amd64/default/20261204_02:06/rootfs.squashfs"
+                        },
+                        "disk.qcow2": {
+                            "ftype": "disk-kvm.img",
+                            "sha256": "77e17d5f12d2886ceda7e7ecdc1d956aea2bb23f0bc870cdc74351f7a7102af6",
+                            "size": 1112039936,
+                            "path": "images/rockylinux/9/amd64/default/20261204_02:06/disk.qcow2"
+                        },
+                        "root.20261203_02:06.vcdiff": {
+                            "ftype": "squashfs.vcdiff",
+                            "sha256": "7576cd53aaa360bc676e5cd6067e1ca4b5396df70a12b90bd95d246793daca15",
+                            "size": 2175261,
+                            "path": "images/rockylinux/9/amd64/default/20261204_02:06/delta-20261203_02:06.vcdiff",
+                            "delta_base": "20261203_02:06"
+                        }
+                    }
+                }
+            }
+        },
+        "rockylinux:9:amd64:cloud": {
+            "aliases": "rockylinux/9/cloud",
+            "arch": "amd64",
+            "os": "Rockylinux",
+            "release": "9",
+            "release_title": "9",
+            "requirements": {
+                "cdrom_agent": "true"
+            },
+            "variant": "cloud",
+            "versions": {
+                "20261204_02:06": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "9230d7d8c27c938f2653ff637c5f05ed123cc6a3dcff6e7464d6e86429c880d0",
+                            "size": 1500,
+                            "path": "images/rockylinux/9/amd64/cloud/20261204_02:06/incus.tar.xz",
+                            "combined_sha256": "f80b60fd3002771df23f0c77bfe882bc42765f981ba9d0d44bd1e16ef5ae7ca2",
+                            "combined_rootxz_sha256": "f80b60fd3002771df23f0c77bfe882bc42765f981ba9d0d44bd1e16ef5ae7ca2",
+                            "combined_squashfs_sha256": "f782ac67c02c26515ae9885d07d4513d1d560301e63f86119d529272bdc793f0",
+                            "combined_disk-kvm-img_sha256": "e350186b6613f145e62e5f1042374de68c205b855cd6a4c281f8bd15c4d30d53"
+                        },
+                        "root.tar.xz": {
+                            "ftype": "root.tar.xz",
+                            "sha256": "11bbd4da5f8e059b0e38e620704cf6d835fe3e6b1d69f8be9955a2785835a67e",
+                            "size": 122415908,
+                            "path": "images/rockylinux/9/amd64/cloud/20261204_02:06/rootfs.tar.xz"
+                        },
+                        "root.squashfs": {
+                            "ftype": "squashfs",
+                            "sha256": "fa1ffd69c2e1ebff0e63ec671f853274b981b3c2022190aa76c01baf652435fe",
+                            "size": 136429568,
+                            "path": "images/rockylinux/9/amd64/cloud/20261204_02:06/rootfs.squashfs"
+                        },
+                        "disk.qcow2": {
+                            "ftype": "disk-kvm.img",
+                            "sha256": "cebe3983c1ea9c433fb8e202d7fcb67067f9751064ebaa96d94587326610de70",
+                            "size": 1129491456,
+                            "path": "images/rockylinux/9/amd64/cloud/20261204_02:06/disk.qcow2"
+                        },
+                        "root.20261203_02:06.vcdiff": {
+                            "ftype": "squashfs.vcdiff",
+                            "sha256": "7bd6fcbb333519149953d05f7850e85ab844b3391c9ec5963ff4a09050928bb2",
+                            "size": 2217021,
+                            "path": "images/rockylinux/9/amd64/cloud/20261204_02:06/delta-20261203_02:06.vcdiff",
+                            "delta_base": "20261203_02:06"
+                        }
+                    }
+                }
+            }
+        },
+        "busybox:1.38.0:amd64:default": {
+            "aliases": "busybox/1.38.0/default,busybox/1.38.0",
+            "arch": "amd64",
+            "os": "Busybox",
+            "release": "1.38.0",
+            "release_title": "1.38.0",
+            "requirements": {},
+            "variant": "default",
+            "versions": {
+                "20261204_06:00": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "5b4f46535e6bb4a81d5b8d71aeebad7e696627c69948d89ec05d5158d14619ea",
+                            "size": 428,
+                            "path": "images/busybox/1.38.0/amd64/default/20261204_06:00/incus.tar.xz",
+                            "combined_sha256": "d19b8f6c48123bb5bef005bb30260b69b2430b7ff9890bf3d1f2100c56523fb6",
+                            "combined_rootxz_sha256": "d19b8f6c48123bb5bef005bb30260b69b2430b7ff9890bf3d1f2100c56523fb6",
+                            "combined_squashfs_sha256": "1d5c9490c8ad5e993aff6ada39569117e165502e2fc387c858b113a20ea8ae32"
+                        },
+                        "root.tar.xz": {
+                            "ftype": "root.tar.xz",
+                            "sha256": "90696faed0b67893646bd6a07f07702219cfa404fa47dfa7447d880ec0c36efc",
+                            "size": 1084204,
+                            "path": "images/busybox/1.38.0/amd64/default/20261204_06:00/rootfs.tar.xz"
+                        },
+                        "root.squashfs": {
+                            "ftype": "squashfs",
+                            "sha256": "330e1b1d99725a30cd447ed73099012ac7499268ba17df690f049cd8ef53b183",
+                            "size": 1089536,
+                            "path": "images/busybox/1.38.0/amd64/default/20261204_06:00/rootfs.squashfs"
+                        },
+                        "root.20261203_06:00.vcdiff": {
+                            "ftype": "squashfs.vcdiff",
+                            "sha256": "b693aa5d6e6c5396b1d48e1306ecdd1569b097566f08b36b6277d3d565aa4123",
+                            "size": 478191,
+                            "path": "images/busybox/1.38.0/amd64/default/20261204_06:00/delta-20261203_06:00.vcdiff",
+                            "delta_base": "20261203_06:00"
+                        }
+                    }
+                }
+            }
+        },
+        "voidlinux:current:amd64:default": {
+            "aliases": "voidlinux/current/default,voidlinux/current,voidlinux",
+            "arch": "amd64",
+            "os": "Voidlinux",
+            "release": "current",
+            "release_title": "current",
+            "requirements": {},
+            "variant": "default",
+            "versions": {
+                "20261203_17:10": {
+                    "items": {
+                        "incus.tar.xz": {
+                            "ftype": "incus.tar.xz",
+                            "sha256": "feaae52c21461fe389a6d20d21025ae6a2069fa1e8a1be65148d75013fe8fbd3",
+                            "size": 752,
+                            "path": "images/voidlinux/current/amd64/default/20261203_17:10/incus.tar.xz",
+                            "combined_sha256": "925ba4e58b4907149c7dc2ce751b2a41fe2fc03776e1f8a573585937e6d085a5",
+                            "combined_rootxz_sha256": "925ba4e58b4907149c7dc2ce751b2a41fe2fc03776e1f8a573585937e6d085a5",
+                            "combined_squashfs_sha256": "d89a6a5e030898f16c061c499e514ca310254b6a85db501febea694899fcf7f2"
+                        },
+                        "root.tar.xz": {
+                            "ftype": "root.tar.xz",
+                            "sha256": "51a2e79fca2806ce509763d1c82bfa92df450d742df5185109ac2248b92cbf14",
+                            "size": 132336324,
+                            "path": "images/voidlinux/current/amd64/default/20261203_17:10/rootfs.tar.xz"
+                        },
+                        "root.squashfs": {
+                            "ftype": "squashfs",
+                            "sha256": "33d69c43d76bb5c46cd676ea093445420b45e917840fc1bb4856650a04174b54",
+                            "size": 143888384,
+                            "path": "images/voidlinux/current/amd64/default/20261203_17:10/rootfs.squashfs"
+                        },
+                        "root.20261202_17:10.vcdiff": {
+                            "ftype": "squashfs.vcdiff",
+                            "sha256": "316e259919ead5554886cf530ea231cba04577ee03b2c2259645961593c35230",
+                            "size": 9407693,
+                            "path": "images/voidlinux/current/amd64/default/20261203_17:10/delta-20261202_17:10.vcdiff",
+                            "delta_base": "20261202_17:10"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

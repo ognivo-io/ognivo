@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\Image;
 use App\Models\QuotaGroup;
 use App\Models\SystemSetting;
 use App\Models\User;
@@ -183,6 +184,27 @@ final class VmSnapshotModelAndQuotaTest extends TestCase
 
         $cliAdmin = User::where('email', 'cli-admin@snapshot-test.local')->firstOrFail();
         $this->assertSame(-1, $cliAdmin->quota?->max_snapshots);
+    }
+
+    public function test_database_seeder_sets_non_root_default_users_for_all_image_profiles(): void
+    {
+        // Clear testing default image rows so DatabaseSeeder populates fresh profiles.
+        Image::query()->whereIn('name', ['ubuntu/24.04', 'debian/12', 'alpine/3.21'])->delete();
+
+        $this->seed(DatabaseSeeder::class);
+
+        $expectedUsers = [
+            'ubuntu/24.04' => 'ubuntu',
+            'debian/12' => 'debian',
+            'alpine/3.21' => 'alpine',
+        ];
+
+        foreach ($expectedUsers as $imageName => $expectedUser) {
+            $image = Image::where('name', $imageName)->firstOrFail();
+
+            $this->assertSame($expectedUser, $image->profileForType('container')?->default_user);
+            $this->assertSame($expectedUser, $image->profileForType('virtual-machine')?->default_user);
+        }
     }
 
     public function test_quota_group_sync_resources_and_validation_include_max_snapshots(): void

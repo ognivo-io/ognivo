@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Hypervisor\GuestOs\Contracts;
 
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
+use App\ValueObjects\Hypervisor\SshInstallSpec;
 
 /**
  * Contract for guest OS-specific hypervisor configuration and cloud-init networking adapters.
@@ -64,4 +65,33 @@ interface GuestOsAdapterInterface
         ?array $dnsServers = null,
         string $instanceType = 'virtual-machine',
     ): ?string;
+
+    /**
+     * Get the OpenSSH installation and service-activation specification for this guest OS, or null if unsupported.
+     */
+    public function sshInstallSpec(): ?SshInstallSpec;
+
+    /**
+     * Get the primary sudo group name for this guest OS (e.g. 'sudo', 'wheel').
+     */
+    public function sudoGroup(): string;
+
+    /**
+     * Get the package name providing sudo for this guest OS, or null if unsupported.
+     */
+    public function sudoPackage(): ?string;
+
+    /**
+     * Get the shell commands to install sudo inside this guest OS.
+     *
+     * @return list<string>
+     */
+    public function sudoInstallCommands(): array;
+
+    /**
+     * Get the shell commands to create a non-root user belonging to the given sudo group.
+     *
+     * @return list<string>
+     */
+    public function userCreateCommand(string $username, string $sudoGroup): array;
 }

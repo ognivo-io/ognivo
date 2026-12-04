@@ -8,13 +8,19 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Enums\Image\CapabilitiesSource;
+use App\Enums\Image\SshServerMode;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\CreateImageRequest;
 use App\Http\Requests\Admin\UpdateImageRequest;
+use App\Http\Requests\Admin\UpsertImageTypeProfileRequest;
 use App\Http\Requests\Admin\ValidateImageRequest;
 use App\Http\Resources\ImageResource;
+use App\Http\Resources\ImageTypeProfileResource;
 use App\Models\Image;
+use App\Models\ImageTypeProfile;
 use App\Services\Hypervisor\RemoteImageValidatorService;
+use App\Services\ImageProfileValidator;
 use App\Support\Cast;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -208,7 +214,9 @@ final class AdminImageController extends Controller
         }
 
         if ($hostId === null) {
-            $items->load('hosts');
+            $items->load(['hosts', 'profiles']);
+        } else {
+            $items->load('profiles');
         }
 
         return response()->json([
@@ -285,7 +293,7 @@ final class AdminImageController extends Controller
             return $image;
         });
 
-        $image->load('hosts');
+        $image->load(['hosts', 'profiles']);
 
         $this->logger()->record(new AuditEntry(
             action: AuditAction::ImageCreated,
@@ -316,7 +324,7 @@ final class AdminImageController extends Controller
     #[Get('admin/images/{image}', name: 'admin.images.show', middleware: ['auth:sanctum', 'active', 'admin'])]
     public function show(Image $image): JsonResponse
     {
-        $image->load('hosts');
+        $image->load(['hosts', 'profiles']);
 
         return response()->json([
             'image' => new ImageResource($image),
@@ -384,7 +392,7 @@ final class AdminImageController extends Controller
             $image->hosts()->sync($data['host_ids']);
         }
 
-        $image->load('hosts');
+        $image->load(['hosts', 'profiles']);
 
         $changes = [];
         foreach ($updateData as $key => $newVal) {
@@ -457,6 +465,139 @@ final class AdminImageController extends Controller
         return response()->json([
             'message' => 'Image removed from allowlist successfully.',
         ]);
+    }
+
+    /**
+     * Create or update an instance-type capability profile for an image.
+     */
+    #[Put('admin/images/{image}/profiles/{type}', name: 'admin.images.profiles.upsert', middleware: ['auth:sanctum', 'active', 'admin'])]
+    public function upsertProfile(
+        UpsertImageTypeProfileRequest $request,
+        Image $image,
+        string $type,
+        ImageProfileValidator $profileValidator,
+    ): JsonResponse {
+        $normalizedType = $this->normalizeInstanceType($type);
+        if (! in_array($normalizedType, ['container', 'virtual-machine'], true)) {
+            throw ValidationException::withMessages([
+                'instance_type' => ['Instance type must be container or virtual-machine.'],
+            ]);
+        }
+
+        /** @var array<string, mixed> $data */
+        $data = $request->validated();
+
+        $requestedSource = isset($data['capabilities_source'])
+            ? Cast::string($data['capabilities_source'])
+            : CapabilitiesSource::Declared->value;
+        $hasDiscoveredMetadata = isset($data['discovered_metadata'])
+            && is_array($data['discovered_metadata'])
+            && $data['discovered_metadata'] !== [];
+        $capabilitiesSource = ($requestedSource === CapabilitiesSource::Discovered->value && $hasDiscoveredMetadata)
+            ? CapabilitiesSource::Discovered
+            : CapabilitiesSource::Declared;
+
+        $data['capabilities_source'] = $capabilitiesSource->value;
+
+        $profileValidator->validateProfileData($image, $normalizedType, $data);
+
+        $hasCloudInit = Cast::bool($data['has_cloud_init'] ?? false);
+        $hasAgent = $normalizedType === 'virtual-machine' && Cast::bool($data['has_agent'] ?? false);
+        $agentRequiresCdrom = $normalizedType === 'virtual-machine' && Cast::bool($data['agent_requires_cdrom'] ?? false);
+        $cloudInitAliasOverride = isset($data['cloud_init_alias_override']) && is_string($data['cloud_init_alias_override']) && trim($data['cloud_init_alias_override']) !== ''
+            ? trim($data['cloud_init_alias_override'])
+            : null;
+        $defaultUser = isset($data['default_user']) && is_string($data['default_user']) && trim($data['default_user']) !== ''
+            ? trim($data['default_user'])
+            : null;
+        $sshServer = SshServerMode::from(Cast::string($data['ssh_server']));
+        $discoveredMetadata = $capabilitiesSource === CapabilitiesSource::Discovered && isset($data['discovered_metadata']) && is_array($data['discovered_metadata'])
+            ? $data['discovered_metadata']
+            : null;
+
+        /** @var ImageTypeProfile $profile */
+        $profile = ImageTypeProfile::updateOrCreate(
+            [
+                'image_id' => $image->id,
+                'instance_type' => $normalizedType,
+            ],
+            [
+                'has_cloud_init' => $hasCloudInit,
+                'cloud_init_alias_override' => $cloudInitAliasOverride,
+                'has_agent' => $hasAgent,
+                'agent_requires_cdrom' => $agentRequiresCdrom,
+                'ssh_server' => $sshServer,
+                'default_user' => $defaultUser,
+                'capabilities_source' => $capabilitiesSource,
+                'discovered_metadata' => $discoveredMetadata,
+            ],
+        );
+
+        $this->logger()->record(new AuditEntry(
+            action: AuditAction::ImageProfileSaved,
+            outcome: AuditOutcome::Success,
+            subject: $image,
+            tenantUserId: null,
+            visibility: 'admin',
+            context: [
+                'image_id' => $image->id,
+                'instance_type' => $profile->instance_type,
+                'ssh_server' => $profile->ssh_server->value,
+                'capabilities_source' => $profile->capabilities_source->value,
+                'has_cloud_init' => $profile->has_cloud_init,
+                'has_agent' => $profile->has_agent,
+            ],
+        ));
+
+        return response()->json([
+            'message' => 'Image capability profile saved.',
+            'profile' => new ImageTypeProfileResource($profile),
+        ]);
+    }
+
+    /**
+     * Delete an instance-type capability profile for an image.
+     */
+    #[Delete('admin/images/{image}/profiles/{type}', name: 'admin.images.profiles.destroy', middleware: ['auth:sanctum', 'active', 'admin'])]
+    public function destroyProfile(Image $image, string $type): JsonResponse
+    {
+        $normalizedType = $this->normalizeInstanceType($type);
+        if (! in_array($normalizedType, ['container', 'virtual-machine'], true)) {
+            throw ValidationException::withMessages([
+                'instance_type' => ['Instance type must be container or virtual-machine.'],
+            ]);
+        }
+
+        /** @var ImageTypeProfile|null $profile */
+        $profile = $image->profiles()->where('instance_type', $normalizedType)->first();
+        if ($profile === null) {
+            return response()->json([
+                'message' => 'Image profile not found.',
+            ], 404);
+        }
+
+        $profile->delete();
+
+        $this->logger()->record(new AuditEntry(
+            action: AuditAction::ImageProfileDeleted,
+            outcome: AuditOutcome::Success,
+            subject: $image,
+            tenantUserId: null,
+            visibility: 'admin',
+            context: [
+                'image_id' => $image->id,
+                'instance_type' => $normalizedType,
+            ],
+        ));
+
+        return response()->json([
+            'message' => 'Image capability profile deleted.',
+        ]);
+    }
+
+    private function normalizeInstanceType(string $type): string
+    {
+        return $type === 'vm' ? 'virtual-machine' : $type;
     }
 
     private function shouldValidateRemoteImages(Request $request): bool
