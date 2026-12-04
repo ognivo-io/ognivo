@@ -51,8 +51,8 @@ export function PreflightModal({ pool, onClose }: PreflightModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div className="relative w-full max-w-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 sm:p-8 shadow-2xl overflow-y-auto max-h-[90vh] transition-colors">
-        <div className="flex items-center justify-between pb-4 mb-5 border-b border-gray-100 dark:border-gray-800">
+      <div className="relative w-full max-w-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] transition-colors">
+        <div className="flex-shrink-0 flex items-center justify-between px-6 sm:px-8 pt-6 sm:pt-8 pb-4 border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-center space-x-3">
             <div className="p-2.5 rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400">
               <ShieldCheck className="w-6 h-6" />
@@ -72,6 +72,7 @@ export function PreflightModal({ pool, onClose }: PreflightModalProps) {
           </button>
         </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 pb-6 sm:pb-8 pt-6">
         {error && (
           <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
             {error}
@@ -191,6 +192,7 @@ export function PreflightModal({ pool, onClose }: PreflightModalProps) {
           >
             {t("cancel")}
           </button>
+        </div>
         </div>
       </div>
     </div>

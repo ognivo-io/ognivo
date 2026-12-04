@@ -598,9 +598,9 @@ export function PlanChangesModal({
         }
       }}
     >
-      <div className="relative w-full max-w-6xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 sm:p-8 shadow-2xl overflow-y-auto max-h-[90vh] transition-colors space-y-5">
+      <div className="relative w-full max-w-6xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] transition-colors">
         {/* Modal Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-gray-100 dark:border-gray-800">
+        <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-6 sm:px-8 pt-6 sm:pt-8 pb-4 border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-start gap-3 min-w-0">
             <div className="p-2.5 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shrink-0">
               <ArrowLeftRight className="w-5 h-5" />
@@ -642,6 +642,7 @@ export function PlanChangesModal({
           </div>
         </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 pb-6 sm:pb-8 pt-6 space-y-5">
         {/* Tab Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 dark:border-gray-800 pb-3">
           <div className="flex items-center gap-2 flex-wrap" role="tablist">
@@ -1461,6 +1462,7 @@ export function PlanChangesModal({
         </div>
           </>
         )}
+        </div>
       </div>
 
       {/* Resolve Reconciliation Modal */}
