@@ -85,6 +85,7 @@ docker exec -it ognivo-backend php artisan <command> [arguments] [options]
 | `app:check-production-config` | Validate that no unsafe defaults or placeholder secrets are in use. Runs automatically on production container start and exits with code `1` on failure |
 | `app:reencrypt-secrets [--dry-run] [--include-users] [--status]` | Re-encrypt all encrypted database attributes, user secrets, and the SMTP password with the current `APP_KEY`. Accepts `--dry-run` to simulate, `--include-users` to force immediate migration of user secrets, and `--status` to inspect key migration status. Used during [key rotation](configuration.md#6-app_key-rotation-procedure). Exits 0 on success, 1 on failure. |
 | `auth:purge-legacy-tokens [--dry-run] [--force]` | One-time upgrade command to delete legacy database-backed Sanctum personal access tokens after migrating to browser cookie authentication. `--dry-run` counts tokens without deleting; `--force` skips the confirmation prompt |
+| `idempotency:prune` | Delete expired `idempotency_keys` records (`expires_at <= now()`) in bounded chunks of 1,000 rows |
 | `migrate --force` | Run database migrations (done automatically when `RUN_MIGRATIONS=true`) |
 | `optimize:clear`, `optimize` | Clear and rebuild Laravel caches (production) |
 | `scramble:analyze` | Analyze API routes and surface any OpenAPI documentation generation issues |
@@ -100,6 +101,7 @@ docker exec -it ognivo-backend php artisan app:reencrypt-secrets --include-users
 docker exec -it ognivo-backend php artisan app:reencrypt-secrets --status
 docker exec -it ognivo-backend php artisan auth:purge-legacy-tokens --dry-run
 docker exec -it ognivo-backend php artisan auth:purge-legacy-tokens --force
+docker exec -it ognivo-backend php artisan idempotency:prune
 docker exec -it ognivo-backend php artisan optimize:clear && docker exec -it ognivo-backend php artisan optimize
 docker exec -it ognivo-backend php artisan scramble:analyze
 docker exec -it ognivo-backend php artisan scramble:export --path=api.json
@@ -116,6 +118,7 @@ docker exec -it ognivo-backend php artisan scramble:cache && docker exec -it ogn
 | `vps:reconcile-plan-changes` | Sweep stale `pending` / `applying` VPS plan changes and expire `awaiting_authorization` requests past timeout. See [VPS Plan Reconciliation](vps-plan-reconciliation.md) |
 | `snapshots:sync [host]` | Synchronize virtual machine snapshots from hypervisor backup targets to detect out-of-band snapshot changes. host (ID or name) limits it to one node |
 | `vm:sweep-stale-provisioning [--max-age-seconds=]` | Fail and compensate VMs stuck in `provisioning` past the job deadline. `--max-age-seconds` overrides the cutoff |
+| `access:purge-expired` | Scrub expired ephemeral encrypted guest password material from `access_provisions` in bounded chunks |
 | `hosts:sync-resources [host]` | Sync CPU, RAM and storage capacity from the hypervisors for hosts with `discovered` or `unknown` capacity (never overwrites capacity you set manually) |
 | `hosts:backfill-pins [--force]` | Compute and store `server_public_key_pin` (SPKI hash) for existing hosts from their stored server certificate. `--force` overwrites existing pins |
 | `hypervisor:cleanup-cert-keys` | Remove leftover `panel_cert_*.key` files from storage and temporary directories |
@@ -129,6 +132,7 @@ docker exec -it ognivo-backend php artisan scramble:cache && docker exec -it ogn
 ```bash
 docker exec -it ognivo-backend php artisan incus:generate-cert --force
 docker exec -it ognivo-backend php artisan vm:reconcile eu-west-1
+docker exec -it ognivo-backend php artisan access:purge-expired
 docker exec -it ognivo-backend php artisan vps:reconcile-plan-changes
 docker exec -it ognivo-backend php artisan snapshots:sync eu-west-1
 docker exec -it ognivo-backend php artisan hosts:sync-resources eu-west-1
@@ -173,10 +177,12 @@ The `scheduler` container runs `php artisan schedule:work` and triggers these ta
 | `vm:reconcile` | Every 5 minutes | Drift detection (runs in background, without overlapping) |
 | `vps:reconcile-plan-changes` | Every 5 minutes | Re-dispatches stale `pending`, reconciles stale `applying`, and cancels expired `awaiting_authorization` plan changes (`withoutOverlapping(10)`) |
 | `vm:sweep-stale-provisioning` | Every 5 minutes | No overlapping runs |
+| `access:purge-expired` | Every 5 minutes | Scrubs expired ephemeral access material from `access_provisions` (`withoutOverlapping()`) |
 | IP cooldown cleanup (`ipam:prune-cooling`) | Every minute | Returns expired `cooling` IPs to the pool; the only mechanism that deletes expired cooling IPs (read endpoints do not) |
 | `metrics:collect` | Every minute | Dispatches per-node collection jobs when `metrics.enabled` is on |
 | `metrics:rollup` | Every 5 minutes | Aggregates closed 5m and 1h rollup buckets even when flag is off |
 | `metrics:prune` | Hourly | Maintains MySQL `RANGE` partitions, drops expired partitions, and prunes expired rows in bounded batches |
+| `idempotency:prune` | Hourly | Deletes expired `idempotency_keys` records in bounded chunks (`withoutOverlapping()`) |
 | `audit:seal` | Every minute | No overlapping runs |
 | `audit:verify` | Hourly | Emails active admins when verification fails |
 | `hosts:sync-resources` | Hourly | No overlapping runs |

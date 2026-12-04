@@ -25,6 +25,7 @@ src/app/
     ├── instances/page.tsx            # -> /instances (VmsTab)
     ├── snapshots/page.tsx            # -> /snapshots (SnapshotsTab)
     ├── networking/page.tsx           # -> /networking (NetworkingTab)
+    ├── ssh-keys/page.tsx             # -> /ssh-keys (SshKeysTab)
     ├── users/page.tsx                # -> /users (UsersTab, admin-only: non-admins are redirected to /instances)
     ├── nodes/page.tsx                # -> /nodes (NodesTab, admin-only: non-admins are redirected to /instances)
     ├── audit/page.tsx                # -> /audit (AuditLogTab, admin-only: non-admins are redirected to /instances)
@@ -57,10 +58,12 @@ src/
 │   │   ├── useDashboardModals.ts     # Consolidated modal open/target state
 │   │   └── useDashboardConfirmActions.ts # Domain confirmation dialog handlers
 │   ├── auth/                         # AuthView (login, register, forgot password), ProfileModal, ResetPasswordView, VerifyEmailView
-│   ├── vms/                          # VM table, CreateVmModal, VmDetailsModal, ConsoleModal + XtermViewer (web terminal), per-VM snapshots, useVms hook
+│   ├── vms/                          # VM table, CreateVmModal + create/ sections, ReinstallVmModal, VmDetailsModal, ConsoleModal + XtermViewer, per-VM snapshots, useVms hook
+│   │   └── create/                   # Sectioned CreateVmModal subcomponents (BasicsSection, ImageSection, SizeSection, AccessSection, AccessCredentialsControl, NetworkSection, AdvancedSection, CollapsibleSection, CreateVmSummary, createVmHelpers.ts)
 │   ├── snapshots/                    # Global SnapshotsTab
 │   ├── networking/                   # IP allocations, IP pools, PoolDetailModal, PreflightModal, coolingRefresh.ts, ipStatusFilter.ts, useNetworking hook
 │   ├── users/                        # Admin user management table, modals, useUsers hook
+│   ├── ssh-keys/                     # Customer SSH key vault (SshKeysTab, AddSshKeyModal, AddSshKeyForm, useSshKeys)
 │   ├── quotas/                       # QuotaOverview, DashboardQuotaSection, QuotaLimitsFormSection, quota group modals
 │   ├── hosts/                        # Compute node tab & table (NodesTab, NodesTable, CreateHostModal, EditHostModal) and per-node image selection (HostImagesSection, ImageSelectionDrawer)
 │   ├── images/                       # OS Images catalog modals (ImagesModal, CreateImageModal)
@@ -69,7 +72,7 @@ src/
 │   └── ui/                           # Reusable primitives (ConfirmModal, PaginationBar, SearchableUserSelect)
 │       └── rowActions/               # Unified table row actions (RowActions, ActionMenu, StickyActionsCell, splitRowActions, menuPlacement)
 └── lib/
-    ├── api/                          # Typed HTTP client (client.ts, csrf.ts, ApiError) and domain API modules (vms, hosts, images, networking, quotas, snapshots, audit, admin, auth)
+    ├── api/                          # Typed HTTP client (client.ts, csrf.ts, ApiError) and domain API modules (vms, hosts, images, networking, quotas, snapshots, sshKeys, audit, admin, auth)
     ├── auth/                         # AuthContext.tsx (cookie session state, login/logout, tenant impersonation), legacyStoragePurge.ts, and sanitizeNextPath.ts
     ├── filters/GlobalFilterContext.tsx # Global tenant/host/status/search/perPage filters with debounce
     ├── hooks/
@@ -119,18 +122,27 @@ tests/
 5. **Cache & Session Isolation:**
    - Domain hooks using `useCachedFetch` must include `sessionUserId` (`user?.id`) in their cache key.
    - Explicit `refetch()` calls bypass TTL cache (`force: true`). Session transitions (login, logout, impersonation) must call `clearAllCachedFetchEntries()`.
-   - **Never** store tokens, session identifiers, or credentials in `localStorage` or `sessionStorage`; browser authentication relies exclusively on `HttpOnly` Sanctum session cookies. Always use `apiFetch` (not raw `fetch`) for any API request so `credentials: "include"`, `X-XSRF-TOKEN`, and `401`/`419` handling are applied consistently.
+   - **`useCachedFetch` secret prohibition:** Never cache or store responses containing one-time secrets (`generated_password`), guest credentials, or sensitive access material in `useCachedFetch`, `cacheStore`, or `setCachedFetchEntry`. Mutating endpoints that return `generated_password` (`POST /api/v1/vms`, `reinstall`, `POST /api/v1/vms/{id}/access/password`) must execute through the uncached HTTP client (`request` / `apiFetch`) directly.
+   - **One-time password reveal local-state isolation:** Any `generated_password` returned on create, reinstall, or password reset must stay strictly in ephemeral local React component state (`useState`) inside the reveal modal/view and be cleared on close or unmount. Never lift `generated_password` into `DashboardContext`, `useVms`, URL query parameters, `localStorage`, `sessionStorage`, `console.*`, or `useToast()` notifications.
+   - **Never** store tokens, session identifiers, or credentials in `localStorage` or `sessionStorage`; browser authentication relies exclusively on `HttpOnly` Sanctum session cookies. Always use `apiFetch` / `request` (not raw `fetch`) for any API request so `credentials: "include"`, `X-XSRF-TOKEN`, and `401`/`419` handling are applied consistently.
 6. **Unit Test Compatibility (`node --test`):**
    - Pure logic and state helpers tested by `tests/**/*.test.ts` files (placed under `frontend/tests/` mirroring the `src/` directory structure) are executed directly by Node's native TypeScript runner (`node --test`). Avoid TypeScript parameter properties (`constructor(public x: number)`) and path aliases (`@/`) inside files imported directly by `.test.ts` files, and use `import { type Foo }` for type-only imports.
 7. **Web Terminal:**
    - The terminal WebSocket (`XtermViewer`) connects to the `websocket_path` returned by `POST /api/vms/{id}/console` and passes the single-use ticket through the subprotocols `["ognivo-terminal", "ticket.<ticket>"]`. Never put the ticket in a URL or log it.
    - Close the session with `DELETE /api/vms/{id}/console/{sessionId}` when the terminal is closed or reconnects.
-8. **Documentation:**
-   - When you change user-visible behavior or add UI text, update the matching page in `docs/` and both languages in `frontend/locale/` (`@locale/*`). New translation sections go under `frontend/locale/{en,bg}/<section>.ts`.
+8. **Documentation & Per-Section Locale Modules:**
+   - When you change user-visible behavior or add UI text, update the matching page in `docs/` and both languages in `frontend/locale/` (`@locale/*`).
+   - **Per-section locale rule (`useI18n()`):** Place domain translation keys in dedicated per-section files under `frontend/locale/{en,bg}/` (for example `images.ts`, `sshKeys.ts`, `instanceAccess.ts`) and re-export them in `frontend/locale/{en,bg}/index.ts` rather than crowding unrelated sections. Both `en` and `bg` files must keep identical key structures.
 9. **Table Row Actions:**
    - Table row actions must use `RowActions` (`@/components/ui/rowActions/RowActions`) inside `StickyActionsTh` / `StickyActionsTd` (`@/components/ui/rowActions/StickyActionsCell`) with a required `severity` (`"safe" | "caution" | "disruptive" | "critical"`).
    - Every `"disruptive"` and `"critical"` action must go through `useConfirmDialog()` / `<ConfirmModal />`.
    - Never use native `disabled` on row action inline buttons or menu items (use `disabled` and `disabledReason` on `RowAction`, which renders `aria-disabled="true"` so tooltips and keyboard focus remain accessible).
+10. **Create/Reinstall VM Modal Sections, Two-Card Access Control & Cloud-Init Gating:**
+    - Keep `CreateVmModal` sections modularized under `src/components/vms/create/` (`BasicsSection`, `ImageSection`, `SizeSection` always open; `AccessSection` collapsible with live summary; `NetworkSection` rendered only when `ip_families_available` includes `6`; `AdvancedSection` rendered only when `isAdmin || allowTenantCloudInit`).
+    - Share the two-card **Password** vs **SSH key** login-method selector (`AccessCredentialsControl.tsx` + `components/ssh-keys/AddSshKeyForm.tsx`) across `AccessSection` (`testIdPrefix="create-vm"`) and `ReinstallVmModal` (`testIdPrefix="reinstall-vm"`).
+    - **Mutual-exclusion payload rule:** **Password** method (`password_mode: "generate" | "custom"`) must **never** send `ssh_key_ids`; **SSH key** method (`password_mode: "none"`) must **never** send `password` (`buildCreateVmPayload` / `buildReinstallVmPayload` in `createVmHelpers.ts`).
+    - **Never** include `cloud_init` in `CreateVmModal` or `ReinstallVmModal` payloads when `!canConfigureCloudInit(isAdmin, allowTenantCloudInit)`.
+    - Preserve existing `data-testid` attributes across `create/` sections, `CreateVmModal`, `ReinstallVmModal`, and `GeneralSettingsTab` (including `create-vm-mode-toggle`, `create-vm-mode-plan`, `create-vm-mode-custom`, `create-vm-manual-pool-notice`, `create-vm-plan-*`, `create-vm-access-section`, `create-vm-access-method-password`, `create-vm-access-method-ssh`, `create-vm-add-ssh-key-toggle`, `create-vm-add-ssh-key-form`, `create-vm-ssh-absent-notice`, `create-vm-root-password-warning`, `create-vm-ipv6-option`, `create-vm-assign-ipv6`, `create-vm-ipv6-quota-hint`, `create-vm-ipv6-quota-error`, `create-vm-advanced-section`, `create-vm-footer-summary`, `reinstall-vm-modal`, `reinstall-vm-access-method-password`, `reinstall-vm-access-method-ssh`, `reinstall-vm-add-ssh-key-toggle`, `reinstall-vm-add-ssh-key-form`, `reinstall-vm-ssh-absent-notice`, `reinstall-vm-root-password-warning`, `reinstall-vm-cloud-init-section`, and `settings-toggle-tenant-cloud-init`).
 
 ### Overlay Layers (`z-index`)
 New overlay layers must pick an existing tier from this table instead of inventing ad-hoc `z-index` values:

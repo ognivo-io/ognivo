@@ -104,6 +104,14 @@ If a virtual machine is still booting when the user opens the console, the initi
 - `exec` on a virtual machine needs the Incus agent running inside the guest (images with the `/agent` variant, or the agent installed manually).
 - The `console` driver shows whatever the guest writes to its serial console. The guest must have a login `getty` on `ttyS0` and, in most cases, a password set, and the guest kernel should be configured with `console=ttyS0` to emit boot messages. A guest with no login prompt on the serial line shows nothing useful once booted. Use the [Boot log](#7-boot-log) tab during startup to inspect what the guest printed at boot.
 
+### Instance Access & Credential Interaction
+
+The web terminal complements [Instance Access & SSH Keys](instance-access.md) differently depending on the driver:
+
+- **Containers & agent VMs (`exec` driver):** Open a direct `root` login shell (`bash -l` / `sh -l`) over Incus `/exec` without prompting for or needing the provisioned guest password. This makes the `exec` console immediately usable even when `ssh_server = absent`, when SSH password login is refused (`root_ssh_password_may_be_refused` / `/cloud` `PasswordAuthentication no`), or when initial `AccessProvisionJob` steps failed.
+- **Agentless VMs (`console` driver):** Attach to the `ttyS0` serial console and present the guest's `login:` prompt. Logging in over the serial console requires the guest credentials provisioned at creation or reinstall (`default_user` and the provisioned password; see [Instance Access & SSH Keys](instance-access.md#5-root-password-caveats-warnings--web-console-fallback)).
+- **`access_status = failed` recovery flow:** When initial `exec` access provisioning fails (`access_status = failed`), the instance view surfaces the sanitized `access_error` along with direct actions to open the **Web Console** (for manual inspection or recovery) and **Retry Access Provisioning** (`POST /api/v1/vms/{id}/access/retry` while `Running`, until `ACCESS_MATERIAL_EXPIRED`).
+
 ---
 
 ## 3. WebSocket Protocol (`console-proxy`)

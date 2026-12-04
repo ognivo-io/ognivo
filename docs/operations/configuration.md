@@ -145,6 +145,8 @@ Read by `HostSelector` (placement) and `HostCapacityGuard` (hard capacity limits
 | `PROVISION_NETWORK_WAIT_SECONDS` | `120` | `120` | How long the provisioning job waits for the instance network |
 | `PROVISION_POLL_INTERVAL_SECONDS` | `10` | `10` | Polling interval of the provisioning job |
 | `PROVISION_JOB_DEADLINE_SECONDS` | `900` | `900` | Overall provisioning job deadline |
+| `ACCESS_MATERIAL_TTL_MINUTES` | `30` | `30` | Lifetime in minutes for ephemeral encrypted guest password hashes stored in `access_provisions` before expiration and purge |
+| `ACCESS_PROVISION_SWEEP_SECONDS` | `120` | `120` | Age threshold in seconds after which stale `pending` guest access provisions are re-dispatched by `VmReconciliationService` |
 
 A compute node is offered for placement only when it is active, healthy (`status=ok`), has known capacity, has the requested image, has an active IP pool with a free address, and fits the requested resources. Among eligible nodes the least loaded one is chosen.
 
@@ -234,6 +236,19 @@ Read from `backend/config/scramble.php`.
 | :--- | :--- | :--- | :--- |
 | `PHP_FPM_MAX_CHILDREN` | `30` | `30` | Maximum child worker processes spawned by PHP-FPM (`pm.max_children`). Each child processes up to 1000 requests before recycling |
 
+### Live Incus QA Tests (Development Only)
+These variables are **development and QA-only** (defined in `.env.development.example` and intentionally absent from `.env.production.example`). They are read only by the live Incus PHPUnit/Pest suites under `backend/tests/Live/`.
+
+| Variable | Test default / fallback | In `.env.development.example` | Description |
+| :--- | :--- | :--- | :--- |
+| `OGNIVO_LIVE_INCUS_TEST` | `false` | `false` | Must be `true` to run `backend/tests/Live/*`; tests skip cleanly when unset or not `true` |
+| `OGNIVO_LIVE_INCUS_HOST` | First active `incus`/`lxd` `Host` in DB | *(empty)* | Optional `Host.name` override for the target live Incus/LXD node |
+| `OGNIVO_LIVE_INCUS_CIDR` | Target host's active IPv4 `IpPool` or `198.51.100.0/24` | *(empty)* | Optional IPv4 CIDR override for `IncusInstanceAccessMatrixLiveTest` |
+| `OGNIVO_LIVE_INCUS_GATEWAY` | Target host's active IPv4 `IpPool` or `198.51.100.1` | *(empty)* | Optional IPv4 gateway override for `IncusInstanceAccessMatrixLiveTest` |
+| `OGNIVO_LIVE_INCUS_FIRST_IP` | Target host's active IPv4 `IpPool` or `198.51.100.200` | *(empty)* | Optional first usable IPv4 override for `IncusInstanceAccessMatrixLiveTest` (matrix row IPs derive as `first_usable + 1` through `+ 5`) |
+| `OGNIVO_LIVE_INCUS_LAST_IP` | Target host's active IPv4 `IpPool` or `198.51.100.240` | *(empty)* | Optional last usable IPv4 override for `IncusInstanceAccessMatrixLiveTest` |
+| `OGNIVO_LIVE_INCUS_TEST_IP` | `198.51.100.245` | *(empty)* | Optional guest IPv4 address for `IncusGuestOsLiveTest` |
+
 ### Development vs production examples
 
 | Variable | `.env.development.example` | `.env.production.example` |
@@ -258,6 +273,7 @@ Read from `backend/config/scramble.php`.
 | `PROVISION_HOST_*_RESERVE_*` | `0` / `0` / `0` | `1` core / `2048` MB / `20` GB |
 | `AUDIT_STRICT_GRANTS` | `false` | `true` |
 | `MAIL_FROM_ADDRESS` | `hello@ognivo.local` | `noreply@example.com` |
+| `OGNIVO_LIVE_INCUS_*` | `OGNIVO_LIVE_INCUS_TEST=false` + empty overrides | *not present* (dev/QA-only) |
 
 *(For `AUDIT_*` and `DB_MIGRATION_*` variables, see [security-and-audit.md](../architecture/security-and-audit.md#3-audit-environment-variables)).*
 
@@ -376,3 +392,21 @@ If `app:reencrypt-secrets --status` reports a non-zero count, or if decryption e
 | `app:reencrypt-secrets` exits with code `1` | Decryption error on one or more model attributes or the stored SMTP password. | Inspect container logs, verify `APP_PREVIOUS_KEYS`, and run with `--dry-run` to locate the failing model record. |
 
 `AUDIT_HMAC_KEY` is rotated separately through `AUDIT_HMAC_KEY_ID` and `AUDIT_PREVIOUS_HMAC_KEYS` (JSON or comma-separated `id:key` pairs); see [security-and-audit.md](../architecture/security-and-audit.md#4-hmac-sealing-key-rotation-procedure).
+
+---
+
+## 7. Runtime Platform Settings (`system_settings`)
+
+In addition to `.env` configuration, administrators manage runtime platform settings stored in the `system_settings` database table through the Admin UI (**Settings** modal) or `PUT /api/v1/admin/settings` (read via `GET /api/v1/admin/settings`). Selected flags are exposed to authenticated/public clients via `GET /api/v1/settings/public`. All `SystemSetting` mutations are audited as `settings.updated`.
+
+| Key | Type | Default | Who Can Change | Exposed via `/settings/public` | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `registration_enabled` | `boolean` | `true` | Admin only (`PUT /api/v1/admin/settings` / Settings → General) | Yes | Enables or disables public self-registration |
+| `allow_virtual_machines` | `boolean` | `true` | Admin only (Settings → General) | Yes | Enables KVM full virtual machines (`virtual-machine`); at least one virtualization mode must remain enabled |
+| `allow_containers` | `boolean` | `true` | Admin only (Settings → General) | Yes | Enables LXC containers (`container`); at least one virtualization mode must remain enabled |
+| `allow_tenant_cloud_init` | `boolean` | `false` | Admin only (`PUT /api/v1/admin/settings` / Settings → General → **Tenant Cloud-Init User Data**, `settings-toggle-tenant-cloud-init`) | Yes | Allows non-admin users to provide custom `cloud_init.user-data` on instance create or reinstall. When `false`, non-admin requests with `cloud_init.user-data` return `422 CLOUD_INIT_NOT_ALLOWED`. Administrators and system-managed cloud-init (`CloudConfigComposer`) are unaffected |
+| `frontend_url` | `string \| null` | `APP_URL` (`http://localhost`) | Admin only (Settings → General) | No | Public web panel base URL used in emails and notifications |
+| `smtp` (`smtp_settings`) | `object` | `enabled: true`, `port: 587`, `encryption: "tls"` (other fields `null`; falls back to `MAIL_*` until host is set) | Admin only (Settings → SMTP) | No | Runtime SMTP mail configuration overriding `.env` `MAIL_*` fallback (`password` encrypted with `APP_KEY`, returned only as `has_password: bool`) |
+| `metrics_enabled` | `boolean` | `METRICS_ENABLED` (`true`) | Admin only (`PUT /api/v1/admin/settings`) | Yes | Runtime override for instance metrics scraping and query API |
+| `metrics_interval_seconds` | `integer` (`30`–`300`) | `METRICS_INTERVAL_SECONDS` (`60`) | Admin only (`PUT /api/v1/admin/settings`) | Yes | Runtime scrape interval override (in seconds) |
+| `metrics_retention` (`raw_hours`, `rollup_5m_days`, `rollup_1h_days`) | `object` | `METRICS_RETENTION_*` (`12` h / `8` d / `35` d) | Admin only (`PUT /api/v1/admin/settings`) | No (`metrics_available_ranges` derived) | Runtime metrics retention overrides (`raw_hours` `6`–`168`, `rollup_5m_days` `8`–`365`, `rollup_1h_days` `35`–`730`) |

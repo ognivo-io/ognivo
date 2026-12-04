@@ -137,7 +137,16 @@ make up-prod
 
 ---
 
-## 5. Day-2 Operations Quick Reference
+## 5. OS Images & SSH Provisioning Strategy
+
+When populating the OS image catalog for production workloads (see [OS Images](../features/images.md)):
+
+- **Recommended: `ssh_server = present` with prepared golden images.** Build or mirror golden images that already include OpenSSH (`openssh-server`), `cloud-init`, and (for KVM VMs) `incus-agent`, and configure their capability profiles with `ssh_server = present`. This keeps instance creation deterministic and avoids guest package-manager failures or delays.
+- **Using `ssh_server = install` (upstream catalog images):** Public images from `images.linuxcontainers.org` generally do not pre-install OpenSSH. Setting `ssh_server = install` installs OpenSSH automatically during provisioning, which **requires outbound network connectivity from provisioned guests to their OS package mirrors** (apt/dnf/apk) and working DNS resolution on the pool.
+
+---
+
+## 6. Day-2 Operations Quick Reference
 
 | Operation | Command |
 | :--- | :--- |

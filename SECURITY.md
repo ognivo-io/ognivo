@@ -139,6 +139,13 @@ The following areas are particularly important to Ognivo's security model.
 - Audit log integrity bypass.
 - Unauthorized modification of security-relevant records.
 
+### Guest Instance Credential Handling
+
+- Plaintext guest passwords exist exclusively in the memory of the HTTP request that sets or generates them and (when generated) in the single initial HTTP response (`Cache-Control: no-store`).
+- `IdempotencyMiddleware` (`idempotency:redact`) strips configured one-time secret fields prior to database persistence and never replays them (`password_already_revealed: true`).
+- Queued VM jobs carry scalar identifiers only — never Eloquent models or credential material — and `AuditRedactor` alongside `SensitiveContextTap` scrub credential keys from audit records and application logs.
+- Suspected credential exposure in any storage, log, cache, queue, or replay sink should be reported privately via GitHub Security Advisories above.
+
 ### Background Jobs and Real-Time Communication
 
 - Queue payload manipulation.

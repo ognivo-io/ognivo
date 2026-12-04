@@ -88,4 +88,57 @@ docker logs -f ognivo-frontend-dev
 | Symptom | Cause | Fix |
 | :--- | :--- | :--- |
 | `Illuminate\Contracts\Encryption\DecryptException: The MAC is invalid` | `APP_PREVIOUS_KEYS` is missing or does not include the key that encrypted the database record. | Follow the rollback and recovery procedure in [configuration.md#6-app_key-rotation-procedure](configuration.md#6-app_key-rotation-procedure). |
-| `app:reencrypt-secrets --status` reports undecryptable rows or exits 1 | Incomplete rotation, wrong previous key, or database restore without the matching `APP_KEY`. | Check container environment variables, ensure `APP_PREVIOUS_KEYS` has all previous keys, and consult [configuration.md#6-app_key-rotation-procedure](configuration.md#6-app_key-rotation-procedure). |
+| `app:reencrypt-secrets --status` reports non-zero records or exits 1 | Incomplete rotation, wrong previous key, or database restore without the matching `APP_KEY`. | Check container environment variables, ensure `APP_PREVIOUS_KEYS` has all previous keys, and consult [configuration.md#6-app_key-rotation-procedure](configuration.md#6-app_key-rotation-procedure). |
+
+---
+
+## 7. Instance Access & Guest Provisioning Issues
+
+### 7.1 `access_error` & API Validation Error Codes
+
+| Code / Error | Context | Likely Cause | Fix |
+| :--- | :--- | :--- | :--- |
+| `agent_unavailable` | `access_status = failed` or `422` on post-create action | `incus-agent` did not become ready within 180 s (`AccessProvisionJob`), guest crashed/stopped, `agent:config` CD-ROM is missing (`agent_requires_cdrom` / missing `genisoimage` on host), or the image actually has no agent (`has_agent = false`). | Confirm `genisoimage` is installed on the compute node ([Compute Node Setup](../getting-started/compute-node-setup.md#4-mandatory-host-packages--utilities)). Check the guest via the [Web Console](../features/console.md); if `incus-agent` is now running, trigger **Retry Access** (`POST /api/v1/vms/{id}/access/retry`). If the image lacks `incus-agent`, update its profile to `has_agent = false, has_cloud_init = true` and reinstall. |
+| `chpasswd_unavailable` | `access_status = failed` or `422` on password reset | `chpasswd -e` binary is missing, `/run` write failed, or `default_user` does not exist in `/etc/passwd` inside the guest. | Open the [Web Console](../features/console.md) (`exec` shell) to verify `which chpasswd` and `getent passwd <default_user>`. Verify `default_user` in the [image capability profile](../features/images.md#22-per-type-capability-profiles-image_type_profiles) matches the image (e.g. `cloud-user` for `images.linuxcontainers.org` `rockylinux/*/cloud`, `root` for `default` variants). |
+| `ssh_install_failed` | `access_status = failed` | `GuestAccessService::ensureSshServer()` failed after 3 attempts to install/start OpenSSH (`ssh_server = install`). | Usually caused by blocked guest outbound traffic (see Docker `DOCKER-USER` below), broken pool DNS, or unreachable `apt`/`apk`/`dnf` mirrors. Fix guest connectivity and click **Retry Access**, or switch the profile to `ssh_server = present` with a golden image. |
+| `ACCESS_MATERIAL_EXPIRED` | `access_status = failed` or `422` on `POST /vms/{id}/access/retry` | Ephemeral encrypted password material in `access_provisions` passed `ACCESS_MATERIAL_TTL_MINUTES` (default `30` min) before the password step succeeded (or was already purged by `access:purge-expired`). | Retry cannot recover an expired password hash. Use **Reset Password** (`POST /api/v1/vms/{id}/access/password`) if the instance is `exec`-capable and running, or **Reinstall** (`POST /api/v1/vms/{id}/action`). |
+| `ACCESS_CONFLICT` | `422` on VM create or reinstall | Tenant `#cloud-config` `user-data` conflicts with managed guest access settings (for example, setting `ssh_pwauth: false` while `password_mode` is `generate` or `custom`). | Either remove `ssh_pwauth: false` from `cloud_init.user-data`, or switch `password_mode` to `none` and supply at least one SSH key (`ssh_key_ids`). |
+| `CLOUD_INIT_NOT_ALLOWED` | `422` on VM create or reinstall (`cloud_init.user-data`) | A non-admin user supplied non-empty custom `cloud_init.user-data` while `allow_tenant_cloud_init` is `false` (default). | Omit `cloud_init.user-data` from the request, or ask an administrator to enable **Tenant Cloud-Init User Data** in **Settings → General** (`PUT /api/v1/admin/settings` with `allow_tenant_cloud_init: true`). |
+| `IMAGE_CLOUD_INIT_REQUIRED` | `422` on VM create or reinstall | Provisioning requires cloud-init (`manual` IP pool, `virtual-machine` on `routed` pool, agentless VM fallback, or tenant `cloud_init.user-data`), but the image's capability profile has `has_cloud_init = false`. | In **Admin → OS Images**, enable `has_cloud_init` on the matching `(image, instance_type)` profile and set `cloud_init_alias_override` (e.g. `ubuntu/24.04/cloud`) if a separate `/cloud` alias is needed on the remote image server. |
+
+### 7.2 `apt` / `apk` Mirror, Lock Contention & `DOCKER-USER` `incusbr0` Egress Blocks
+
+- **Docker `DOCKER-USER` blocking `incusbr0` egress:** When Docker and Incus coexist on the same host, Docker sets the `iptables` `FORWARD` policy to `DROP` and intercepts traffic in `DOCKER-USER`, silently dropping outbound `apt`/`apk`/`dnf` connections from `incusbr0` guests (`ssh_install_failed` or `cloud-init` `package_update_upgrade_install` timeouts). Verify and allow `incusbr0`:
+  ```bash
+  sudo iptables -L DOCKER-USER -n -v
+  sudo iptables -I DOCKER-USER -i incusbr0 -j ACCEPT
+  sudo iptables -I DOCKER-USER -o incusbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+  sudo netfilter-persistent save
+  ```
+  See [Compute Node Setup — Docker and Incus on the Same Host](../getting-started/compute-node-setup.md#docker-and-incus-on-the-same-host-docker-user-for-incusbr0).
+- **`apt` / `dpkg` lock or mirror errors:** Ognivo passes `-o DPkg::Lock::Timeout=120` to `apt-get` to tolerate transient `apt-daily` / `unattended-upgrades` locks. Persistent failures indicate unreachable mirrors, missing IPv4/IPv6 default route, or broken DNS servers configured on the IP pool.
+- **Alpine `/cloud` `dhcpcd` IPv4 startup delay:** On `alpine/*/cloud`, `cloud-init status --wait` can return ~4 seconds before `dhcpcd` finishes leasing IPv4 (`apk add` fails immediately with network/permission errors). `GuestAccessService` retries with exponential backoff; if an `apk` mirror remains unreachable, inspect `/etc/resolv.conf` and `ip route` inside the guest via the Web Console.
+
+### 7.3 SSH Password Refused (`root_ssh_password_may_be_refused`)
+
+**Symptom:** Instance shows warning `root_ssh_password_may_be_refused` in `access_warnings`, and `ssh root@<ip>` rejects the provisioned password with `Permission denied` even though the password works in `su` or the serial console.
+
+**Cause:**
+1. Upstream Linux OpenSSH defaults (`PermitRootLogin prohibit-password` / `without-password`) forbid root password login over SSH, and Ognivo never modifies `/etc/ssh/sshd_config` (Decision `SC-8`).
+2. On `alpine/*/cloud` and `rockylinux/*/cloud`, `cloud-init` pre-writes `/etc/ssh/sshd_config` with `PasswordAuthentication no` before OpenSSH is installed, disabling password SSH for non-root users as well.
+
+**Fix:**
+- Connect with **SSH public keys** (`ssh_key_ids`) instead of a password, or open the [Interactive Web Terminal](../features/console.md) (`exec` shell for containers/agent VMs, serial `console` for agentless VMs).
+- If password SSH is explicitly required inside a guest, edit `/etc/ssh/sshd_config` inside that guest via the Web Console and reload `sshd`.
+
+### 7.4 Unreachable Instance After Custom Cloud-Init
+
+**Symptom:** An instance transitions to `Running` after creation or reinstall with custom `cloud_init.user-data`, but SSH connections fail, networking is down, or expected users/credentials are missing.
+
+**Cause:** Custom `cloud_init.user-data` executes inside the tenant's guest (backend validation checks only the 64 KB size limit and `#cloud-config` YAML syntax). Invalid network blocks, missing user/password definitions, failed startup scripts, or stopping `sshd` can leave the guest unreachable over the network.
+
+**Fix:**
+1. Open the [Interactive Web Terminal](../features/console.md) (**Console**):
+   - On containers and agent-enabled VMs (`exec` driver), Console launches a root shell directly over Incus `/exec` without guest networking or `sshd`; inspect `/var/log/cloud-init*.log`, network interfaces, users, and `sshd` status to fix the guest in place.
+   - On agentless VMs (`console` serial driver), attach to `ttyS0` and sign in with valid guest credentials if available.
+2. If the guest cannot be repaired from the console, trigger **Reinstall** (`POST /api/v1/vms/{id}/action` with `action: "reinstall"`) without the broken `cloud_init.user-data` (or with corrected `user-data`).

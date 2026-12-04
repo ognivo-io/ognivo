@@ -3,7 +3,7 @@
 Ognivo provides ranged **IPv4 and IPv6** subnet management (**IPAM**) with **dual-stack** (`IPv4 + IPv6`) guest provisioning across four operational network modes for pools assigned to hypervisor nodes: **Routed** (`routed`), **Bridged** (`bridged`), **Macvlan** (`macvlan`), and **Manual** (`manual`).
 
 > [!IMPORTANT]
-> **Dual-stack IPv6 & unverified live hypervisor behavior:** Ognivo enforces IPv4 as mandatory and supports IPv6 only in dual-stack (`[4, 6]`) alongside IPv4 (`[6]` IPv6-only is rejected with HTTP `422` `IPV6_ONLY_NOT_SUPPORTED`). Live Incus 6.0 LTS host and guest behaviors covered by Spikes S1–S5 (bridged anti-spoofing on unmanaged bridges, live guest `cloud-init` configs on Alpine/FreeBSD/RHEL/Ubuntu/Debian, `macvlan` NIC bandwidth limit rejection, routed container IPv6 gateway retention, and end-to-end routed IPv6 host `sysctl`/NDP behavior) remain **unverified** until hardware verification is completed. See [IP Version Support](#9-ip-version-support) and the [IPv6 Host Setup & Operations Runbook](../operations/ipv6-host-setup.md).
+> **Dual-stack IPv6 & unverified live hypervisor behavior:** Ognivo enforces IPv4 as mandatory and supports IPv6 only in dual-stack (`[4, 6]`) alongside IPv4 (`[6]` IPv6-only is rejected with HTTP `422` `IPV6_ONLY_NOT_SUPPORTED`). Live Incus 6.0 LTS host and guest behaviors (bridged anti-spoofing on unmanaged bridges, live guest `cloud-init` configs on Alpine/FreeBSD/RHEL/Ubuntu/Debian, `macvlan` NIC bandwidth limit rejection, routed container IPv6 gateway retention, and end-to-end routed IPv6 host `sysctl`/NDP behavior) remain **unverified** until live hardware verification is completed. See [IP Version Support](#9-ip-version-support) and the [IPv6 Host Setup & Operations Runbook](../operations/ipv6-host-setup.md).
 
 ---
 
@@ -20,7 +20,7 @@ In `routed` mode, instances communicate using point-to-point Layer 3 routing ove
   - `ipv4.address: <assigned_ipv4>`
   - `ipv6.address: <assigned_ipv6>` (when dual-stack IPv6 is assigned)
   - `hwaddr: <mac_address>` (shared MAC across IPv4 and IPv6 allocations on the instance, always set on the NIC)
-- **Cloud-Init Network Config (Virtual Machines & Containers):** For both `virtual-machine` and `container` instances in `routed` mode, `InstanceSpecBuilder` delegates to the Guest OS adapter layer (`GuestOsResolver`) to inject `cloud-init.network-config` configuring the `<assigned_ipv4>/32` address (and `<assigned_ipv6>/128` with `accept-ra: false` when dual-stack), point-to-point routes via the link-local next-hops `169.254.0.1` (IPv4) and `fe80::1` (IPv6, `on-link: true`), and merged DNS `nameservers` (from `pool.dns_servers`, defaulting to `1.1.1.1`/`8.8.8.8` for IPv4 and `2606:4700:4700::1111`/`2001:4860:4860::8888` for IPv6). Routed guests **always** use `169.254.0.1` and `fe80::1` as their default route next-hops—an optional Pool Gateway (`gateway`), if configured on the pool, is **never** injected into the guest OS configuration (*live dual-stack guest configs and routed container IPv6 gateway retention are unverified pending Spikes S2 and S4*):
+- **Cloud-Init Network Config (Virtual Machines & Containers):** For both `virtual-machine` and `container` instances in `routed` mode, `InstanceSpecBuilder` delegates to the Guest OS adapter layer (`GuestOsResolver`) to inject `cloud-init.network-config` configuring the `<assigned_ipv4>/32` address (and `<assigned_ipv6>/128` with `accept-ra: false` when dual-stack), point-to-point routes via the link-local next-hops `169.254.0.1` (IPv4) and `fe80::1` (IPv6, `on-link: true`), and merged DNS `nameservers` (from `pool.dns_servers`, defaulting to `1.1.1.1`/`8.8.8.8` for IPv4 and `2606:4700:4700::1111`/`2001:4860:4860::8888` for IPv6). Routed guests **always** use `169.254.0.1` and `fe80::1` as their default route next-hops—an optional Pool Gateway (`gateway`), if configured on the pool, is **never** injected into the guest OS configuration (*live dual-stack guest configs and routed container IPv6 gateway retention are unverified on live Incus 6.0 LTS hardware*):
   - For **`virtual-machine`** instances, Netplan includes `match: { macaddress: ... }` and `set-name: eth0` to handle predictable interface naming (such as `enp5s0`).
   - For **`container`** instances, Netplan configures directly under `eth0:` (omitting `match` and `set-name`) to avoid `udev` unmanaged link conflicts in unprivileged LXC.
   - Modern Netplan deprecates `scope: link` for point-to-point `/32` routes; instead, routes use either `on-link: true` directly on the default route (as in Ubuntu) or an explicit host route to `169.254.0.1/32` alongside the default route (for `systemd-networkd`), depending on the guest OS strategy below. For example, the default Ubuntu Netplan v2 route block is:
@@ -104,7 +104,7 @@ Because the Incus REST API cannot modify host kernel `sysctl` parameters, operat
    ```
 
 3. **IPv6 Forwarding & Proxy NDP (for Dual-Stack Routed Pools):**
-   Routed IPv6 pools additionally require `net.ipv6.conf.all.forwarding=1`, `net.ipv6.conf.<parent>.forwarding=1`, `net.ipv6.conf.all.proxy_ndp=1`, and `net.ipv6.conf.<parent>.proxy_ndp=1`, plus upstream prefix routing (*end-to-end routed IPv6 host behavior is unverified pending Spike S5*). See the [IPv6 Host Setup & Operations Runbook](../operations/ipv6-host-setup.md) for full configuration and verification steps.
+   Routed IPv6 pools additionally require `net.ipv6.conf.all.forwarding=1`, `net.ipv6.conf.<parent>.forwarding=1`, `net.ipv6.conf.all.proxy_ndp=1`, and `net.ipv6.conf.<parent>.proxy_ndp=1`, plus upstream prefix routing (*end-to-end routed IPv6 host behavior is unverified on live Incus 6.0 LTS hardware*). See the [IPv6 Host Setup & Operations Runbook](../operations/ipv6-host-setup.md) for full configuration and verification steps.
 
 For the complete IPv4 firewall, NAT (`MASQUERADE`), and Docker `FORWARD` policy workaround with `iptables-persistent`, see [Compute Node Setup Guide — Host Network & Kernel Configuration for Routed Networking](../getting-started/compute-node-setup.md#5-host-network--kernel-configuration-for-routed-networking).
 
@@ -120,8 +120,8 @@ In `bridged` mode, instances attach at Layer 2 directly to an existing Linux bri
   - `nictype: bridged`
   - `parent: <parent_interface>`
   - `hwaddr: <mac_address>` (shared MAC across IPv4 and IPv6 allocations on the instance, always set on the NIC)
-  - **`ipv4.address` and `ipv6.address` are NOT set** on the Incus NIC device (and `security.mac_filtering` / `security.ipv4_filtering` / `security.ipv6_filtering` are not applied automatically; *bridged anti-spoofing semantics on unmanaged bridges are unverified pending Spike S1*).
-- **Static IP via Cloud-Init (`cloud-init.network-config`):** For **both containers and virtual machines**, `InstanceSpecBuilder` generates a Netplan v2 configuration matching `hwaddr` (`set-name: eth0`) with the allocated IP(s) and each pool's CIDR prefix, default route `via: <pool.gateway>`, `accept-ra: false` for IPv6 (default static IPAM setting), and merged `nameservers.addresses` from `pool.dns_servers` (*live dual-stack guest configs are unverified pending Spike S2*):
+  - **`ipv4.address` and `ipv6.address` are NOT set** on the Incus NIC device (and `security.mac_filtering` / `security.ipv4_filtering` / `security.ipv6_filtering` are not applied automatically; *bridged anti-spoofing semantics on unmanaged bridges are unverified on live Incus 6.0 LTS hardware*).
+- **Static IP via Cloud-Init (`cloud-init.network-config`):** For **both containers and virtual machines**, `InstanceSpecBuilder` generates a Netplan v2 configuration matching `hwaddr` (`set-name: eth0`) with the allocated IP(s) and each pool's CIDR prefix, default route `via: <pool.gateway>`, `accept-ra: false` for IPv6 (default static IPAM setting), and merged `nameservers.addresses` from `pool.dns_servers` (*live dual-stack guest configs are unverified on live Incus 6.0 LTS hardware*):
   ```yaml
   network:
     version: 2
@@ -145,7 +145,7 @@ In `bridged` mode, instances attach at Layer 2 directly to an existing Linux bri
 - **Bridge Parent Interface:** `parent_interface` must be a bridge on the host (Incus `GET /1.0/networks` must report `type: bridge`). Both unmanaged Linux bridges (for example `br0` enslaving a physical NIC) and Incus managed bridges (for example `incusbr0`) are accepted.
 - **LAN Linux Bridge (`br0`):** Ensure the bridge enslaves the host uplink interface and has L2 reachability (including IPv6 Neighbor Discovery for dual-stack pools) to the pool's `gateway`.
 - **Incus Managed Bridge (`incusbr0`):** Ensure the pool's CIDR and `gateway` match the bridge's subnet and IP, and disable Incus DHCP / SLAAC / RA on the managed range or keep the pool's usable range separate so addresses do not collide.
-- **Anti-Spoofing Advisory:** Because Ognivo does not yet configure Incus `security.*_filtering` keys (*unverified pending Spike S1*), tenants on a shared L2 bridge could send rogue Router Advertisements or spoof NDP/ARP packets unless mitigated at the L2/host layer. See [IPv6 Host Setup — Anti-Spoofing & L2 Security](../operations/ipv6-host-setup.md#3-anti-spoofing--l2-security-notes).
+- **Anti-Spoofing Advisory:** Because Ognivo does not yet configure Incus `security.*_filtering` keys (*unverified on live Incus 6.0 LTS hardware*), tenants on a shared L2 bridge could send rogue Router Advertisements or spoof NDP/ARP packets unless mitigated at the L2/host layer. See [IPv6 Host Setup — Anti-Spoofing & L2 Security](../operations/ipv6-host-setup.md#3-anti-spoofing--l2-security-notes).
 
 ### Bridged Pool Rules & Limitations
 - **`parent_interface`:** Required, with no default value.
@@ -154,7 +154,7 @@ In `bridged` mode, instances attach at Layer 2 directly to an existing Linux bri
   - For IPv6 pools, must be either a global/ULA IPv6 address inside the pool's CIDR (not the network address) or a link-local address in `fe80::/10`.
   - It is used as the guest default route, is dynamically excluded from IP allocation when inside the usable range (not stored in `excluded_ips`; link-local IPv6 gateways are not excluded), and becomes **immutable** once any allocations exist in the pool.
 - **Prefix Length:** Must be between `/16` and `/30` for IPv4 (`/31` and `/32` rejected with HTTP `422`), and between `/48` and `/126` for IPv6 (`/127` and `/128` rejected with HTTP `422`).
-- **Cloud-Init Required:** Because the static IP, prefix, gateway, and DNS are applied through `cloud-init.network-config`, the guest image must support `cloud-init`. For Linux images from `images.linuxcontainers.org` (`simplestreams`), `InstanceSpecBuilder` automatically appends `/cloud` to the alias when `cloud-init` configuration is present.
+- **Cloud-Init Required:** Because the static IP, prefix, gateway, and DNS are applied through `cloud-init.network-config`, the image's capability profile must set `has_cloud_init = true` (and `cloud_init_alias_override` when a separate `/cloud` alias is needed; otherwise `IMAGE_CLOUD_INIT_REQUIRED` is returned). See [OS Images — Per-Type Capability Profiles](images.md#22-per-type-capability-profiles-image_type_profiles).
 
 ---
 
@@ -169,8 +169,8 @@ In `macvlan` mode, instances attach at Layer 2 directly to a physical NIC, bond,
   - `parent: <parent_interface>`
   - `hwaddr: <mac_address>` (shared MAC across IPv4 and IPv6 allocations on the instance, always set on the NIC)
   - **`ipv4.address` and `ipv6.address` are NOT set** on the Incus NIC device.
-  - **No Bandwidth Limits:** Incus `macvlan` NICs do not expose `limits.ingress` / `limits.egress`. Provisioning or plan changes with network bandwidth limits on a `macvlan` pool are rejected with HTTP `422` (`NETWORK_LIMIT_NOT_SUPPORTED_MODE`; *unverified pending Spike S3*).
-- **Static IP via Cloud-Init (`cloud-init.network-config`):** Identical to `bridged` mode, `InstanceSpecBuilder` injects guest network configuration for **both containers and virtual machines** with `<ip>/<prefix>`, `via: <pool.gateway>`, `accept-ra: false` for IPv6, and merged `nameservers.addresses` (*live dual-stack guest configs are unverified pending Spike S2*).
+  - **No Bandwidth Limits:** Incus `macvlan` NICs do not expose `limits.ingress` / `limits.egress`. Provisioning or plan changes with network bandwidth limits on a `macvlan` pool are rejected with HTTP `422` (`NETWORK_LIMIT_NOT_SUPPORTED_MODE`; *unverified on live Incus 6.0 LTS hardware*).
+- **Static IP via Cloud-Init (`cloud-init.network-config`):** Identical to `bridged` mode, `InstanceSpecBuilder` injects guest network configuration for **both containers and virtual machines** with `<ip>/<prefix>`, `via: <pool.gateway>`, `accept-ra: false` for IPv6, and merged `nameservers.addresses` (*live dual-stack guest configs are unverified on live Incus 6.0 LTS hardware*).
 
 ### Macvlan Host Requirements
 - **Parent Interface Types:** `parent_interface` must be a `physical`, `bond`, or `vlan` interface on the host (for example `eno1`, `bond0`, or `bond0.100`). Bridge interfaces are rejected by preflight in `macvlan` mode.
@@ -219,9 +219,9 @@ Across all network modes, Ognivo tracks per-family IP assignment and hypervisor 
 ### Mode Comparison
 | Mode | `eth0` `nictype` | NIC IP Keys (`ipv4.address` / `ipv6.address`) | `cloud-init.network-config` | Bandwidth Limits | Allowed CIDR (IPv4 / IPv6) | `gateway` | `parent_interface` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `routed` | `routed` | Yes (`ipv4.address` and/or `ipv6.address`) | Containers & VMs (IPv4 `/32` via `169.254.0.1`; IPv6 `/128` via `fe80::1`, `on-link: true`, `accept-ra: false`; *live guest configs & container gateway retention unverified pending Spikes S2 & S4*) | Supported (`limits.ingress` / `limits.egress`) | IPv4 `/16`–`/32`; IPv6 `/48`–`/128` (*live routed IPv6 unverified pending Spike S5*) | Optional (IPAM reservation only; dynamically excluded if inside usable range) | Required (no default) |
-| `bridged` | `bridged` | No *(anti-spoofing keys unverified pending Spike S1)* | Containers & VMs (`/<prefix>`, `via <gateway>`, `accept-ra: false`; *live dual-stack guest configs unverified pending Spike S2*) | Supported (`limits.ingress` / `limits.egress`) | IPv4 `/16`–`/30`; IPv6 `/48`–`/126` (*live L2/filtering unverified pending Spikes S1 & S2*) | Required (IPv4 inside CIDR not net/bcast; IPv6 global/ULA inside CIDR not net, or `fe80::/10`; immutable with allocations) | Required (`bridge`, no default) |
-| `macvlan` | `macvlan` | No | Containers & VMs (`/<prefix>`, `via <gateway>`, `accept-ra: false`; *live dual-stack guest configs unverified pending Spike S2*) | Not applicable (`NETWORK_LIMIT_NOT_SUPPORTED_MODE`; *unverified pending Spike S3*) | IPv4 `/16`–`/30`; IPv6 `/48`–`/126` (*live L2 unverified pending Spike S2*) | Required (same rules as `bridged`; immutable with allocations) | Required (`physical`/`bond`/`vlan`, no default) |
+| `routed` | `routed` | Yes (`ipv4.address` and/or `ipv6.address`) | Containers & VMs (IPv4 `/32` via `169.254.0.1`; IPv6 `/128` via `fe80::1`, `on-link: true`, `accept-ra: false`; *live guest configs & container gateway retention unverified on live Incus 6.0 LTS hardware*) | Supported (`limits.ingress` / `limits.egress`) | IPv4 `/16`–`/32`; IPv6 `/48`–`/128` (*live routed IPv6 unverified on live Incus 6.0 LTS hardware*) | Optional (IPAM reservation only; dynamically excluded if inside usable range) | Required (no default) |
+| `bridged` | `bridged` | No *(anti-spoofing keys unverified on live Incus 6.0 LTS hardware)* | Containers & VMs (`/<prefix>`, `via <gateway>`, `accept-ra: false`; *live dual-stack guest configs unverified on live Incus 6.0 LTS hardware*) | Supported (`limits.ingress` / `limits.egress`) | IPv4 `/16`–`/30`; IPv6 `/48`–`/126` (*live L2/filtering unverified on live Incus 6.0 LTS hardware*) | Required (IPv4 inside CIDR not net/bcast; IPv6 global/ULA inside CIDR not net, or `fe80::/10`; immutable with allocations) | Required (`bridge`, no default) |
+| `macvlan` | `macvlan` | No | Containers & VMs (`/<prefix>`, `via <gateway>`, `accept-ra: false`; *live dual-stack guest configs unverified on live Incus 6.0 LTS hardware*) | Not applicable (`NETWORK_LIMIT_NOT_SUPPORTED_MODE`; *unverified on live Incus 6.0 LTS hardware*) | IPv4 `/16`–`/30`; IPv6 `/48`–`/126` (*live L2 unverified on live Incus 6.0 LTS hardware*) | Required (same rules as `bridged`; immutable with allocations) | Required (`physical`/`bond`/`vlan`, no default) |
 | `manual` | *(omitted)* | No | No | Not applicable (`NETWORK_LIMIT_NOT_SUPPORTED_MODE`) | IPv4 `/16`–`/32`; IPv6 `/48`–`/128` | IPv4 required `/16`–`/30`, optional `/31`–`/32`; IPv6 optional (if set, same rules as `bridged`) | Unused (stored `""`, API `null`) |
 
 ### Fail-Fast Behavior (No Silent Interface Substitution)
@@ -270,7 +270,7 @@ Before putting an IP pool into production, administrators can trigger a prefligh
 6. **`Host sysctl & proxy ARP` (IPv4 `routed`):** Advisory check reminding the operator that host kernel parameters (`net.ipv4.ip_forward=1`, `proxy_arp`) cannot be verified remotely via the Incus API.
 7. **IPv6 Advisory Checks (`advisory: true`):** Each check item includes an `advisory` boolean. Advisory checks (`advisory: true`) emit warning hints (`ok: false, advisory: true`) and **never** cause overall preflight `ok` to become `false`:
    - **`Host IPv6 sysctls & proxy NDP` (`routed` IPv6 pools):** Lists the four required kernel sysctls (`net.ipv6.conf.all.forwarding=1`, `net.ipv6.conf.<parent>.forwarding=1`, `net.ipv6.conf.all.proxy_ndp=1`, `net.ipv6.conf.<parent>.proxy_ndp=1`) and explicitly states that **Ognivo cannot read host sysctls via the Incus API** and cannot verify host IPv6 readiness.
-   - **`Upstream IPv6 & Neighbor Discovery` (`bridged` IPv6 pools):** Reminds the operator to verify upstream L2 IPv6 and Neighbor Discovery, and notes that bridged anti-spoofing (`security.ipv6_filtering` / `security.mac_filtering`) is **unverified pending Spike S1** and is not applied to bridged NICs.
+   - **`Upstream IPv6 & Neighbor Discovery` (`bridged` IPv6 pools):** Reminds the operator to verify upstream L2 IPv6 and Neighbor Discovery, and notes that bridged anti-spoofing (`security.ipv6_filtering` / `security.mac_filtering`) is **unverified on live Incus 6.0 LTS hardware** and is not applied to bridged NICs.
    - **`Upstream IPv6 & Neighbor Discovery` (`macvlan` IPv6 pools):** Reminds the operator to verify upstream L2 IPv6 and Neighbor Discovery, and notes that `macvlan` does not support Incus `security.*` filtering so L2 tenant isolation (port security / VLAN design) is the operator's responsibility.
 
 > [!NOTE]
@@ -306,12 +306,12 @@ Administrators can inspect address allocations via `GET /api/v1/admin/ip-pools/{
 Ognivo supports **IPv4** and **dual-stack (`IPv4 + IPv6`)** IPAM and instance provisioning.
 
 > [!WARNING]
-> **Unverified live hypervisor/guest behavior (Invariant I12):** While IPAM, validation, API contracts, and generated `cloud-init` specs are unit- and integration-tested, live Incus 6.0 LTS hardware verification (Spikes S1–S5) has not been completed yet:
-> - **S1:** Bridged `security.mac_filtering`, `security.ipv4_filtering`, and `security.ipv6_filtering` semantics on unmanaged bridges.
-> - **S2:** Live guest `cloud-init` configs on Ubuntu, Debian, RHEL-family, Alpine (`version: 1` `static6`), and FreeBSD (`nuageinit` + `/etc/rc.conf.d/routing`).
-> - **S3:** Live Incus 6.0 rejection of `limits.ingress` / `limits.egress` on `macvlan` NICs for VMs and containers.
-> - **S4:** Routed container IPv6 default gateway (`fe80::1`) retention across guest images.
-> - **S5:** End-to-end routed IPv6 host sysctl forwarding, `proxy_ndp`, `ipv6.neighbor_probe`, and external reachability.
+> **Unverified live hypervisor/guest behavior (Invariant I12):** While IPAM, validation, API contracts, and generated `cloud-init` specs are unit- and integration-tested, live Incus 6.0 LTS hardware verification has not been completed yet:
+> - **`bridged` anti-spoofing:** Bridged `security.mac_filtering`, `security.ipv4_filtering`, and `security.ipv6_filtering` semantics on unmanaged bridges.
+> - **Live guest `cloud-init`:** Live guest `cloud-init` configs on Ubuntu, Debian, RHEL-family, Alpine (`version: 1` `static6`), and FreeBSD (`nuageinit` + `/etc/rc.conf.d/routing`).
+> - **`macvlan` limits:** Live Incus 6.0 rejection of `limits.ingress` / `limits.egress` on `macvlan` NICs for VMs and containers.
+> - **Routed containers:** Routed container IPv6 default gateway (`fe80::1`) retention across guest images.
+> - **Routed IPv6 end-to-end:** End-to-end routed IPv6 host sysctl forwarding, `proxy_ndp`, `ipv6.neighbor_probe`, and external reachability.
 >
 > See the [IPv6 Host Setup & Operations Runbook](../operations/ipv6-host-setup.md) before enabling IPv6 pools in production.
 
@@ -320,7 +320,7 @@ Ognivo supports **IPv4** and **dual-stack (`IPv4 + IPv6`)** IPAM and instance pr
   - Omitted or `[4]` → provisions an IPv4-only instance (unchanged legacy behavior).
   - `[4, 6]` → provisions a dual-stack instance on a single `eth0` NIC carrying one shared MAC address across both allocations.
   - `[6]` → rejected with HTTP `422` (`IPV6_ONLY_NOT_SUPPORTED`).
-- **No Feature Flag:** There is no global IPv6 toggle; dual-stack provisioning appears automatically on a compute node once the node has at least one active IPv6 pool with free capacity (`ip_families_available` includes `6`) paired with a compatible active IPv4 pool.
+- **No Feature Flag:** There is no global IPv6 toggle; dual-stack provisioning appears automatically on a compute node once the node has at least one active IPv6 pool with free capacity (`ip_families_available` includes `6`) paired with a compatible active IPv4 pool. In the **Deploy Instance** modal (`CreateVmModal`), the collapsible **Network** section is rendered only when the selected node (or at least one active node in auto-placement) reports `ip_families_available` including `6`.
 - **Compatible Pool Pairing:** For dual-stack provisioning, Ognivo selects the first compatible `(IPv4 pool, IPv6 pool)` pair on the host sharing the same `network_mode` and `parent_interface` (or both `manual`), skipping `manual` and `macvlan` pairs when plan bandwidth limits are set. If no compatible pair has free addresses, provisioning fails atomically with HTTP `422` (`IPV6_POOL_UNAVAILABLE`) without silently downgrading to IPv4-only.
 
 ### Pool Immutability & IPv6 Address Policy
