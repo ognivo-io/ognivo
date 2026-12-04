@@ -613,9 +613,9 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
         }
       }}
     >
-      <div className="relative w-full max-w-4xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 sm:p-8 shadow-2xl overflow-y-auto max-h-[90vh] transition-colors space-y-6">
+      <div className="relative w-full max-w-4xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] transition-colors">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-gray-100 dark:border-gray-800">
+        <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-6 sm:px-8 pt-6 sm:pt-8 pb-4 border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-center gap-3 min-w-0">
             <h2 className="text-xl font-bold text-gray-900 dark:text-white tracking-tight truncate">
               {isEditMode ? `${t("vpsPlanEditModalTitle")}: ${currentPlan?.name ?? ""}` : t("vpsPlanCreateModalTitle")}
@@ -712,6 +712,7 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
           </div>
         </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 pb-6 sm:pb-8 pt-6 space-y-6">
         {error && (
           <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -976,6 +977,7 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
             </form>
           </div>
         )}
+        </div>
       </div>
 
       <ConfirmModal
