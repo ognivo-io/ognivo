@@ -50,9 +50,9 @@ final class RhelAdapterGoldenTest extends TestCase
 
         $l2V4 = new GuestAddress(
             family: 4,
-            address: '10.241.79.50',
+            address: '198.51.100.50',
             prefix: 24,
-            gateway: '10.241.79.1',
+            gateway: '198.51.100.1',
             onLink: false,
         );
         $l2V6 = new GuestAddress(
@@ -260,11 +260,11 @@ network:
         macaddress: '02:54:00:00:00:22'
       set-name: eth0
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
       nameservers:
         addresses:
           - 1.1.1.1
@@ -285,11 +285,11 @@ network:
   ethernets:
     eth0:
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
       nameservers:
         addresses:
           - 1.1.1.1
@@ -368,12 +368,12 @@ network:
         macaddress: '02:54:00:00:00:22'
       set-name: eth0
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
         - '2001:db8:200::50/64'
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
         -
           to: '::/0'
           via: 'fe80::1'
@@ -400,12 +400,12 @@ network:
   ethernets:
     eth0:
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
         - '2001:db8:200::50/64'
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
         -
           to: '::/0'
           via: 'fe80::1'
@@ -435,11 +435,11 @@ network:
         macaddress: '02:54:00:00:00:22'
       set-name: eth0
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
       nameservers:
         addresses:
           - 1.1.1.1
@@ -460,11 +460,11 @@ network:
   ethernets:
     eth0:
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
       nameservers:
         addresses:
           - 1.1.1.1
@@ -543,12 +543,12 @@ network:
         macaddress: '02:54:00:00:00:22'
       set-name: eth0
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
         - '2001:db8:200::50/64'
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
         -
           to: '::/0'
           via: 'fe80::1'
@@ -575,12 +575,12 @@ network:
   ethernets:
     eth0:
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
         - '2001:db8:200::50/64'
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
         -
           to: '::/0'
           via: 'fe80::1'
@@ -637,9 +637,9 @@ YAML."\n",
             addresses: [
                 new GuestAddress(
                     family: 4,
-                    address: '10.241.79.50',
+                    address: '198.51.100.50',
                     prefix: 24,
-                    gateway: '10.241.79.1',
+                    gateway: '198.51.100.1',
                     onLink: false,
                 ),
             ],
@@ -673,7 +673,7 @@ YAML."\n",
             addresses: [
                 new GuestAddress(
                     family: 4,
-                    address: '10.241.79.50',
+                    address: '198.51.100.50',
                     prefix: 24,
                     gateway: null,
                     onLink: false,

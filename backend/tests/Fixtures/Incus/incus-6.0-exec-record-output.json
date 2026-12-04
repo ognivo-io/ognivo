@@ -1,0 +1,187 @@
+{
+    "exec_record_output": {
+        "post_status": 202,
+        "post_body": {
+            "type": "async",
+            "status": "Operation created",
+            "status_code": 100,
+            "operation": "/1.0/operations/b4f0a81b-85cc-48f1-852d-d0468ea6e82a",
+            "error_code": 0,
+            "error": "",
+            "metadata": {
+                "id": "b4f0a81b-85cc-48f1-852d-d0468ea6e82a",
+                "class": "task",
+                "description": "Executing command",
+                "created_at": "2026-12-04T08:44:21.956350987+02:00",
+                "updated_at": "2026-12-04T08:44:21.956350987+02:00",
+                "status": "Running",
+                "status_code": 103,
+                "resources": {
+                    "containers": [
+                        "/1.0/instances/ognivo-spike-b1-s3"
+                    ],
+                    "instances": [
+                        "/1.0/instances/ognivo-spike-b1-s3"
+                    ]
+                },
+                "metadata": null,
+                "may_cancel": false,
+                "err": "",
+                "location": "none"
+            }
+        },
+        "wait_status": 200,
+        "wait_body": {
+            "type": "sync",
+            "status": "Success",
+            "status_code": 200,
+            "operation": "",
+            "error_code": 0,
+            "error": "",
+            "metadata": {
+                "id": "b4f0a81b-85cc-48f1-852d-d0468ea6e82a",
+                "class": "task",
+                "description": "Executing command",
+                "created_at": "2026-12-04T08:44:21.956350987+02:00",
+                "updated_at": "2026-12-04T08:44:21.992934959+02:00",
+                "status": "Success",
+                "status_code": 200,
+                "resources": {
+                    "containers": [
+                        "/1.0/instances/ognivo-spike-b1-s3"
+                    ],
+                    "instances": [
+                        "/1.0/instances/ognivo-spike-b1-s3"
+                    ]
+                },
+                "metadata": {
+                    "output": {
+                        "1": "/1.0/instances/ognivo-spike-b1-s3/logs/exec-output/exec_b4f0a81b-85cc-48f1-852d-d0468ea6e82a.stdout",
+                        "2": "/1.0/instances/ognivo-spike-b1-s3/logs/exec-output/exec_b4f0a81b-85cc-48f1-852d-d0468ea6e82a.stderr"
+                    },
+                    "return": 7
+                },
+                "may_cancel": false,
+                "err": "",
+                "location": "none"
+            }
+        },
+        "stdout_get": {
+            "status": 200,
+            "content_type": "application/octet-stream",
+            "body": "out-line\n"
+        },
+        "stderr_get": {
+            "status": 200,
+            "content_type": "application/octet-stream",
+            "body": "err-line\n"
+        },
+        "stdout_delete": {
+            "status": 200,
+            "body": {
+                "type": "sync",
+                "status": "Success",
+                "status_code": 200,
+                "operation": "",
+                "error_code": 0,
+                "error": "",
+                "metadata": []
+            }
+        },
+        "stderr_delete": {
+            "status": 200,
+            "body": {
+                "type": "sync",
+                "status": "Success",
+                "status_code": 200,
+                "operation": "",
+                "error_code": 0,
+                "error": "",
+                "metadata": []
+            }
+        },
+        "stdout_get_after_delete": {
+            "status": 404,
+            "body": {
+                "type": "error",
+                "status": "",
+                "status_code": 0,
+                "operation": "",
+                "error_code": 404,
+                "error": "open /var/lib/incus/containers/ognivo-spike-b1-s3/exec-output/exec_b4f0a81b-85cc-48f1-852d-d0468ea6e82a.stdout: no such file or directory",
+                "metadata": null
+            }
+        }
+    },
+    "exec_timeout_cancel": {
+        "post_status": 202,
+        "operation_url": "/1.0/operations/8bbcf0f4-deab-41b8-89e3-73e0aaddc653",
+        "wait_timeout_2_status": 200,
+        "wait_timeout_2_body": {
+            "type": "error",
+            "status": "",
+            "status_code": 0,
+            "operation": "",
+            "error_code": 500,
+            "error": "context deadline exceeded",
+            "metadata": null
+        },
+        "cancel_delete_status": 400,
+        "cancel_delete_body": {
+            "type": "error",
+            "status": "",
+            "status_code": 0,
+            "operation": "",
+            "error_code": 400,
+            "error": "This operation can't be cancelled",
+            "metadata": null
+        },
+        "after_cancel_op_get_status": 200,
+        "after_cancel_op_get_body": {
+            "type": "sync",
+            "status": "Success",
+            "status_code": 200,
+            "operation": "",
+            "error_code": 0,
+            "error": "",
+            "metadata": {
+                "id": "8bbcf0f4-deab-41b8-89e3-73e0aaddc653",
+                "class": "task",
+                "description": "Executing command",
+                "created_at": "2026-12-04T08:44:22.091655413+02:00",
+                "updated_at": "2026-12-04T08:44:22.091655413+02:00",
+                "status": "Running",
+                "status_code": 103,
+                "resources": {
+                    "containers": [
+                        "/1.0/instances/ognivo-spike-b1-s3"
+                    ],
+                    "instances": [
+                        "/1.0/instances/ognivo-spike-b1-s3"
+                    ]
+                },
+                "metadata": null,
+                "may_cancel": false,
+                "err": "",
+                "location": "none"
+            }
+        },
+        "ps_after_cancel": "root         172  0.0  0.0   2592  1760 ?        S    06:44   0:00 /bin/sh -c sleep 30\nroot         173  0.0  0.0   5900  3068 ?        S    06:44   0:00 sleep 30"
+    },
+    "exec_stdin_probe": {
+        "with_json_stdin_field": {
+            "post_status": 202,
+            "wait_status": 200,
+            "return_code": 0,
+            "wait_err": "",
+            "stdout": "rc=0\n",
+            "stderr": ""
+        },
+        "without_stdin_field": {
+            "post_status": 202,
+            "return_code": 0,
+            "stdout": "rc=0\n",
+            "stderr": ""
+        }
+    }
+}

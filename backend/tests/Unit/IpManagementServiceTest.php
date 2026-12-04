@@ -830,9 +830,9 @@ final class IpManagementServiceTest extends TestCase
         $pool = IpPool::create([
             'host_id' => $this->host->id,
             'name' => 'Routed No Gateway Pool',
-            'cidr' => '192.168.100.0/24',
-            'first_usable' => '192.168.100.1',
-            'last_usable' => '192.168.100.10',
+            'cidr' => '203.0.113.0/24',
+            'first_usable' => '203.0.113.1',
+            'last_usable' => '203.0.113.10',
             'gateway' => null,
             'network_mode' => 'routed',
             'parent_interface' => 'eth0',
@@ -844,8 +844,8 @@ final class IpManagementServiceTest extends TestCase
         $alloc1 = $this->service->allocateIp($pool, $vm1, $this->user);
         $alloc2 = $this->service->allocateIp($pool, $vm2, $this->user);
 
-        $this->assertSame('192.168.100.1', $alloc1->ip_string);
-        $this->assertSame('192.168.100.2', $alloc2->ip_string);
+        $this->assertSame('203.0.113.1', $alloc1->ip_string);
+        $this->assertSame('203.0.113.2', $alloc2->ip_string);
     }
 
     public function test_routed_pool_gateway_is_dynamically_excluded_without_persisting_in_excluded_ips(): void

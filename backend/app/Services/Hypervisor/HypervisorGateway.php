@@ -13,6 +13,8 @@ use App\Models\VirtualMachine;
 use App\Services\PanelCertificateService;
 use App\States\Host\FingerprintMismatch;
 use App\States\Host\NotTrusted;
+use App\ValueObjects\Hypervisor\ExecResult;
+use App\ValueObjects\Hypervisor\GuestFile;
 use GuzzleHttp\Handler\CurlMultiHandler;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\PendingRequest;
@@ -267,5 +269,65 @@ class HypervisorGateway
         $manager = $this->manager ?? app(HypervisorManager::class);
 
         return $manager->driverForVm($vm)->deleteSnapshot($vm, $name);
+    }
+
+    /**
+     * Execute a non-interactive command inside the specified instance via its hypervisor driver.
+     *
+     * @param  list<string>  $command
+     */
+    public function execInstance(VirtualMachine $vm, array $command, int $timeoutSeconds = 30): ExecResult
+    {
+        $manager = $this->manager ?? app(HypervisorManager::class);
+        $result = $manager->driverForVm($vm)->execInstance($vm, $command, $timeoutSeconds);
+
+        Log::debug('Hypervisor exec completed', [
+            'vm_id' => $vm->id,
+            'command' => basename($command[0] ?? 'unknown'),
+            'exit_code' => $result->exitCode,
+            'timed_out' => $result->timedOut,
+        ]);
+
+        return $result;
+    }
+
+    /**
+     * Read a file from the guest instance filesystem via its hypervisor driver.
+     */
+    public function readFile(VirtualMachine $vm, string $path): ?GuestFile
+    {
+        $manager = $this->manager ?? app(HypervisorManager::class);
+
+        return $manager->driverForVm($vm)->readFile($vm, $path);
+    }
+
+    /**
+     * Write a file to the guest instance filesystem via its hypervisor driver.
+     */
+    public function writeFile(VirtualMachine $vm, string $path, string $content, int $uid = 0, int $gid = 0, string $mode = '0600'): void
+    {
+        $manager = $this->manager ?? app(HypervisorManager::class);
+
+        $manager->driverForVm($vm)->writeFile($vm, $path, $content, $uid, $gid, $mode);
+    }
+
+    /**
+     * Ensure a directory exists on the guest instance filesystem via its hypervisor driver.
+     */
+    public function ensureDirectory(VirtualMachine $vm, string $path, int $uid = 0, int $gid = 0, string $mode = '0700'): void
+    {
+        $manager = $this->manager ?? app(HypervisorManager::class);
+
+        $manager->driverForVm($vm)->ensureDirectory($vm, $path, $uid, $gid, $mode);
+    }
+
+    /**
+     * Check whether the instance is running and its guest agent is ready via its hypervisor driver.
+     */
+    public function isAgentReady(VirtualMachine $vm): bool
+    {
+        $manager = $this->manager ?? app(HypervisorManager::class);
+
+        return $manager->driverForVm($vm)->isAgentReady($vm);
     }
 }

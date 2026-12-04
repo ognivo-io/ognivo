@@ -65,9 +65,9 @@ final class NetplanAdaptersGoldenTest extends TestCase
 
         $bridgedV4 = new GuestAddress(
             family: 4,
-            address: '10.241.79.50',
+            address: '198.51.100.50',
             prefix: 24,
-            gateway: '10.241.79.1',
+            gateway: '198.51.100.1',
             onLink: false,
         );
         $bridgedV6 = new GuestAddress(
@@ -198,9 +198,9 @@ final class NetplanAdaptersGoldenTest extends TestCase
                 addresses: [
                     new GuestAddress(
                         family: 4,
-                        address: '10.241.79.50',
+                        address: '198.51.100.50',
                         prefix: 24,
-                        gateway: '10.241.79.1',
+                        gateway: '198.51.100.1',
                         onLink: false,
                     ),
                 ],
@@ -243,7 +243,7 @@ final class NetplanAdaptersGoldenTest extends TestCase
                     addresses: [
                         new GuestAddress(
                             family: 4,
-                            address: '10.241.79.50',
+                            address: '198.51.100.50',
                             prefix: 24,
                             gateway: null,
                             onLink: false,
@@ -269,7 +269,7 @@ network:
         macaddress: '02:54:00:00:00:25'
       set-name: eth0
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
         - '2001:db8:200::50/64'
       accept-ra: false
       nameservers:
@@ -378,9 +378,9 @@ YAML."\n", $adapter->buildNetworkConfig($routedSpec));
                     addresses: [
                         new GuestAddress(
                             family: 4,
-                            address: '10.241.79.50',
+                            address: '198.51.100.50',
                             prefix: 24,
-                            gateway: '10.241.79.1',
+                            gateway: '198.51.100.1',
                             onLink: true,
                         ),
                         new GuestAddress(
@@ -400,12 +400,12 @@ network:
   ethernets:
     eth0:
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
         - '2001:db8:200::50/64'
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
           on-link: true
         -
           to: '::/0'
@@ -795,11 +795,11 @@ network:
         macaddress: '02:54:00:00:00:25'
       set-name: eth0
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
       nameservers:
         addresses:
           - 1.1.1.1
@@ -811,11 +811,11 @@ network:
   ethernets:
     eth0:
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
       nameservers:
         addresses:
           - 1.1.1.1
@@ -867,12 +867,12 @@ network:
         macaddress: '02:54:00:00:00:25'
       set-name: eth0
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
         - '2001:db8:200::50/64'
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
         -
           to: '::/0'
           via: 'fe80::1'
@@ -890,12 +890,12 @@ network:
   ethernets:
     eth0:
       addresses:
-        - 10.241.79.50/24
+        - 198.51.100.50/24
         - '2001:db8:200::50/64'
       routes:
         -
           to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
         -
           to: '::/0'
           via: 'fe80::1'

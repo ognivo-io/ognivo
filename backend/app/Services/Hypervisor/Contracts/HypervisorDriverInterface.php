@@ -9,6 +9,8 @@ use App\DTO\Hypervisor\RawInstanceMetricsDTO;
 use App\Exceptions\DriverUnavailableException;
 use App\Models\Host;
 use App\Models\VirtualMachine;
+use App\ValueObjects\Hypervisor\ExecResult;
+use App\ValueObjects\Hypervisor\GuestFile;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
@@ -176,4 +178,31 @@ interface HypervisorDriverInterface
      * Query the status of an asynchronous hypervisor operation.
      */
     public function getOperationStatus(VirtualMachine $vm, string $operationId): OperationStatus;
+
+    /**
+     * Execute a non-interactive command inside the specified instance.
+     *
+     * @param  list<string>  $command
+     */
+    public function execInstance(VirtualMachine $vm, array $command, int $timeoutSeconds = 30): ExecResult;
+
+    /**
+     * Read a file from the guest instance filesystem, or return null if not found.
+     */
+    public function readFile(VirtualMachine $vm, string $path): ?GuestFile;
+
+    /**
+     * Write a file to the guest instance filesystem, overwriting if it already exists.
+     */
+    public function writeFile(VirtualMachine $vm, string $path, string $content, int $uid = 0, int $gid = 0, string $mode = '0600'): void;
+
+    /**
+     * Ensure a directory exists on the guest instance filesystem.
+     */
+    public function ensureDirectory(VirtualMachine $vm, string $path, int $uid = 0, int $gid = 0, string $mode = '0700'): void;
+
+    /**
+     * Determine whether the instance is running and its guest agent is ready to accept exec and file calls.
+     */
+    public function isAgentReady(VirtualMachine $vm): bool;
 }

@@ -1,0 +1,783 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Exceptions\DriverUnavailableException;
+use App\Exceptions\GuestAccessException;
+use App\Models\Image;
+use App\Models\VirtualMachine;
+use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
+use App\Services\Hypervisor\HypervisorGateway;
+use App\ValueObjects\Hypervisor\SshInstallSpec;
+use Closure;
+use Throwable;
+
+/**
+ * Provisions and verifies guest OS access (users, passwords, SSH keys, OpenSSH, and cloud-init)
+ * exclusively via HypervisorGateway non-interactive exec and file operations.
+ */
+final class GuestAccessService
+{
+    private const int MAX_ATTEMPTS = 3;
+
+    private const int DEFAULT_COMMAND_TIMEOUT_SECONDS = 30;
+
+    private const int INSTALL_COMMAND_TIMEOUT_SECONDS = 300;
+
+    private const string SUDO_CHECK_COMMAND = 'command -v sudo >/dev/null 2>&1 || exit 1';
+
+    private const string MANAGED_KEYS_BEGIN = '# BEGIN OGNIVO MANAGED KEYS';
+
+    private const string MANAGED_KEYS_END = '# END OGNIVO MANAGED KEYS';
+
+    /** @var (Closure(int): void)|null */
+    private readonly ?Closure $sleeper;
+
+    /**
+     * @param  (callable(int): void)|null  $sleeper
+     */
+    public function __construct(
+        private readonly HypervisorGateway $gateway,
+        private readonly int $backoffBaseSeconds = 1,
+        ?callable $sleeper = null,
+    ) {
+        $this->sleeper = $sleeper !== null ? $sleeper(...) : null;
+    }
+
+    /**
+     * Resolve UID, GID, and home directory for a guest OS user via `getent passwd`.
+     *
+     * @return array{uid: int, gid: int, home: string}
+     *
+     * @throws GuestAccessException
+     */
+    public function resolveHome(VirtualMachine $vm, string $user): array
+    {
+        $trimmedUser = trim($user);
+        if ($trimmedUser === '' || str_contains($trimmedUser, ':') || str_contains($trimmedUser, "\n")) {
+            throw GuestAccessException::agentUnavailable();
+        }
+
+        for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
+            try {
+                $result = $this->gateway->execInstance(
+                    $vm,
+                    ['getent', 'passwd', $trimmedUser],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+
+                if (! $result->timedOut && $result->exitCode === 0) {
+                    $parsed = $this->parseGetentPasswdOutput($result->stdout, $trimmedUser);
+                    if ($parsed !== null) {
+                        return $parsed;
+                    }
+                }
+            } catch (Throwable) {
+                // Retry transient exec/agent failures up to MAX_ATTEMPTS.
+            }
+
+            if ($attempt < self::MAX_ATTEMPTS) {
+                $this->sleepForAttempt($attempt);
+            }
+        }
+
+        throw GuestAccessException::agentUnavailable();
+    }
+
+    /**
+     * Set an account password hash via a mode-0600 `/run` staging file and `chpasswd -e` (Decision U4).
+     *
+     * @throws GuestAccessException
+     */
+    public function setPassword(VirtualMachine $vm, string $hash, ?string $user = null): void
+    {
+        $resolvedUser = $this->resolveDefaultUser($vm, $user);
+        if (
+            $resolvedUser === null
+            || $hash === ''
+            || str_contains($resolvedUser, ':')
+            || str_contains($resolvedUser, "\n")
+            || str_contains($resolvedUser, "\r")
+            || str_contains($hash, "\n")
+            || str_contains($hash, "\r")
+        ) {
+            throw GuestAccessException::chpasswdUnavailable();
+        }
+
+        $lastFailure = 'chpasswd';
+
+        for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
+            $tmpPath = '/run/ognivo-pw-'.bin2hex(random_bytes(8));
+
+            try {
+                $this->gateway->writeFile($vm, $tmpPath, "{$resolvedUser}:{$hash}\n", 0, 0, '0600');
+
+                $result = $this->gateway->execInstance(
+                    $vm,
+                    ['/bin/sh', '-c', 'chpasswd -e < "$1"; rc=$?; rm -f "$1"; exit $rc', 'sh', $tmpPath],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+
+                // BusyBox chpasswd writes informational text to stderr on exit 0; check exitCode only.
+                if (! $result->timedOut && $result->exitCode === 0) {
+                    return;
+                }
+
+                $lastFailure = 'chpasswd';
+            } catch (Throwable $e) {
+                // Never include $hash or raw exception text in thrown errors or logs.
+                $lastFailure = $this->isUnreachableError($e) ? 'agent' : 'chpasswd';
+            }
+
+            if ($attempt < self::MAX_ATTEMPTS) {
+                $this->sleepForAttempt($attempt);
+            }
+        }
+
+        if ($lastFailure === 'agent') {
+            throw GuestAccessException::agentUnavailable();
+        }
+
+        throw GuestAccessException::chpasswdUnavailable();
+    }
+
+    /**
+     * Synchronize the Ognivo-managed block inside the user's `~/.ssh/authorized_keys`,
+     * preserving manual entries verbatim and unlocking `!` shadow accounts when keys are present (SC-7).
+     *
+     * @param  list<string>  $publicKeys
+     *
+     * @throws GuestAccessException
+     */
+    public function syncAuthorizedKeys(VirtualMachine $vm, array $publicKeys, ?string $user = null): void
+    {
+        $resolvedUser = $this->resolveDefaultUser($vm, $user);
+        if ($resolvedUser === null) {
+            throw GuestAccessException::authorizedKeysFailed();
+        }
+
+        ['uid' => $uid, 'gid' => $gid, 'home' => $home] = $this->resolveHome($vm, $resolvedUser);
+
+        $sshDir = rtrim($home, '/').'/.ssh';
+        $authKeysPath = $sshDir.'/authorized_keys';
+        $normalizedKeys = $this->normalizePublicKeys($publicKeys);
+
+        try {
+            $this->gateway->ensureDirectory($vm, $sshDir, $uid, $gid, '0700');
+
+            $existingFile = $this->gateway->readFile($vm, $authKeysPath);
+            $existing = $existingFile !== null ? $existingFile->content : '';
+            $updated = $this->replaceManagedKeysBlock($existing, $normalizedKeys);
+
+            $this->gateway->writeFile($vm, $authKeysPath, $updated, $uid, $gid, '0600');
+
+            $verify = $this->gateway->readFile($vm, $authKeysPath)?->content;
+            if ($verify !== $updated) {
+                $verify = $this->gateway->readFile($vm, $authKeysPath)?->content;
+                if ($verify !== $updated) {
+                    throw GuestAccessException::authorizedKeysFailed();
+                }
+            }
+
+            if ($normalizedKeys !== []) {
+                $this->unlockShadowAccountIfNeeded($vm, $resolvedUser);
+            }
+        } catch (GuestAccessException $e) {
+            throw $e;
+        } catch (DriverUnavailableException $e) {
+            throw GuestAccessException::agentUnavailable($e);
+        } catch (Throwable $e) {
+            throw GuestAccessException::authorizedKeysFailed($e);
+        }
+    }
+
+    /**
+     * Ensure an OpenSSH server is installed, enabled, and active inside the guest (idempotent).
+     * Returns true if installation/activation was performed, false if already active.
+     *
+     * @throws GuestAccessException
+     */
+    public function ensureSshServer(VirtualMachine $vm, SshInstallSpec $spec): bool
+    {
+        try {
+            $initialVerify = $this->gateway->execInstance(
+                $vm,
+                ['/bin/sh', '-c', $spec->verifyCommand],
+                self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+            );
+
+            if (! $initialVerify->timedOut && $initialVerify->exitCode === 0) {
+                return false;
+            }
+        } catch (Throwable) {
+            // Fall through to bounded install attempts.
+        }
+
+        for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
+            try {
+                $succeeded = $this->runSshInstallSequence($vm, $spec);
+                if ($succeeded) {
+                    return true;
+                }
+            } catch (Throwable) {
+                // Retry up to MAX_ATTEMPTS.
+            }
+
+            if ($attempt < self::MAX_ATTEMPTS) {
+                $this->sleepForAttempt($attempt);
+            }
+        }
+
+        throw GuestAccessException::sshInstallFailed();
+    }
+
+    /**
+     * Wait for guest `cloud-init status --wait` completion, applying Decision SC-4 exit-code-2 handling.
+     *
+     * @throws GuestAccessException
+     */
+    public function waitCloudInit(VirtualMachine $vm, int $timeoutSeconds = 180, ?string $user = null): void
+    {
+        $timeout = max(1, $timeoutSeconds);
+        $result = null;
+
+        for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
+            try {
+                $result = $this->gateway->execInstance($vm, ['cloud-init', 'status', '--wait'], $timeout);
+                break;
+            } catch (Throwable) {
+                if ($attempt < self::MAX_ATTEMPTS) {
+                    $this->sleepForAttempt($attempt);
+
+                    continue;
+                }
+
+                throw GuestAccessException::agentUnavailable();
+            }
+        }
+
+        if ($result === null || $result->timedOut) {
+            throw GuestAccessException::cloudInitFailed();
+        }
+
+        if ($result->exitCode === 0) {
+            return;
+        }
+
+        if ($result->exitCode === 2 && str_contains($result->stdout, 'status: done')) {
+            $resolvedUser = $this->resolveDefaultUser($vm, $user);
+            if ($resolvedUser === null) {
+                throw GuestAccessException::cloudInitFailed();
+            }
+
+            try {
+                $this->resolveHome($vm, $resolvedUser);
+
+                return;
+            } catch (GuestAccessException) {
+                throw GuestAccessException::cloudInitFailed();
+            }
+        }
+
+        throw GuestAccessException::cloudInitFailed();
+    }
+
+    /**
+     * Ensure a non-root guest OS user exists and belongs to the expected sudo group (idempotent).
+     *
+     * @throws GuestAccessException
+     */
+    public function ensureUserExists(VirtualMachine $vm, string $user, ?GuestOsAdapterInterface $osAdapter = null): void
+    {
+        $trimmedUser = trim($user);
+        if ($trimmedUser === '' || $trimmedUser === 'root') {
+            return;
+        }
+
+        if (str_contains($trimmedUser, ':') || str_contains($trimmedUser, "\n") || str_contains($trimmedUser, "\r")) {
+            throw GuestAccessException::agentUnavailable();
+        }
+
+        $rawSudoGroup = $osAdapter?->sudoGroup() ?? 'sudo';
+        $trimmedGroup = trim($rawSudoGroup);
+        $sudoGroup = (
+            $trimmedGroup !== ''
+            && ! str_contains($trimmedGroup, ':')
+            && ! str_contains($trimmedGroup, "\n")
+            && ! str_contains($trimmedGroup, "\r")
+        ) ? $trimmedGroup : 'sudo';
+
+        try {
+            $checkResult = $this->gateway->execInstance(
+                $vm,
+                ['id', '-u', $trimmedUser],
+                self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+            );
+
+            if ($checkResult->timedOut) {
+                throw GuestAccessException::agentUnavailable();
+            }
+
+            if ($checkResult->exitCode === 0) {
+                $this->ensureSudoGroupMembership($vm, $trimmedUser, $sudoGroup);
+
+                return;
+            }
+
+            if ($osAdapter !== null) {
+                foreach ($osAdapter->userCreateCommand($trimmedUser, $sudoGroup) as $command) {
+                    $this->gateway->execInstance(
+                        $vm,
+                        ['/bin/sh', '-c', $command],
+                        self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                    );
+                }
+            } else {
+                $this->gateway->execInstance(
+                    $vm,
+                    ['useradd', '-m', '-s', '/bin/bash', '-G', 'sudo', $trimmedUser],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+            }
+
+            $verifyResult = $this->gateway->execInstance(
+                $vm,
+                ['id', '-u', $trimmedUser],
+                self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+            );
+
+            if ($verifyResult->timedOut || $verifyResult->exitCode !== 0) {
+                throw GuestAccessException::agentUnavailable();
+            }
+        } catch (GuestAccessException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            throw GuestAccessException::agentUnavailable($e);
+        }
+    }
+
+    /**
+     * Ensure sudo is installed and configure `/etc/sudoers.d/99-ognivo-access` for a non-root user.
+     *
+     * @throws GuestAccessException
+     */
+    public function configureSudoPolicy(
+        VirtualMachine $vm,
+        string $user,
+        bool $requirePassword,
+        ?GuestOsAdapterInterface $osAdapter = null,
+    ): void {
+        $trimmedUser = trim($user);
+        if ($trimmedUser === '' || $trimmedUser === 'root') {
+            return;
+        }
+
+        if (str_contains($trimmedUser, ':') || str_contains($trimmedUser, "\n") || str_contains($trimmedUser, "\r")) {
+            throw GuestAccessException::sshInstallFailed();
+        }
+
+        try {
+            $sudoCheck = $this->gateway->execInstance(
+                $vm,
+                ['/bin/sh', '-c', self::SUDO_CHECK_COMMAND],
+                self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+            );
+
+            if ($sudoCheck->timedOut) {
+                throw GuestAccessException::sshInstallFailed();
+            }
+
+            if ($sudoCheck->exitCode !== 0 && $osAdapter !== null && $osAdapter->sudoInstallCommands() !== []) {
+                foreach ($osAdapter->sudoInstallCommands() as $command) {
+                    $installResult = $this->gateway->execInstance(
+                        $vm,
+                        ['/bin/sh', '-c', $command],
+                        self::INSTALL_COMMAND_TIMEOUT_SECONDS,
+                    );
+
+                    if ($installResult->timedOut || $installResult->exitCode !== 0) {
+                        throw GuestAccessException::sshInstallFailed();
+                    }
+                }
+
+                $reverify = $this->gateway->execInstance(
+                    $vm,
+                    ['/bin/sh', '-c', self::SUDO_CHECK_COMMAND],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+
+                if ($reverify->timedOut || $reverify->exitCode !== 0) {
+                    throw GuestAccessException::sshInstallFailed();
+                }
+            }
+
+            $this->gateway->ensureDirectory($vm, '/etc/sudoers.d', 0, 0, '0750');
+
+            $sudoers = $this->gateway->readFile($vm, '/etc/sudoers');
+            if ($sudoers !== null && preg_match('/^[#@]includedir\s+\/etc\/sudoers\.d\/?(?=\s|$)/m', $sudoers->content) !== 1) {
+                $mode = $sudoers->mode !== '' ? $sudoers->mode : '0440';
+                $this->gateway->writeFile(
+                    $vm,
+                    '/etc/sudoers',
+                    $sudoers->content."\n@includedir /etc/sudoers.d\n",
+                    $sudoers->uid,
+                    $sudoers->gid,
+                    $mode,
+                );
+            }
+
+            $sudoersDropInPath = '/etc/sudoers.d/99-ognivo-access';
+            $policy = $requirePassword
+                ? "{$trimmedUser} ALL=(ALL:ALL) ALL\n"
+                : "{$trimmedUser} ALL=(ALL) NOPASSWD:ALL\n";
+
+            // 99-ognivo-access sorts after 90-cloud-init-users so it takes precedence cleanly.
+            $this->gateway->writeFile($vm, $sudoersDropInPath, $policy, 0, 0, '0440');
+
+            $visudoCheck = $this->gateway->execInstance(
+                $vm,
+                ['/bin/sh', '-c', 'command -v visudo >/dev/null 2>&1'],
+                self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+            );
+
+            if (! $visudoCheck->timedOut && $visudoCheck->exitCode === 0) {
+                $visudoResult = $this->gateway->execInstance(
+                    $vm,
+                    ['visudo', '-cf', $sudoersDropInPath],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+
+                if ($visudoResult->timedOut || $visudoResult->exitCode !== 0) {
+                    $this->gateway->execInstance(
+                        $vm,
+                        ['rm', '-f', $sudoersDropInPath],
+                        self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                    );
+
+                    throw GuestAccessException::sshInstallFailed();
+                }
+            }
+        } catch (GuestAccessException $e) {
+            throw $e;
+        } catch (DriverUnavailableException $e) {
+            throw GuestAccessException::agentUnavailable($e);
+        } catch (Throwable $e) {
+            throw GuestAccessException::sshInstallFailed($e);
+        }
+    }
+
+    /**
+     * Configure OpenSSH PasswordAuthentication drop-in and validate/reload sshd cleanly.
+     *
+     * @throws GuestAccessException
+     */
+    public function configureSshPasswordAuth(VirtualMachine $vm, bool $allowPassword): void
+    {
+        try {
+            $this->gateway->ensureDirectory($vm, '/etc/ssh/sshd_config.d', 0, 0, '0755');
+
+            $dropInContent = 'PasswordAuthentication '.($allowPassword ? 'yes' : 'no')."\n";
+            $this->gateway->writeFile(
+                $vm,
+                '/etc/ssh/sshd_config.d/99-ognivo-access.conf',
+                $dropInContent,
+                0,
+                0,
+                '0644',
+            );
+
+            $sshdConfig = $this->gateway->readFile($vm, '/etc/ssh/sshd_config');
+            if ($sshdConfig !== null && preg_match('/^\s*Include\s+\/etc\/ssh\/sshd_config\.d\/\*\.conf(?=\s|$)/im', $sshdConfig->content) !== 1) {
+                $mode = $sshdConfig->mode !== '' ? $sshdConfig->mode : '0644';
+                // OpenSSH evaluates directives first-match-wins, so prepend Include at the top.
+                $this->gateway->writeFile(
+                    $vm,
+                    '/etc/ssh/sshd_config',
+                    "Include /etc/ssh/sshd_config.d/*.conf\n".$sshdConfig->content,
+                    $sshdConfig->uid,
+                    $sshdConfig->gid,
+                    $mode,
+                );
+            }
+
+            $testResult = $this->gateway->execInstance(
+                $vm,
+                ['sshd', '-t'],
+                self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+            );
+
+            if ($testResult->timedOut || $testResult->exitCode !== 0) {
+                throw GuestAccessException::sshInstallFailed();
+            }
+
+            $this->gateway->execInstance(
+                $vm,
+                ['/bin/sh', '-c', 'systemctl reload ssh || systemctl reload sshd || rc-service sshd reload || pkill -HUP sshd || true'],
+                self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+            );
+        } catch (GuestAccessException $e) {
+            throw $e;
+        } catch (DriverUnavailableException $e) {
+            throw GuestAccessException::agentUnavailable($e);
+        } catch (Throwable $e) {
+            throw GuestAccessException::sshInstallFailed($e);
+        }
+    }
+
+    /**
+     * Resolve the target guest username from the VM's persisted default user, an explicit override, or the image's type profile.
+     */
+    private function resolveDefaultUser(VirtualMachine $vm, ?string $explicitUser = null): ?string
+    {
+        if ($vm->default_user !== null && trim($vm->default_user) !== '') {
+            return trim($vm->default_user);
+        }
+
+        if ($explicitUser !== null && trim($explicitUser) !== '') {
+            return trim($explicitUser);
+        }
+
+        $image = $vm->relationLoaded('image') ? $vm->getRelation('image') : null;
+        if (! $image instanceof Image) {
+            $image = Image::query()->where('name', $vm->os_image)->first();
+        }
+
+        if (! $image instanceof Image) {
+            return null;
+        }
+
+        $defaultUser = $image->profileForType($vm->instance_type)?->default_user;
+        if ($defaultUser === null || trim($defaultUser) === '') {
+            return null;
+        }
+
+        return trim($defaultUser);
+    }
+
+    /**
+     * @return array{uid: int, gid: int, home: string}|null
+     */
+    private function parseGetentPasswdOutput(string $stdout, string $expectedUser): ?array
+    {
+        $lines = preg_split('/\r\n|\r|\n/', trim($stdout));
+        if (! is_array($lines)) {
+            return null;
+        }
+
+        $firstLine = '';
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed !== '') {
+                $firstLine = $trimmed;
+                break;
+            }
+        }
+
+        if ($firstLine === '') {
+            return null;
+        }
+
+        $parts = explode(':', $firstLine);
+        if (count($parts) !== 7) {
+            return null;
+        }
+
+        [$name, , $uidRaw, $gidRaw, , $home] = $parts;
+        if ($name !== $expectedUser || ! ctype_digit($uidRaw) || ! ctype_digit($gidRaw) || trim($home) === '') {
+            return null;
+        }
+
+        return [
+            'uid' => (int) $uidRaw,
+            'gid' => (int) $gidRaw,
+            'home' => $home,
+        ];
+    }
+
+    /**
+     * @param  list<string>  $publicKeys
+     * @return list<string>
+     */
+    private function normalizePublicKeys(array $publicKeys): array
+    {
+        $normalized = [];
+
+        foreach ($publicKeys as $key) {
+            $trimmed = trim($key);
+            if ($trimmed === '' || in_array($trimmed, $normalized, true)) {
+                continue;
+            }
+
+            $normalized[] = $trimmed;
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param  list<string>  $keys
+     */
+    private function replaceManagedKeysBlock(string $existing, array $keys): string
+    {
+        $normalizedExisting = str_replace("\r\n", "\n", $existing);
+        $lines = $normalizedExisting === '' ? [] : explode("\n", $normalizedExisting);
+
+        if ($lines !== [] && end($lines) === '') {
+            array_pop($lines);
+        }
+
+        $startIdx = null;
+        $endIdx = null;
+
+        foreach ($lines as $idx => $line) {
+            $trimmedLine = trim($line);
+            if ($startIdx === null && $trimmedLine === self::MANAGED_KEYS_BEGIN) {
+                $startIdx = $idx;
+
+                continue;
+            }
+
+            if ($startIdx !== null && $trimmedLine === self::MANAGED_KEYS_END) {
+                $endIdx = $idx;
+                break;
+            }
+        }
+
+        $blockLines = $keys === []
+            ? []
+            : [self::MANAGED_KEYS_BEGIN, ...$keys, self::MANAGED_KEYS_END];
+
+        if ($startIdx !== null && $endIdx !== null && $endIdx >= $startIdx) {
+            array_splice($lines, $startIdx, ($endIdx - $startIdx) + 1, $blockLines);
+        } elseif ($blockLines !== []) {
+            array_push($lines, ...$blockLines);
+        }
+
+        if ($lines === []) {
+            return '';
+        }
+
+        return implode("\n", $lines)."\n";
+    }
+
+    private function unlockShadowAccountIfNeeded(VirtualMachine $vm, string $user): void
+    {
+        $shadow = $this->gateway->readFile($vm, '/etc/shadow');
+        if ($shadow === null) {
+            return;
+        }
+
+        $lines = preg_split('/\r\n|\r|\n/', $shadow->content);
+        if (! is_array($lines)) {
+            return;
+        }
+
+        $needsUnlock = false;
+        foreach ($lines as $line) {
+            if (! str_starts_with($line, "{$user}:")) {
+                continue;
+            }
+
+            $parts = explode(':', $line);
+            if (isset($parts[1]) && str_starts_with($parts[1], '!')) {
+                $needsUnlock = true;
+            }
+            break;
+        }
+
+        if (! $needsUnlock) {
+            return;
+        }
+
+        $unlockPath = '/run/ognivo-unlock-'.bin2hex(random_bytes(8));
+        $this->gateway->writeFile($vm, $unlockPath, "{$user}:*\n", 0, 0, '0600');
+
+        $result = $this->gateway->execInstance(
+            $vm,
+            ['/bin/sh', '-c', 'chpasswd -e < "$1"; rc=$?; rm -f "$1"; exit $rc', 'sh', $unlockPath],
+            self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        );
+
+        if ($result->timedOut || $result->exitCode !== 0) {
+            throw GuestAccessException::authorizedKeysFailed();
+        }
+    }
+
+    private function ensureSudoGroupMembership(VirtualMachine $vm, string $user, string $sudoGroup): void
+    {
+        try {
+            $this->gateway->execInstance(
+                $vm,
+                [
+                    '/bin/sh',
+                    '-c',
+                    'id -Gn "$1" 2>/dev/null | tr " " "\n" | grep -qxF "$2" || { if command -v usermod >/dev/null 2>&1; then usermod -aG "$2" "$1"; elif command -v addgroup >/dev/null 2>&1; then addgroup "$1" "$2"; elif command -v pw >/dev/null 2>&1; then pw groupmod "$2" -m "$1"; fi; } || true',
+                    'sh',
+                    $user,
+                    $sudoGroup,
+                ],
+                self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+            );
+        } catch (DriverUnavailableException $e) {
+            throw GuestAccessException::agentUnavailable($e);
+        } catch (Throwable) {
+            // Best-effort sudo group membership assignment.
+        }
+    }
+
+    private function runSshInstallSequence(VirtualMachine $vm, SshInstallSpec $spec): bool
+    {
+        foreach ([...$spec->installCommands, ...$spec->enableStartCommands] as $command) {
+            $result = $this->gateway->execInstance(
+                $vm,
+                ['/bin/sh', '-c', $command],
+                self::INSTALL_COMMAND_TIMEOUT_SECONDS,
+            );
+
+            if ($result->timedOut || $result->exitCode !== 0) {
+                return false;
+            }
+        }
+
+        $verifyResult = $this->gateway->execInstance(
+            $vm,
+            ['/bin/sh', '-c', $spec->verifyCommand],
+            self::INSTALL_COMMAND_TIMEOUT_SECONDS,
+        );
+
+        return ! $verifyResult->timedOut && $verifyResult->exitCode === 0;
+    }
+
+    private function isUnreachableError(Throwable $e): bool
+    {
+        if ($e instanceof DriverUnavailableException) {
+            return true;
+        }
+
+        $message = strtolower($e->getMessage());
+
+        return str_contains($message, 'agent')
+            || str_contains($message, 'not running')
+            || str_contains($message, 'unreachable');
+    }
+
+    private function sleepForAttempt(int $attempt): void
+    {
+        if ($this->backoffBaseSeconds <= 0) {
+            return;
+        }
+
+        $shift = max(0, min(10, $attempt - 1));
+        $delay = max(0, $this->backoffBaseSeconds * (1 << $shift));
+
+        if ($this->sleeper !== null) {
+            ($this->sleeper)($delay);
+
+            return;
+        }
+
+        sleep($delay);
+    }
+}
