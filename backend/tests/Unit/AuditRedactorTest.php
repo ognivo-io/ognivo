@@ -141,4 +141,82 @@ final class AuditRedactorTest extends TestCase
         $this->assertArrayNotHasKey('password', $diff);
         $this->assertArrayNotHasKey('remember_token', $diff);
     }
+
+    public function test_redactor_strips_guest_credential_keys_flat_nested_and_mixed_case(): void
+    {
+        $input = [
+            'hashed_passwd' => '$6$rounds=4096$salt$hashvalue',
+            'passwd' => 'plain-passwd-val',
+            'Generated_Password' => 'GenPass!234',
+            'ssh_authorized_keys' => ['ssh-ed25519 AAAA... user@host'],
+            'chpasswd' => 'root:secret',
+            'safe_top' => 'visible',
+            'nested' => [
+                'HASHED_PASSWD' => '$6$nested$hash',
+                'Passwd' => 'nested-passwd',
+                'deep' => [
+                    'generated_password' => 'DeepGenPass!99',
+                    'SSH_AUTHORIZED_KEYS' => 'ssh-rsa AAAA...',
+                    'ChPasswd' => ['list' => ['root:deepsecret']],
+                    'safe_deep' => 'still-here',
+                ],
+            ],
+        ];
+
+        $cleaned = AuditRedactor::clean($input);
+
+        $this->assertSame('visible', $cleaned['safe_top']);
+        $this->assertArrayNotHasKey('hashed_passwd', $cleaned);
+        $this->assertArrayNotHasKey('passwd', $cleaned);
+        $this->assertArrayNotHasKey('Generated_Password', $cleaned);
+        $this->assertArrayNotHasKey('ssh_authorized_keys', $cleaned);
+        $this->assertArrayNotHasKey('chpasswd', $cleaned);
+
+        $nested = $cleaned['nested'] ?? null;
+        $this->assertIsArray($nested);
+        $this->assertArrayNotHasKey('HASHED_PASSWD', $nested);
+        $this->assertArrayNotHasKey('Passwd', $nested);
+
+        $deep = $nested['deep'] ?? null;
+        $this->assertIsArray($deep);
+        $this->assertArrayNotHasKey('generated_password', $deep);
+        $this->assertArrayNotHasKey('SSH_AUTHORIZED_KEYS', $deep);
+        $this->assertArrayNotHasKey('ChPasswd', $deep);
+        $this->assertSame('still-here', $deep['safe_deep']);
+    }
+
+    public function test_redactor_diff_strips_guest_credential_keys(): void
+    {
+        $before = [
+            'name' => 'vm-01',
+            'hashed_passwd' => '$6$old$hash',
+            'passwd' => 'old-passwd',
+            'generated_password' => 'old-gen-pass',
+            'ssh_authorized_keys' => 'ssh-ed25519 OLD',
+            'chpasswd' => 'root:old',
+        ];
+
+        $after = [
+            'name' => 'vm-01-renamed',
+            'hashed_passwd' => '$6$new$hash',
+            'passwd' => 'new-passwd',
+            'generated_password' => 'new-gen-pass',
+            'ssh_authorized_keys' => 'ssh-ed25519 NEW',
+            'chpasswd' => 'root:new',
+        ];
+
+        $diff = AuditRedactor::diff($before, $after);
+
+        $this->assertArrayHasKey('name', $diff);
+        $nameDiff = $diff['name'];
+        $this->assertIsArray($nameDiff);
+        $this->assertSame('vm-01', $nameDiff['old']);
+        $this->assertSame('vm-01-renamed', $nameDiff['new']);
+
+        $this->assertArrayNotHasKey('hashed_passwd', $diff);
+        $this->assertArrayNotHasKey('passwd', $diff);
+        $this->assertArrayNotHasKey('generated_password', $diff);
+        $this->assertArrayNotHasKey('ssh_authorized_keys', $diff);
+        $this->assertArrayNotHasKey('chpasswd', $diff);
+    }
 }

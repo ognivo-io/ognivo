@@ -18,6 +18,7 @@ use Override;
  * @property int|null $response_status
  * @property array<string, mixed>|null $response_headers
  * @property string|null $response_body
+ * @property bool $secrets_redacted
  * @property Carbon|null $locked_at
  * @property Carbon $expires_at
  * @property Carbon|null $created_at
@@ -37,6 +38,7 @@ final class IdempotencyKey extends Model
         'response_status',
         'response_headers',
         'response_body',
+        'secrets_redacted',
         'locked_at',
         'expires_at',
     ];
@@ -53,6 +55,7 @@ final class IdempotencyKey extends Model
             'user_id' => 'integer',
             'response_status' => 'integer',
             'response_headers' => 'array',
+            'secrets_redacted' => 'boolean',
             'locked_at' => 'datetime',
             'expires_at' => 'datetime',
         ];
