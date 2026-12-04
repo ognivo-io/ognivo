@@ -181,6 +181,16 @@ final class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
+     * SSH public keys owned by this user.
+     *
+     * @return HasMany<SshKey, $this>
+     */
+    public function sshKeys(): HasMany
+    {
+        return $this->hasMany(SshKey::class);
+    }
+
+    /**
      * Send password reset notification asynchronously via Redis queue.
      *
      * @param  string  $token
