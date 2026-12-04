@@ -24,6 +24,7 @@ function getInitialFormValues(settings: SystemSettings): AdminSettingsFormValues
   return {
     allowVm: settings.allow_virtual_machines,
     allowContainers: settings.allow_containers,
+    allowTenantCloudInit: settings.allow_tenant_cloud_init ?? false,
     registrationEnabled: settings.registration_enabled,
     frontendUrl: settings.frontend_url ?? "",
     smtpEnabled: settings.smtp?.enabled ?? true,
@@ -162,10 +163,12 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
             <GeneralSettingsTab
               allowVm={form.allowVm}
               allowContainers={form.allowContainers}
+              allowTenantCloudInit={form.allowTenantCloudInit}
               registrationEnabled={form.registrationEnabled}
               frontendUrl={form.frontendUrl}
               onToggleVm={() => handleToggleMode("allowVm")}
               onToggleContainers={() => handleToggleMode("allowContainers")}
+              onToggleTenantCloudInit={() => setField("allowTenantCloudInit", !form.allowTenantCloudInit)}
               onToggleRegistration={() => setField("registrationEnabled", !form.registrationEnabled)}
               onFrontendUrlChange={(val) => setField("frontendUrl", val)}
             />

@@ -160,6 +160,47 @@ export function mergeVmUpdateRecord(
     };
   }
 
+  const accessStatusVal =
+    updatedVm.access_status !== undefined ? updatedVm.access_status : prevVm.access_status;
+  const accessErrorVal =
+    updatedVm.access_error !== undefined ? updatedVm.access_error : prevVm.access_error;
+  const accessWarningsVal =
+    updatedVm.access_warnings !== undefined ? updatedVm.access_warnings : prevVm.access_warnings;
+  const accessMethodVal =
+    updatedVm.access_method !== undefined ? updatedVm.access_method : prevVm.access_method;
+  const statusVal = updatedVm.status !== undefined ? updatedVm.status : prevVm.status;
+
+  let updatedCapabilities = prevVm.capabilities;
+  if (updatedVm.capabilities !== undefined) {
+    updatedCapabilities = updatedVm.capabilities;
+  } else if (prevVm.capabilities) {
+    const isRunning = statusVal?.toLowerCase() === "running";
+    const isPending = accessStatusVal === "pending";
+    const isFailed = accessStatusVal === "failed";
+    const supportsPostCreate =
+      prevVm.capabilities.unavailable_reason !== "no_agent" &&
+      (prevVm.capabilities.can_reset_password ||
+        prevVm.capabilities.unavailable_reason === "not_running" ||
+        prevVm.capabilities.unavailable_reason === "access_pending" ||
+        accessMethodVal === "exec");
+    const sshServerAbsent = prevVm.capabilities.ssh_server === "absent";
+    const unavailableReason = !isRunning
+      ? "not_running"
+      : !supportsPostCreate
+        ? "no_agent"
+        : isPending
+          ? "access_pending"
+          : null;
+
+    updatedCapabilities = {
+      ...prevVm.capabilities,
+      can_reset_password: isRunning && supportsPostCreate && !isPending,
+      can_manage_keys: isRunning && supportsPostCreate && !isPending && !sshServerAbsent,
+      can_retry: isRunning && isFailed,
+      unavailable_reason: unavailableReason,
+    };
+  }
+
   return {
     ...prevVm,
     ...updatedVm,
@@ -168,6 +209,10 @@ export function mergeVmUpdateRecord(
     network_status: networkStatusVal,
     ipv6_network_status: ipv6NetworkStatusVal,
     network: updatedNetwork,
+    ...(accessStatusVal !== undefined ? { access_status: accessStatusVal } : {}),
+    ...(accessErrorVal !== undefined ? { access_error: accessErrorVal } : {}),
+    ...(accessWarningsVal !== undefined ? { access_warnings: accessWarningsVal } : {}),
+    ...(updatedCapabilities !== undefined ? { capabilities: updatedCapabilities } : {}),
   };
 }
 

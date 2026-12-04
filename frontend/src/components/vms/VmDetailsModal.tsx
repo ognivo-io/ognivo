@@ -12,13 +12,14 @@ import {
   Check,
 } from "lucide-react";
 import { VirtualMachine, User } from "@/lib/api";
-import { vmsApi } from "@/lib/api/vms";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useI18n } from "@/lib/i18n/I18nContext";
-import { useToast } from "@/lib/toast/ToastContext";
 import { ConfirmModal, ConfirmVariant } from "@/components/ui/ConfirmModal";
 import { useVmTabs, useVmActions } from "@/lib/registry/vmRegistry";
 import { registerVmBuiltins } from "./registerVmBuiltins";
+import { VmAccessSection } from "./VmAccessSection";
+import { ReinstallVmModal } from "./ReinstallVmModal";
+import { PasswordRevealModal, type PasswordRevealData } from "./PasswordRevealModal";
 
 // Ensure built-in tabs (Overview, Snapshots) are registered
 registerVmBuiltins();
@@ -34,6 +35,7 @@ interface VmDetailsModalProps {
   initialTab?: string;
   onVmUpdated?: (vm: VirtualMachine) => void;
   onOpenConsole?: (vm: VirtualMachine) => void;
+  onPasswordRevealed?: (data: PasswordRevealData) => void;
 }
 
 export function VmDetailsModal({
@@ -45,11 +47,24 @@ export function VmDetailsModal({
   initialTab = "overview",
   onVmUpdated,
   onOpenConsole,
+  onPasswordRevealed,
 }: VmDetailsModalProps) {
   const { t } = useI18n();
-  const { toast } = useToast();
   const auth = useAuth();
   const metricsEnabled = Boolean(auth.systemSettings?.metrics_enabled);
+  const [reinstallModalOpen, setReinstallModalOpen] = useState(false);
+  const [localRevealData, setLocalRevealData] = useState<PasswordRevealData | null>(null);
+
+  const handlePasswordRevealed = useCallback(
+    (data: PasswordRevealData) => {
+      if (onPasswordRevealed) {
+        onPasswordRevealed(data);
+      } else {
+        setLocalRevealData(data);
+      }
+    },
+    [onPasswordRevealed]
+  );
 
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
@@ -101,29 +116,6 @@ export function VmDetailsModal({
 
   const handleActionClick = async (action: (typeof registeredActions)[0]) => {
     if (!vm || (vm.host && vm.host.status !== "ok")) return;
-    if (action.id === "reinstall") {
-      requestConfirm({
-        title: t("confirmReinstallTitle"),
-        message: `${t("confirmReinstall")} "${vm.name}"? ${t("confirmReinstallMessage")}`,
-        confirmText: t("confirmReinstallBtn"),
-        cancelText: t("cancel"),
-        variant: "danger",
-        onConfirm: async () => {
-          try {
-            const res = await vmsApi.action(vm.id, "reinstall");
-            toast.success(res.message || t("reinstallSuccess"));
-            if (res.virtual_machine && onVmUpdated) {
-              onVmUpdated(res.virtual_machine);
-            }
-          } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : t("reinstallError");
-            toast.error(msg);
-            throw err;
-          }
-        },
-      });
-      return;
-    }
 
     await action.onClick({
       vm,
@@ -131,6 +123,7 @@ export function VmDetailsModal({
       isAdmin,
       requestConfirm,
       onVmUpdated,
+      openReinstallModal: () => setReinstallModalOpen(true),
     });
   };
 
@@ -144,17 +137,22 @@ export function VmDetailsModal({
 
   const [activeTabId, setActiveTabId] = useState<string>(initialTab);
 
-  // Sync initialTab when modal opens or initialTab prop changes
+  // Sync initialTab and reset reinstall dialog when modal opens or VM changes
   useEffect(() => {
     if (isOpen) {
       queueMicrotask(() => {
         setActiveTabId(initialTab || "overview");
+        setReinstallModalOpen(false);
+      });
+    } else {
+      queueMicrotask(() => {
+        setReinstallModalOpen(false);
       });
     }
-  }, [isOpen, initialTab]);
+  }, [isOpen, initialTab, vm?.id]);
 
   // Handle escape key
-  useModalEscape(onClose, isOpen);
+  useModalEscape(onClose, isOpen && !reinstallModalOpen && !localRevealData);
 
   const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
 
@@ -183,6 +181,7 @@ export function VmDetailsModal({
     vmStatusLower
   );
   const isCannotActStatus = ["provisioning", "deleting", "deleted"].includes(vmStatusLower);
+  const isConsoleAuthorized = !auth.impersonating && Boolean(user && vm.user_id === user.id);
 
   const activeTab = registeredTabs.find((t) => t.id === activeTabId) || registeredTabs[0];
 
@@ -489,12 +488,33 @@ export function VmDetailsModal({
         {/* Active Tab Content Area */}
         <div className="flex-1 overflow-y-auto p-6">
           {activeTab ? (
-            <activeTab.component
-              vm={vm}
-              user={user}
-              isAdmin={isAdmin}
-              onVmUpdated={onVmUpdated}
-            />
+            activeTab.id === "overview" ? (
+              <div className="space-y-6">
+                <activeTab.component
+                  vm={vm}
+                  user={user}
+                  isAdmin={isAdmin}
+                  onVmUpdated={onVmUpdated}
+                />
+                <VmAccessSection
+                  key={vm.id}
+                  vm={vm}
+                  user={user}
+                  isAdmin={isAdmin}
+                  isConsoleAuthorized={isConsoleAuthorized}
+                  onOpenConsole={onOpenConsole}
+                  onVmUpdated={onVmUpdated}
+                  onPasswordRevealed={handlePasswordRevealed}
+                />
+              </div>
+            ) : (
+              <activeTab.component
+                vm={vm}
+                user={user}
+                isAdmin={isAdmin}
+                onVmUpdated={onVmUpdated}
+              />
+            )
           ) : (
             <div className="py-12 text-center text-zinc-400 text-sm">
               No tabs registered.
@@ -502,6 +522,23 @@ export function VmDetailsModal({
           )}
         </div>
       </div>
+
+      {/* Reinstall & Access Configuration Modal */}
+      <ReinstallVmModal
+        isOpen={reinstallModalOpen}
+        vm={vm}
+        onClose={() => setReinstallModalOpen(false)}
+        onVmUpdated={onVmUpdated}
+        onPasswordRevealed={handlePasswordRevealed}
+      />
+
+      {/* Local One-Time Password Reveal Fallback (when no parent handler is supplied) */}
+      {!onPasswordRevealed && (
+        <PasswordRevealModal
+          data={localRevealData}
+          onClose={() => setLocalRevealData(null)}
+        />
+      )}
 
       {/* Confirmation Dialog */}
       <ConfirmModal

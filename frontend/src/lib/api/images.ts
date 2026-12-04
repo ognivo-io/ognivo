@@ -1,5 +1,23 @@
 import { request } from "./client";
-import { AdminImagesResponse, ImageItem, RemoteImageValidationResult } from "./types";
+import {
+  AdminImagesResponse,
+  ImageInstanceType,
+  ImageItem,
+  ImageTypeProfileItem,
+  RemoteImageValidationResult,
+  SshServerMode,
+} from "./types";
+
+export interface UpsertImageTypeProfilePayload {
+  has_cloud_init: boolean;
+  cloud_init_alias_override?: string | null;
+  has_agent?: boolean;
+  agent_requires_cdrom?: boolean;
+  ssh_server: SshServerMode;
+  default_user?: string | null;
+  capabilities_source?: "declared" | "discovered";
+  discovered_metadata?: Record<string, unknown> | null;
+}
 
 /**
  * Image allowlist and catalog API methods.
@@ -111,6 +129,35 @@ export const imagesApi = {
    */
   async adminDeleteImage(id: number): Promise<{ message: string }> {
     return request<{ message: string }>(`/admin/images/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  /**
+   * Administrator: Create or update an instance-type capability profile for an image.
+   */
+  async adminUpsertImageProfile(
+    imageId: number,
+    type: ImageInstanceType,
+    payload: UpsertImageTypeProfilePayload
+  ): Promise<{ message: string; profile: ImageTypeProfileItem }> {
+    return request<{ message: string; profile: ImageTypeProfileItem }>(
+      `/admin/images/${imageId}/profiles/${type}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  /**
+   * Administrator: Delete an instance-type capability profile for an image.
+   */
+  async adminDeleteImageProfile(
+    imageId: number,
+    type: ImageInstanceType
+  ): Promise<{ message: string }> {
+    return request<{ message: string }>(`/admin/images/${imageId}/profiles/${type}`, {
       method: "DELETE",
     });
   },

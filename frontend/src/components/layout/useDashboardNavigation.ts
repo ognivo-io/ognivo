@@ -22,6 +22,7 @@ export type TabType =
   | "plans"
   | "snapshots"
   | "networking"
+  | "sshKeys"
   | "users"
   | "activity"
   | "audit"
@@ -39,6 +40,8 @@ export function resolveTabFromPathname(
       return "snapshots";
     case "/networking":
       return "networking";
+    case "/ssh-keys":
+      return "sshKeys";
     case "/users":
       return isAdmin ? "users" : "vms";
     case "/activity":
@@ -214,6 +217,7 @@ export function useDashboardNavigation({
         plans: "/plans",
         snapshots: "/snapshots",
         networking: "/networking",
+        sshKeys: "/ssh-keys",
         users: "/users",
         activity: "/activity",
         audit: "/audit",

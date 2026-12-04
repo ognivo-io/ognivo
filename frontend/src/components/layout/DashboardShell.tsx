@@ -177,6 +177,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 ? t("menuSnapshots")
                 : activeTab === "networking"
                 ? t("menuNetworking")
+                : activeTab === "sshKeys"
+                ? t("menuSshKeys")
                 : activeTab === "users"
                 ? t("menuUsers")
                 : activeTab === "audit"
