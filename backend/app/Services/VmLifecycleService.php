@@ -9,7 +9,6 @@ use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
 use App\DTO\Vm\VmActionDTO;
-use App\Enums\Image\SshServerMode;
 use App\Enums\Vm\AccessMethod;
 use App\Enums\Vm\AccessStatus;
 use App\Events\Instance\InstanceRebooted;
@@ -22,14 +21,11 @@ use App\Models\AccessProvision;
 use App\Models\DriftReport;
 use App\Models\Host;
 use App\Models\Image;
-use App\Models\SshKey;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlanChange;
 use App\Services\Access\AccessMaterialProvider;
-use App\Services\Access\GuestPasswordHasher;
-use App\Services\Hypervisor\CloudConfigComposer;
-use App\Services\Hypervisor\GuestOs\GuestOsResolver;
+use App\Services\Access\InitialAccessPlanner;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Vps\VpsPlanChangeService;
 use App\States\Host\Unreachable;
@@ -285,95 +281,17 @@ class VmLifecycleService
             $hasTenantCloudInit,
         );
 
-        $rawPasswordMode = $dto?->passwordMode;
-        $passwordMode = ($rawPasswordMode !== null && $rawPasswordMode !== '')
-            ? $rawPasswordMode
-            : 'generate';
-
-        if (! in_array($passwordMode, ['generate', 'custom', 'none'], true)) {
-            throw ValidationException::withMessages([
-                'password_mode' => ['The selected password_mode is invalid.'],
-            ]);
-        }
-
-        $rawPassword = $dto?->password;
-        if ($passwordMode === 'custom') {
-            if (! is_string($rawPassword) || $rawPassword === '') {
-                throw ValidationException::withMessages([
-                    'password' => ['The password field is required when password_mode is custom.'],
-                ]);
-            }
-
-            $passwordLength = mb_strlen($rawPassword);
-            if ($passwordLength < 12 || $passwordLength > 128) {
-                throw ValidationException::withMessages([
-                    'password' => ['The password field must be between 12 and 128 characters.'],
-                ]);
-            }
-        }
-
-        $sshKeyIds = $dto !== null ? $dto->sshKeyIds : [];
-        $profileValidator->validateAccessRequestOptions($profile, $sshKeyIds, $passwordMode);
-
-        /** @var list<string> $sshPublicKeys */
-        $sshPublicKeys = [];
-        if ($sshKeyIds !== []) {
-            $sshKeyModels = SshKey::query()
-                ->where('user_id', $vm->user_id)
-                ->whereIn('id', $sshKeyIds)
-                ->orderBy('id')
-                ->get(['id', 'public_key']);
-
-            if ($sshKeyModels->count() !== count($sshKeyIds)) {
-                throw ValidationException::withMessages([
-                    'ssh_key_ids' => ['One or more selected SSH keys do not belong to the virtual machine owner.'],
-                ]);
-            }
-
-            foreach ($sshKeyModels as $sshKeyModel) {
-                if ($sshKeyModel->public_key !== '') {
-                    $sshPublicKeys[] = $sshKeyModel->public_key;
-                }
-            }
-        }
-
-        $accessMethod = $profile->initialAccessMethod();
-        $defaultUser = $profile->default_user;
-        $guestPasswordSet = $passwordMode !== 'none';
-        $sshPasswordAuth = $guestPasswordSet && $sshKeyIds === [] && $profile->ssh_server !== SshServerMode::Absent;
-
-        $hasher = app(GuestPasswordHasher::class);
-        $generatedPassword = null;
-        $hashedPassword = null;
-
-        if ($passwordMode === 'generate') {
-            $generatedPassword = $hasher->generatePlaintext();
-            $hashedPassword = $hasher->hash($generatedPassword);
-        } elseif ($passwordMode === 'custom') {
-            $hashedPassword = $hasher->hash(Cast::string($rawPassword));
-        }
-
-        /** @var list<string> $warnings */
-        $warnings = [];
-        if ($tenantUserData !== null || $accessMethod === 'cloud_init') {
-            $osAdapter = app(GuestOsResolver::class)->resolve($allowedImage);
-            $sshInstallSpec = $profile->ssh_server === SshServerMode::Install
-                ? $osAdapter->sshInstallSpec()
-                : null;
-
-            $composed = app(CloudConfigComposer::class)->compose(
-                tenantUserData: $tenantUserData,
-                accessMethod: $accessMethod,
-                defaultUser: $defaultUser,
-                hashedPassword: $hashedPassword,
-                sshPublicKeys: $sshPublicKeys,
-                sshInstallSpec: $sshInstallSpec,
-                osAdapter: $osAdapter,
-                instanceType: $vm->instance_type,
-                sshPasswordAuth: $sshPasswordAuth,
-            );
-            $warnings = $composed->warnings;
-        }
+        $accessPlan = app(InitialAccessPlanner::class)->plan(
+            image: $allowedImage,
+            profile: $profile,
+            instanceType: $vm->instance_type,
+            ownerUserId: $vm->user_id,
+            rawPasswordMode: $dto?->passwordMode,
+            rawPassword: $dto?->password,
+            sshKeyIds: $dto !== null ? $dto->sshKeyIds : [],
+            tenantUserData: $tenantUserData,
+            sshKeyOwnershipErrorMessage: 'One or more selected SSH keys do not belong to the virtual machine owner.',
+        );
 
         $shouldDispatch = false;
 
@@ -381,14 +299,7 @@ class VmLifecycleService
             $vm,
             $targetOsImage,
             $normalizedCloudInit,
-            $accessMethod,
-            $defaultUser,
-            $warnings,
-            $sshKeyIds,
-            $hashedPassword,
-            $passwordMode,
-            $guestPasswordSet,
-            $sshPasswordAuth,
+            $accessPlan,
             &$shouldDispatch,
         ): void {
             $vm->refresh();
@@ -401,14 +312,7 @@ class VmLifecycleService
                 $vm,
                 $targetOsImage,
                 $normalizedCloudInit,
-                $accessMethod,
-                $defaultUser,
-                $warnings,
-                $sshKeyIds,
-                $hashedPassword,
-                $passwordMode,
-                $guestPasswordSet,
-                $sshPasswordAuth,
+                $accessPlan,
                 &$shouldDispatch,
             ): void {
                 if ($normalizedCloudInit !== null) {
@@ -418,26 +322,26 @@ class VmLifecycleService
                 $rawRevision = $vm->getAttribute('credential_revision');
                 $currentRevision = is_numeric($rawRevision) && (int) $rawRevision > 0 ? (int) $rawRevision : 1;
 
-                $vm->access_method = AccessMethod::from($accessMethod);
+                $vm->access_method = AccessMethod::from($accessPlan->accessMethod);
                 $vm->access_status = AccessStatus::Pending;
                 $vm->access_progress = null;
                 $vm->access_error = null;
                 $vm->access_applied_at = null;
-                $vm->access_warnings = $warnings !== [] ? $warnings : null;
-                $vm->guest_password_set = $guestPasswordSet;
-                $vm->ssh_password_auth = $sshPasswordAuth;
-                $vm->default_user = $defaultUser;
+                $vm->access_warnings = $accessPlan->warnings !== [] ? $accessPlan->warnings : null;
+                $vm->guest_password_set = $accessPlan->guestPasswordSet;
+                $vm->ssh_password_auth = $accessPlan->sshPasswordAuth;
+                $vm->default_user = $accessPlan->defaultUser;
                 $vm->credential_revision = $currentRevision + 1;
                 $vm->status->transitionTo(Provisioning::class);
                 $vm->save();
 
-                $vm->sshKeys()->sync($sshKeyIds);
+                $vm->sshKeys()->sync($accessPlan->sshKeyIds);
 
-                if ($hashedPassword !== null) {
+                if ($accessPlan->hashedPassword !== null) {
                     AccessProvision::query()->create([
                         'vm_id' => $vm->id,
                         'credential_revision' => $vm->credential_revision,
-                        'hashed_password' => $hashedPassword,
+                        'hashed_password' => $accessPlan->hashedPassword,
                         'expires_at' => now()->addMinutes(Cast::int(config('provisioning.access_material_ttl_minutes', 30), 30)),
                     ]);
                 }
@@ -450,10 +354,10 @@ class VmLifecycleService
                     visibility: 'tenant',
                     context: [
                         'os_image' => $targetOsImage,
-                        'access_method' => $accessMethod,
+                        'access_method' => $accessPlan->accessMethod,
                         'credential_revision' => $vm->credential_revision,
-                        'password_mode' => $passwordMode,
-                        'ssh_key_count' => count($sshKeyIds),
+                        'password_mode' => $accessPlan->passwordMode,
+                        'ssh_key_count' => count($accessPlan->sshKeyIds),
                     ],
                 ));
 
@@ -466,7 +370,7 @@ class VmLifecycleService
             ReinstallVmJob::dispatch($vm->id, $osImage)->afterCommit();
         }
 
-        return $generatedPassword;
+        return $accessPlan->generatedPassword;
     }
 
     /**

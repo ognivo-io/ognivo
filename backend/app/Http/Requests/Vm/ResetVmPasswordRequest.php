@@ -6,6 +6,7 @@ namespace App\Http\Requests\Vm;
 
 use App\Models\User;
 use App\Models\VirtualMachine;
+use App\Services\Access\GuestPasswordPolicy;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -44,8 +45,14 @@ final class ResetVmPasswordRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'password_mode' => ['required', 'string', Rule::in(['generate', 'custom'])],
-            'password' => ['required_if:password_mode,custom', 'nullable', 'string', 'min:12', 'max:128'],
+            'password_mode' => ['required', 'string', Rule::in(GuestPasswordPolicy::RESET_MODES)],
+            'password' => [
+                'required_if:password_mode,custom',
+                'nullable',
+                'string',
+                'min:'.GuestPasswordPolicy::MIN_LENGTH,
+                'max:'.GuestPasswordPolicy::MAX_LENGTH,
+            ],
         ];
     }
 }
