@@ -51,6 +51,7 @@ final class CloudConfigComposer
         bool $isRoutedMode = false,
         ?string $ipv6Address = null,
         array $dnsServers = [],
+        ?bool $sshPasswordAuth = null,
     ): ComposedCloudConfig {
         if (! in_array($accessMethod, ['exec', 'cloud_init', 'none'], true)) {
             throw new InvalidArgumentException(sprintf('Unsupported guest access method: %s', $accessMethod));
@@ -81,6 +82,7 @@ final class CloudConfigComposer
                 isRoutedMode: $isRoutedMode,
                 ipv6Address: $ipv6Address,
                 warnings: $warnings,
+                sshPasswordAuth: $sshPasswordAuth,
             );
 
             return new ComposedCloudConfig(
@@ -101,6 +103,7 @@ final class CloudConfigComposer
                 sshInstallSpec: $sshInstallSpec,
                 osAdapter: $osAdapter,
                 warnings: $warnings,
+                sshPasswordAuth: $sshPasswordAuth,
             );
 
             if ($result['modified']) {
@@ -230,6 +233,7 @@ final class CloudConfigComposer
         ?SshInstallSpec $sshInstallSpec,
         ?GuestOsAdapterInterface $osAdapter,
         array &$warnings,
+        ?bool $sshPasswordAuth = null,
     ): array {
         if (array_key_exists('ssh_pwauth', $data) && $this->isYamlBooleanFalse($data['ssh_pwauth']) && $passwordHash !== null) {
             throw new AccessConflictException(
@@ -298,7 +302,7 @@ final class CloudConfigComposer
         }
 
         if ($credentialsApplied && ! array_key_exists('ssh_pwauth', $data)) {
-            $data['ssh_pwauth'] = $passwordHash !== null;
+            $data['ssh_pwauth'] = $sshPasswordAuth ?? ($passwordHash !== null);
         }
 
         if ($sshInstallSpec !== null) {
@@ -363,6 +367,7 @@ final class CloudConfigComposer
         bool $isRoutedMode,
         ?string $ipv6Address,
         array &$warnings,
+        ?bool $sshPasswordAuth = null,
     ): ?string {
         $managedData = [];
 
@@ -375,6 +380,7 @@ final class CloudConfigComposer
                 sshInstallSpec: $sshInstallSpec,
                 osAdapter: $osAdapter,
                 warnings: $warnings,
+                sshPasswordAuth: $sshPasswordAuth,
             );
             if ($fallback['modified']) {
                 $managedData = $fallback['data'];

@@ -339,6 +339,8 @@ class VmLifecycleService
 
         $accessMethod = $profile->initialAccessMethod();
         $defaultUser = $profile->default_user;
+        $guestPasswordSet = $passwordMode !== 'none';
+        $sshPasswordAuth = $guestPasswordSet && $sshKeyIds === [] && $profile->ssh_server !== SshServerMode::Absent;
 
         $hasher = app(GuestPasswordHasher::class);
         $generatedPassword = null;
@@ -368,6 +370,7 @@ class VmLifecycleService
                 sshInstallSpec: $sshInstallSpec,
                 osAdapter: $osAdapter,
                 instanceType: $vm->instance_type,
+                sshPasswordAuth: $sshPasswordAuth,
             );
             $warnings = $composed->warnings;
         }
@@ -384,6 +387,8 @@ class VmLifecycleService
             $sshKeyIds,
             $hashedPassword,
             $passwordMode,
+            $guestPasswordSet,
+            $sshPasswordAuth,
             &$shouldDispatch,
         ): void {
             $vm->refresh();
@@ -402,6 +407,8 @@ class VmLifecycleService
                 $sshKeyIds,
                 $hashedPassword,
                 $passwordMode,
+                $guestPasswordSet,
+                $sshPasswordAuth,
                 &$shouldDispatch,
             ): void {
                 if ($normalizedCloudInit !== null) {
@@ -417,6 +424,8 @@ class VmLifecycleService
                 $vm->access_error = null;
                 $vm->access_applied_at = null;
                 $vm->access_warnings = $warnings !== [] ? $warnings : null;
+                $vm->guest_password_set = $guestPasswordSet;
+                $vm->ssh_password_auth = $sshPasswordAuth;
                 $vm->default_user = $defaultUser;
                 $vm->credential_revision = $currentRevision + 1;
                 $vm->status->transitionTo(Provisioning::class);

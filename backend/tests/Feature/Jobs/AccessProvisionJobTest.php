@@ -103,6 +103,7 @@ final class AccessProvisionJobTest extends TestCase
                 'access_status' => AccessStatus::Pending,
                 'default_user' => 'root',
                 'credential_revision' => 2,
+                'guest_password_set' => true,
             ]);
 
             $provision = AccessProvision::query()->create([
@@ -180,6 +181,8 @@ final class AccessProvisionJobTest extends TestCase
                 'access_status' => AccessStatus::Pending,
                 'default_user' => 'debian-custom',
                 'credential_revision' => 3,
+                'guest_password_set' => true,
+                'ssh_password_auth' => true,
             ]);
 
             $provision = AccessProvision::query()->create([
@@ -319,6 +322,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_method' => AccessMethod::Exec,
             'access_status' => AccessStatus::Pending,
             'default_user' => 'ubuntu',
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
         ]);
 
         $provision = AccessProvision::query()->create([
@@ -541,6 +546,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_method' => AccessMethod::Exec,
             'access_status' => AccessStatus::Pending,
             'default_user' => 'ubuntu',
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
         ]);
 
         $provision = AccessProvision::query()->create([
@@ -587,6 +594,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_status' => AccessStatus::Pending,
             'default_user' => 'root',
             'access_warnings' => ['root_ssh_password_may_be_refused'],
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
         ]);
 
         $provisionWarn = AccessProvision::query()->create([
@@ -855,6 +864,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_method' => AccessMethod::Exec,
             'access_status' => AccessStatus::Pending,
             'default_user' => 'debian',
+            'guest_password_set' => true,
+            'ssh_password_auth' => false,
         ]);
 
         $provision = AccessProvision::query()->create([
@@ -898,6 +909,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_method' => AccessMethod::Exec,
             'access_status' => AccessStatus::Pending,
             'default_user' => 'debian',
+            'guest_password_set' => false,
+            'ssh_password_auth' => false,
         ]);
 
         $sshKey = SshKey::factory()->create([
@@ -1015,6 +1028,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_status' => AccessStatus::Pending,
             'default_user' => 'ubuntu',
             'credential_revision' => 1,
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
         ]);
 
         $provision = AccessProvision::query()->create([

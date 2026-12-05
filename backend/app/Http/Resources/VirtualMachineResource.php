@@ -182,6 +182,7 @@ final class VirtualMachineResource extends JsonResource
             'access_applied_at' => $vm->access_applied_at?->toISOString(),
             'default_user' => $vm->default_user,
             'credential_revision' => $credentialRevision,
+            'ssh_password_auth' => (bool) $vm->ssh_password_auth,
             'ssh_keys' => $this->whenLoaded('sshKeys', fn (): array => $vm->sshKeys->map(static fn (SshKey $k): array => [
                 'id' => $k->id,
                 'name' => $k->name,

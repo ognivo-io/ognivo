@@ -367,15 +367,14 @@ final class VmAccessActionsTest extends TestCase
         $this->harness->assertNoSecretLeaks([$generated, $stagedHash]);
     }
 
-    public function test_reset_password_switches_key_only_vm_from_nopasswd_to_password_sudo_and_enables_ssh_password_auth(): void
+    public function test_reset_password_leaves_sshd_and_sudo_untouched_and_preserves_ssh_password_auth(): void
     {
         $vm = $this->createVm([
             'default_user' => 'ubuntu',
             'credential_revision' => 1,
+            'guest_password_set' => false,
+            'ssh_password_auth' => false,
         ]);
-
-        $this->driver->seedFile($vm, '/etc/sudoers.d/99-ognivo-access', "ubuntu ALL=(ALL) NOPASSWD:ALL\n", 0, 0, '0440');
-        $this->driver->seedFile($vm, '/etc/ssh/sshd_config.d/00-ognivo-access.conf', "PasswordAuthentication no\n", 0, 0, '0644');
 
         $response = $this->actingAs($this->owner)
             ->postJson("/api/v1/vms/{$vm->id}/access/password", [
@@ -386,15 +385,12 @@ final class VmAccessActionsTest extends TestCase
         $generated = (string) $response->json('generated_password');
         $this->assertSame(20, strlen($generated));
 
-        $sudoersDropIn = $this->driver->readFile($vm, '/etc/sudoers.d/99-ognivo-access');
-        $this->assertNotNull($sudoersDropIn);
-        $this->assertSame("ubuntu ALL=(ALL:ALL) ALL\n", $sudoersDropIn->content);
-        $this->assertSame('0440', $sudoersDropIn->mode);
+        $this->assertNull($this->driver->readFile($vm, '/etc/sudoers.d/99-ognivo-access'));
+        $this->assertNull($this->driver->readFile($vm, '/etc/ssh/sshd_config.d/00-ognivo-access.conf'));
 
-        $sshdDropIn = $this->driver->readFile($vm, '/etc/ssh/sshd_config.d/00-ognivo-access.conf');
-        $this->assertNotNull($sshdDropIn);
-        $this->assertSame("PasswordAuthentication yes\n", $sshdDropIn->content);
-        $this->assertSame('0644', $sshdDropIn->mode);
+        $vm->refresh();
+        $this->assertTrue($vm->guest_password_set);
+        $this->assertFalse($vm->ssh_password_auth);
 
         $this->harness->assertNoSecretLeaks([$generated]);
     }
@@ -790,11 +786,12 @@ final class VmAccessActionsTest extends TestCase
         return null;
     }
 
-    public function test_reset_password_returns_422_ssh_policy_not_effective_and_preserves_revision_when_verification_fails(): void
+    public function test_reset_password_does_not_run_sshd_verification_and_succeeds_even_if_sshd_t_reports_no(): void
     {
         $vm = $this->createVm([
             'default_user' => 'ubuntu',
             'credential_revision' => 2,
+            'ssh_password_auth' => false,
         ]);
 
         $this->driver->setExecHandler($vm, static function (VirtualMachine $targetVm, array $command): ExecResult {
@@ -820,11 +817,12 @@ final class VmAccessActionsTest extends TestCase
             ->postJson("/api/v1/vms/{$vm->id}/access/password", [
                 'password_mode' => 'generate',
             ])
-            ->assertStatus(422)
-            ->assertJsonPath('code', 'SSH_POLICY_NOT_EFFECTIVE');
+            ->assertStatus(200);
 
         $vm->refresh();
-        $this->assertSame(2, $vm->credential_revision);
+        $this->assertSame(3, $vm->credential_revision);
+        $this->assertTrue($vm->guest_password_set);
+        $this->assertFalse($vm->ssh_password_auth);
     }
 
     public function test_reset_sync_and_retry_acquire_guest_access_lock_and_return_access_pending_on_lock_timeout(): void

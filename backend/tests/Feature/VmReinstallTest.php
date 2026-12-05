@@ -1307,4 +1307,70 @@ final class VmReinstallTest extends TestCase
 
         $this->harness->assertNoSecretLeaks([$customSecret, (string) $provision->hashed_password]);
     }
+
+    public function test_ssh_password_auth_derivation_matrix_on_reinstall(): void
+    {
+        $sshKey = SshKey::factory()->create(['user_id' => $this->tenant->id]);
+        $absentImage = Image::create([
+            'name' => 'alpine/3.20-no-ssh-reinstall',
+            'source' => 'https://images.linuxcontainers.org',
+            'protocol' => 'simplestreams',
+            'os_type' => 'linux',
+            'enabled' => true,
+        ]);
+        $absentImage->hosts()->syncWithoutDetaching([$this->host->id]);
+        ImageTypeProfile::factory()->forVirtualMachine(hasAgent: true, hasCloudInit: false)->create([
+            'image_id' => $absentImage->id,
+            'ssh_server' => SshServerMode::Absent,
+            'default_user' => 'root',
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
+
+        // 1. Password + no keys + ssh_server != absent -> true
+        $vm = $this->createVm(['status' => Stopped::class]);
+        $r1 = $this->actingAs($this->tenant)->postJson("/api/v1/vms/{$vm->id}/action", [
+            'action' => 'reinstall',
+            'password_mode' => 'generate',
+        ])->assertStatus(200);
+        $r1->assertJsonPath('virtual_machine.ssh_password_auth', true);
+        $vm->refresh();
+        $this->assertTrue($vm->guest_password_set);
+        $this->assertTrue($vm->ssh_password_auth);
+
+        // 2. Password + keys -> false
+        $vm2 = $this->createVm(['status' => Stopped::class]);
+        $r2 = $this->actingAs($this->tenant)->postJson("/api/v1/vms/{$vm2->id}/action", [
+            'action' => 'reinstall',
+            'password_mode' => 'generate',
+            'ssh_key_ids' => [$sshKey->id],
+        ])->assertStatus(200);
+        $r2->assertJsonPath('virtual_machine.ssh_password_auth', false);
+        $vm2->refresh();
+        $this->assertTrue($vm2->guest_password_set);
+        $this->assertFalse($vm2->ssh_password_auth);
+
+        // 3. No password + keys -> false
+        $vm3 = $this->createVm(['status' => Stopped::class]);
+        $r3 = $this->actingAs($this->tenant)->postJson("/api/v1/vms/{$vm3->id}/action", [
+            'action' => 'reinstall',
+            'password_mode' => 'none',
+            'ssh_key_ids' => [$sshKey->id],
+        ])->assertStatus(200);
+        $r3->assertJsonPath('virtual_machine.ssh_password_auth', false);
+        $vm3->refresh();
+        $this->assertFalse($vm3->guest_password_set);
+        $this->assertFalse($vm3->ssh_password_auth);
+
+        // 4. Password + no keys + ssh_server == absent -> false
+        $vm4 = $this->createVm(['status' => Stopped::class]);
+        $r4 = $this->actingAs($this->tenant)->postJson("/api/v1/vms/{$vm4->id}/action", [
+            'action' => 'reinstall',
+            'os_image' => $absentImage->name,
+            'password_mode' => 'generate',
+        ])->assertStatus(200);
+        $r4->assertJsonPath('virtual_machine.ssh_password_auth', false);
+        $vm4->refresh();
+        $this->assertTrue($vm4->guest_password_set);
+        $this->assertFalse($vm4->ssh_password_auth);
+    }
 }

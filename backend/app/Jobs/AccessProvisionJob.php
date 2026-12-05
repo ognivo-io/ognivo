@@ -127,10 +127,11 @@ final class AccessProvisionJob implements ShouldQueue
                 $osAdapter = $guestOsResolver->resolveKnown($vm->os_image);
                 $effectiveUser = $this->resolveEffectiveUser($vm, $profile);
                 $provision = $this->resolveAccessProvision($vm);
-                $hadPassword = $provision !== null;
+                $guestPasswordSet = (bool) $vm->guest_password_set;
+                $sshPasswordAuth = (bool) $vm->ssh_password_auth;
 
                 if ($vm->access_method === AccessMethod::CloudInit) {
-                    $this->completeCloudInitFallback($vm, $profile, $hadPassword, $auditLogger);
+                    $this->completeCloudInitFallback($vm, $profile, $guestPasswordSet, $auditLogger);
 
                     return;
                 }
@@ -179,7 +180,7 @@ final class AccessProvisionJob implements ShouldQueue
                         $progress['user'] = false;
                         if ($effectiveUser !== null && $effectiveUser !== 'root') {
                             // Install sudo and configure sudoers first so the OS sudo/wheel group exists before user creation.
-                            $guestAccess->configureSudoPolicy($vm, $effectiveUser, $hadPassword, $osAdapter);
+                            $guestAccess->configureSudoPolicy($vm, $effectiveUser, $guestPasswordSet, $osAdapter);
                             $guestAccess->ensureUserExists($vm, $effectiveUser, $osAdapter);
                         }
                         $progress['user'] = true;
@@ -249,7 +250,7 @@ final class AccessProvisionJob implements ShouldQueue
                     if (! (bool) ($progress['access_policy'] ?? false)) {
                         $progress['access_policy'] = false;
                         if ($profile?->ssh_server !== SshServerMode::Absent) {
-                            $guestAccess->configureSshPasswordAuth($vm, $hadPassword);
+                            $guestAccess->configureSshPasswordAuth($vm, $sshPasswordAuth);
                         }
                         $progress['access_policy'] = true;
                         $vm->access_progress = $progress;
@@ -259,7 +260,7 @@ final class AccessProvisionJob implements ShouldQueue
                     if (! (bool) ($progress['verified'] ?? false)) {
                         $progress['verified'] = false;
                         if ($profile?->ssh_server !== SshServerMode::Absent) {
-                            $guestAccess->verifySshEffectivePolicy($vm, $effectiveUser ?? 'root', $hadPassword);
+                            $guestAccess->verifySshEffectivePolicy($vm, $effectiveUser ?? 'root', $sshPasswordAuth);
                         }
                         $progress['verified'] = true;
                         $vm->access_progress = $progress;
@@ -271,7 +272,7 @@ final class AccessProvisionJob implements ShouldQueue
                     return;
                 }
 
-                if ($this->shouldWarnRootPassword($vm, $profile, $hadPassword)) {
+                if ($this->shouldWarnRootPassword($vm, $profile, $guestPasswordSet)) {
                     $this->appendWarning($vm, self::WARNING_ROOT_SSH_PASSWORD_MAY_BE_REFUSED);
                 }
 

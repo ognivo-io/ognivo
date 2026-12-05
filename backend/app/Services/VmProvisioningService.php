@@ -317,6 +317,8 @@ final class VmProvisioningService
 
         $accessMethod = $profile->initialAccessMethod();
         $defaultUser = $profile->default_user;
+        $guestPasswordSet = $passwordMode !== 'none';
+        $sshPasswordAuth = $guestPasswordSet && $sshKeyIds === [] && $profile->ssh_server !== SshServerMode::Absent;
 
         $hasher = $this->passwordHasher();
         $generatedPassword = null;
@@ -346,6 +348,7 @@ final class VmProvisioningService
                 sshInstallSpec: $sshInstallSpec,
                 osAdapter: $osAdapter,
                 instanceType: $instanceType,
+                sshPasswordAuth: $sshPasswordAuth,
             );
             $warnings = $composed->warnings;
         }
@@ -489,6 +492,8 @@ final class VmProvisioningService
                 $warnings,
                 $sshKeyIds,
                 $hashedPassword,
+                $guestPasswordSet,
+                $sshPasswordAuth,
             ): VirtualMachine {
                 return DB::transaction(function () use (
                     $user,
@@ -510,6 +515,8 @@ final class VmProvisioningService
                     $warnings,
                     $sshKeyIds,
                     $hashedPassword,
+                    $guestPasswordSet,
+                    $sshPasswordAuth,
                 ): VirtualMachine {
                     // Lock quota row to prevent race conditions during concurrent requests
                     $quota = UserQuota::firstOrCreate(
@@ -647,6 +654,8 @@ final class VmProvisioningService
                         'default_user' => $defaultUser,
                         'credential_revision' => 1,
                         'access_warnings' => $warnings !== [] ? $warnings : null,
+                        'guest_password_set' => $guestPasswordSet,
+                        'ssh_password_auth' => $sshPasswordAuth,
                     ]);
                     $vm->vps_plan_version_id = $vpsPlanVersionId;
                     $vm->net_download_mbps = $netDownloadMbps;

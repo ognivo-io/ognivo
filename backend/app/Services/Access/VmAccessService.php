@@ -68,24 +68,11 @@ final class VmAccessService
         try {
             return $this->accessLock->run($vm->id, function () use ($vm, $passwordMode, $generatedPassword, $hashedPassword): array {
                 $vm->refresh();
-                $profile = $this->assertPostCreateAccessPreconditions($vm);
+                $this->assertPostCreateAccessPreconditions($vm);
 
                 try {
                     // Apply inside the guest before touching credential_revision so failures preserve the old password.
                     $this->guestAccess->setPassword($vm, $hashedPassword);
-
-                    $osAdapter = $this->guestOsResolver->resolveKnown($vm->os_image);
-                    $defaultUser = $vm->default_user !== null ? trim($vm->default_user) : '';
-                    if ($defaultUser !== '' && $defaultUser !== 'root') {
-                        $this->guestAccess->configureSudoPolicy($vm, $defaultUser, true, $osAdapter);
-                    }
-
-                    if ($profile?->ssh_server !== SshServerMode::Absent) {
-                        $this->guestAccess->configureSshPasswordAuth($vm, true);
-                        $profileUser = $profile !== null && $profile->default_user !== null ? trim($profile->default_user) : '';
-                        $verifyUser = $defaultUser !== '' ? $defaultUser : ($profileUser !== '' ? $profileUser : 'root');
-                        $this->guestAccess->verifySshEffectivePolicy($vm, $verifyUser, true);
-                    }
                 } catch (GuestAccessException $e) {
                     throw $this->validationExceptionWithCode(
                         'password',
@@ -98,6 +85,7 @@ final class VmAccessService
                     $now = Carbon::now();
                     $vm->increment('credential_revision');
                     $vm->refresh();
+                    $vm->guest_password_set = true;
                     $vm->access_error = null;
                     $vm->access_applied_at = $now;
                     $vm->save();
