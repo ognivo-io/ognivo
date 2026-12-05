@@ -10,6 +10,7 @@ use App\Models\Image;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Services\Hypervisor\HypervisorGateway;
+use App\Support\Cast;
 use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Closure;
 use Illuminate\Support\Facades\Log;
@@ -36,15 +37,21 @@ final class GuestAccessService
     /** @var (Closure(int): void)|null */
     private readonly ?Closure $sleeper;
 
+    /** @var (Closure(): int)|null */
+    private readonly ?Closure $clock;
+
     /**
      * @param  (callable(int): void)|null  $sleeper
+     * @param  (callable(): int)|null  $clock
      */
     public function __construct(
         private readonly HypervisorGateway $gateway,
         private readonly int $backoffBaseSeconds = 1,
         ?callable $sleeper = null,
+        ?callable $clock = null,
     ) {
         $this->sleeper = $sleeper !== null ? $sleeper(...) : null;
+        $this->clock = $clock !== null ? $clock(...) : null;
     }
 
     /**
@@ -216,18 +223,37 @@ final class GuestAccessService
             // Fall through to bounded install attempts.
         }
 
+        $budgetSeconds = max(1, Cast::int(config('provisioning.ssh_install_budget_seconds', 240)));
+        $deadline = $this->nowEpochSeconds() + $budgetSeconds;
+
         for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
+            $remaining = $deadline - $this->nowEpochSeconds();
+            if ($remaining <= 0) {
+                break;
+            }
+
             try {
-                $succeeded = $this->runSshInstallSequence($vm, $spec);
+                $succeeded = $this->runSshInstallSequence($vm, $spec, $deadline);
                 if ($succeeded) {
                     return true;
                 }
             } catch (Throwable) {
-                // Retry up to MAX_ATTEMPTS.
+                // Retry up to MAX_ATTEMPTS while budget remains.
+            }
+
+            $remaining = $deadline - $this->nowEpochSeconds();
+            if ($remaining <= 0) {
+                break;
             }
 
             if ($attempt < self::MAX_ATTEMPTS) {
-                $this->sleepForAttempt($attempt);
+                $delay = $this->backoffDelaySeconds($attempt);
+                if ($delay > 0) {
+                    if ($delay >= $remaining) {
+                        break;
+                    }
+                    $this->sleepSeconds($delay);
+                }
             }
         }
 
@@ -806,13 +832,18 @@ final class GuestAccessService
         }
     }
 
-    private function runSshInstallSequence(VirtualMachine $vm, SshInstallSpec $spec): bool
+    private function runSshInstallSequence(VirtualMachine $vm, SshInstallSpec $spec, int $deadline): bool
     {
         foreach ([...$spec->installCommands, ...$spec->enableStartCommands] as $command) {
+            $remaining = $deadline - $this->nowEpochSeconds();
+            if ($remaining <= 0) {
+                return false;
+            }
+
             $result = $this->gateway->execInstance(
                 $vm,
                 ['/bin/sh', '-c', $command],
-                self::INSTALL_COMMAND_TIMEOUT_SECONDS,
+                min(self::INSTALL_COMMAND_TIMEOUT_SECONDS, $remaining),
             );
 
             if ($result->timedOut || $result->exitCode !== 0) {
@@ -820,10 +851,15 @@ final class GuestAccessService
             }
         }
 
+        $remaining = $deadline - $this->nowEpochSeconds();
+        if ($remaining <= 0) {
+            return false;
+        }
+
         $verifyResult = $this->gateway->execInstance(
             $vm,
             ['/bin/sh', '-c', $spec->verifyCommand],
-            self::INSTALL_COMMAND_TIMEOUT_SECONDS,
+            min(self::INSTALL_COMMAND_TIMEOUT_SECONDS, $remaining),
         );
 
         return ! $verifyResult->timedOut && $verifyResult->exitCode === 0;
@@ -936,13 +972,27 @@ final class GuestAccessService
 
     private function sleepForAttempt(int $attempt): void
     {
-        if ($this->backoffBaseSeconds <= 0) {
+        $delay = $this->backoffDelaySeconds($attempt);
+        if ($delay <= 0) {
             return;
         }
 
-        $shift = max(0, min(10, $attempt - 1));
-        $delay = max(0, $this->backoffBaseSeconds * (1 << $shift));
+        $this->sleepSeconds($delay);
+    }
 
+    private function backoffDelaySeconds(int $attempt): int
+    {
+        if ($this->backoffBaseSeconds <= 0) {
+            return 0;
+        }
+
+        $shift = max(0, min(10, $attempt - 1));
+
+        return max(0, $this->backoffBaseSeconds * (1 << $shift));
+    }
+
+    private function sleepSeconds(int $delay): void
+    {
         if ($this->sleeper !== null) {
             ($this->sleeper)($delay);
 
@@ -950,5 +1000,10 @@ final class GuestAccessService
         }
 
         sleep($delay);
+    }
+
+    private function nowEpochSeconds(): int
+    {
+        return $this->clock !== null ? ($this->clock)() : time();
     }
 }

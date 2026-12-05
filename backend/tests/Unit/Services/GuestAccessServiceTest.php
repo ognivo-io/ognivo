@@ -830,4 +830,57 @@ final class GuestAccessServiceTest extends TestCase
             $this->assertSame(GuestAccessException::ERROR_SSH_POLICY_NOT_EFFECTIVE, $e->errorCode);
         }
     }
+
+    public function test_ensure_ssh_server_caps_timeouts_to_remaining_budget_and_gives_up_when_exhausted(): void
+    {
+        config(['provisioning.ssh_install_budget_seconds' => 10]);
+
+        $spec = new SshInstallSpec(
+            packages: ['openssh-server'],
+            installCommands: ['apt-get update'],
+            enableStartCommands: ['systemctl enable --now ssh'],
+            verifyCommand: 'systemctl is-active --quiet ssh',
+            cloudInitRuncmd: ['systemctl enable --now ssh'],
+        );
+
+        $now = 1_000;
+        $recordedTimeouts = [];
+        $installAttempts = 0;
+
+        $service = new GuestAccessService(
+            gateway: app(HypervisorGateway::class),
+            backoffBaseSeconds: 1,
+            sleeper: static function (int $seconds) use (&$now): void {
+                $now += $seconds;
+            },
+            clock: static function () use (&$now): int {
+                return $now;
+            },
+        );
+
+        $this->driver->setExecHandler($this->vm, function (VirtualMachine $vm, array $command, int $timeoutSeconds) use (&$now, &$recordedTimeouts, &$installAttempts): ExecResult {
+            $script = $command[2] ?? '';
+            if ($script === 'apt-get update') {
+                $installAttempts++;
+                $recordedTimeouts[] = $timeoutSeconds;
+                $now += 6;
+
+                return new ExecResult(100, '', 'slow failure');
+            }
+
+            return new ExecResult(3, '', '');
+        });
+
+        try {
+            $service->ensureSshServer($this->vm, $spec);
+            $this->fail('Expected GuestAccessException when ssh install budget is exhausted.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_SSH_INSTALL_FAILED, $e->errorCode);
+        }
+
+        // Attempt 1 starts with 10s remaining, consumes 6s, sleeps 1s (now=1007).
+        // Attempt 2 starts with 3s remaining, consumes 6s (now=1013 >= 1010) and stops without attempt 3.
+        $this->assertSame(2, $installAttempts);
+        $this->assertSame([10, 3], $recordedTimeouts);
+    }
 }
