@@ -26,6 +26,7 @@ use App\Models\VirtualMachine;
 use App\Services\Access\GuestPasswordHasher;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\InstanceSpecBuilder;
 use App\States\Vm\Deleted;
 use App\States\Vm\Deleting;
 use App\States\Vm\Failed;
@@ -1372,5 +1373,72 @@ final class VmReinstallTest extends TestCase
         $vm4->refresh();
         $this->assertTrue($vm4->guest_password_set);
         $this->assertFalse($vm4->ssh_password_auth);
+    }
+
+    public function test_delayed_cloud_init_reinstall_extends_ttl_and_keeps_password(): void
+    {
+        $hash = '$6$rounds=5000$reinstallttlsalt$DelayedReinstallHash12345';
+        $vm = $this->createVm([
+            'status' => Provisioning::class,
+            'access_method' => AccessMethod::CloudInit,
+            'access_status' => AccessStatus::Pending,
+            'default_user' => 'ubuntu',
+            'credential_revision' => 2,
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
+        ]);
+        $allocation = $this->assignIp($vm, '10.60.0.88');
+        $allocation->update(['mac_address' => '02:54:cb:00:60:88']);
+        $this->driver->setInstanceStatus($vm, 'Unknown');
+
+        AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 2,
+            'hashed_password' => $hash,
+            'expires_at' => now()->subMinute(),
+        ]);
+
+        $capturedSpec = null;
+        $this->driver->setActionCallback('createInstance', function (VirtualMachine $createdVm) use ($allocation, &$capturedSpec): bool {
+            $capturedSpec = app(InstanceSpecBuilder::class)->build($createdVm, $allocation);
+            $this->driver->setInstanceStatus($createdVm, 'Stopped');
+
+            return true;
+        });
+
+        (new ReinstallVmJob($vm->id))->handle(app(HypervisorManager::class));
+
+        $this->assertNotNull($capturedSpec);
+        $this->assertStringContainsString($hash, (string) ($capturedSpec['config']['cloud-init.user-data'] ?? ''));
+    }
+
+    public function test_cloud_init_reinstall_fails_early_when_material_missing_and_creates_no_instance(): void
+    {
+        $vm = $this->createVm([
+            'status' => Provisioning::class,
+            'access_method' => AccessMethod::CloudInit,
+            'access_status' => AccessStatus::Pending,
+            'default_user' => 'ubuntu',
+            'credential_revision' => 2,
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
+        ]);
+        $this->assignIp($vm, '10.60.0.89');
+        $this->driver->setInstanceStatus($vm, 'Unknown');
+
+        AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 2,
+            'hashed_password' => null,
+            'expires_at' => now()->subMinute(),
+        ]);
+
+        (new ReinstallVmJob($vm->id))->handle(app(HypervisorManager::class));
+
+        $vm->refresh();
+        $this->assertTrue($vm->status->equals(Failed::class));
+        $this->assertSame(AccessStatus::Failed, $vm->access_status);
+        $this->assertSame('ACCESS_MATERIAL_EXPIRED', $vm->access_error);
+        $this->assertSame('Unknown', $this->driver->getInstanceStatus($vm));
     }
 }

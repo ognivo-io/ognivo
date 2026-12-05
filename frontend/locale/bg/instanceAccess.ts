@@ -107,6 +107,7 @@ export default {
   accessErrorCloudInitFailed: "Инициализацията на cloud-init в госта се провали или изтече.",
   accessErrorAuthorizedKeysFailed: "Неуспешно синхронизиране на SSH оторизираните ключове в госта.",
   accessErrorSshPolicyNotEffective: "Ефективната конфигурация на OpenSSH демона или активните портове не съответстват на заявената политика за достъп.",
+  accessErrorMaterialExpired: "Първоначалната парола за достъп е изтекла или вече е изчистена.",
   accessErrorProvisionFailed: "Неуспешно конфигуриране на достъпа до инстанцията.",
   accessRetryBtn: "Опитай отново",
   accessRetryingBtn: "Повторно изпращане...",

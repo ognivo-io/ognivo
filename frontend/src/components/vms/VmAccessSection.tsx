@@ -269,6 +269,9 @@ export function VmAccessSection({
         return t("accessErrorAuthorizedKeysFailed");
       case "ssh_policy_not_effective":
         return t("accessErrorSshPolicyNotEffective");
+      case "ACCESS_MATERIAL_EXPIRED":
+      case "access_material_expired":
+        return t("accessErrorMaterialExpired");
       case "access_provision_failed":
         return t("accessErrorProvisionFailed");
       default:

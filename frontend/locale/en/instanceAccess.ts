@@ -107,6 +107,7 @@ export default {
   accessErrorCloudInitFailed: "Guest cloud-init initialization failed or timed out.",
   accessErrorAuthorizedKeysFailed: "Failed to synchronize guest SSH authorized keys.",
   accessErrorSshPolicyNotEffective: "Effective OpenSSH daemon configuration or listening state did not match the requested access policy.",
+  accessErrorMaterialExpired: "The initial access password material has expired or was already cleared.",
   accessErrorProvisionFailed: "Guest access provisioning failed unexpectedly.",
   accessRetryBtn: "Retry Access",
   accessRetryingBtn: "Retrying...",
