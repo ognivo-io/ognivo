@@ -17,16 +17,17 @@ use App\Models\AccessProvision;
 use App\Models\Image;
 use App\Models\ImageTypeProfile;
 use App\Models\VirtualMachine;
+use App\Services\Access\GuestAccessLock;
 use App\Services\GuestAccessService;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\Services\Hypervisor\HypervisorGateway;
 use App\States\Vm\Running;
 use DateTimeInterface;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -61,7 +62,7 @@ final class AccessProvisionJob implements ShouldQueue
     /**
      * Timeout for guest access provisioning operations (seconds).
      */
-    public int $timeout = 420;
+    public int $timeout = 600;
 
     public function __construct(
         public readonly int $vmId,
@@ -89,7 +90,7 @@ final class AccessProvisionJob implements ShouldQueue
         return [
             (new WithoutOverlapping("access:{$this->vmId}"))
                 ->releaseAfter(5)
-                ->expireAfter(420),
+                ->expireAfter(600),
         ];
     }
 
@@ -101,186 +102,189 @@ final class AccessProvisionJob implements ShouldQueue
         GuestAccessService $guestAccess,
         GuestOsResolver $guestOsResolver,
         AuditLogger $auditLogger,
+        GuestAccessLock $accessLock,
     ): void {
-        $lock = Cache::lock("access:{$this->vmId}", 30);
+        try {
+            $accessLock->run($this->vmId, function () use ($gateway, $guestAccess, $guestOsResolver, $auditLogger): void {
+                $vm = VirtualMachine::query()->find($this->vmId);
+                if ($vm === null || ! $vm->status->equals(Running::class)) {
+                    return;
+                }
 
-        $lock->block(10, function () use ($gateway, $guestAccess, $guestOsResolver, $auditLogger): void {
-            $vm = VirtualMachine::query()->find($this->vmId);
-            if ($vm === null || ! $vm->status->equals(Running::class)) {
-                return;
-            }
+                if ($this->credentialRevision !== null && $vm->credential_revision !== $this->credentialRevision) {
+                    return;
+                }
 
-            if ($this->credentialRevision !== null && $vm->credential_revision !== $this->credentialRevision) {
-                return;
-            }
+                if (
+                    $vm->access_status === AccessStatus::Applied
+                    || $vm->access_status === AccessStatus::AppliedUnverified
+                ) {
+                    return;
+                }
 
-            if (
-                $vm->access_status === AccessStatus::Applied
-                || $vm->access_status === AccessStatus::AppliedUnverified
-            ) {
-                return;
-            }
+                $image = Image::query()->where('name', $vm->os_image)->first();
+                $profile = $image?->profileForType($vm->instance_type);
+                $osAdapter = $guestOsResolver->resolveKnown($vm->os_image);
+                $effectiveUser = $this->resolveEffectiveUser($vm, $profile);
+                $provision = $this->resolveAccessProvision($vm);
+                $hadPassword = $provision !== null;
 
-            $image = Image::query()->where('name', $vm->os_image)->first();
-            $profile = $image?->profileForType($vm->instance_type);
-            $osAdapter = $guestOsResolver->resolveKnown($vm->os_image);
-            $effectiveUser = $this->resolveEffectiveUser($vm, $profile);
-            $provision = $this->resolveAccessProvision($vm);
-            $hadPassword = $provision !== null;
+                if ($vm->access_method === AccessMethod::CloudInit) {
+                    $this->completeCloudInitFallback($vm, $profile, $hadPassword, $auditLogger);
 
-            if ($vm->access_method === AccessMethod::CloudInit) {
-                $this->completeCloudInitFallback($vm, $profile, $hadPassword, $auditLogger);
+                    return;
+                }
 
-                return;
-            }
+                if ($vm->access_method === AccessMethod::None) {
+                    $vm->access_status = AccessStatus::Applied;
+                    $vm->access_applied_at = Carbon::now();
+                    $vm->access_error = null;
+                    $vm->save();
 
-            if ($vm->access_method === AccessMethod::None) {
+                    return;
+                }
+
+                $progress = $this->normalizeProgress($vm->access_progress);
+
+                if (! $gateway->isAgentReady($vm)) {
+                    $nowTimestamp = Carbon::now()->getTimestamp();
+                    $waitStartedAt = isset($progress['wait_started_at']) && is_numeric($progress['wait_started_at'])
+                        ? (int) $progress['wait_started_at']
+                        : $nowTimestamp;
+                    $progress['wait_started_at'] = $waitStartedAt;
+
+                    if (($nowTimestamp - $waitStartedAt) < self::AGENT_WAIT_TIMEOUT_SECONDS) {
+                        $vm->access_progress = $progress;
+                        $vm->save();
+                        $this->release(self::AGENT_RELEASE_DELAY_SECONDS);
+
+                        return;
+                    }
+
+                    $this->markFailed($vm, GuestAccessException::ERROR_AGENT_UNAVAILABLE, $progress, $auditLogger);
+
+                    return;
+                }
+
+                try {
+                    if ($profile?->has_cloud_init === true && ! (bool) ($progress['cloud_init'] ?? false)) {
+                        $progress['cloud_init'] = false;
+                        $guestAccess->waitCloudInit($vm);
+                        $progress['cloud_init'] = true;
+                        $vm->access_progress = $progress;
+                        $vm->save();
+                    }
+
+                    if (! (bool) ($progress['user'] ?? false)) {
+                        $progress['user'] = false;
+                        if ($effectiveUser !== null && $effectiveUser !== 'root') {
+                            // Install sudo and configure sudoers first so the OS sudo/wheel group exists before user creation.
+                            $guestAccess->configureSudoPolicy($vm, $effectiveUser, $hadPassword, $osAdapter);
+                            $guestAccess->ensureUserExists($vm, $effectiveUser, $osAdapter);
+                        }
+                        $progress['user'] = true;
+                        $vm->access_progress = $progress;
+                        $vm->save();
+                    }
+
+                    if (! (bool) ($progress['password'] ?? false)) {
+                        if ($provision !== null && ($provision->hashed_password !== null || ! $provision->isConsumed())) {
+                            if ($provision->hashed_password === null || $provision->isExpired()) {
+                                $progress['password'] = false;
+                                $this->markFailed($vm, self::ERROR_ACCESS_MATERIAL_EXPIRED, $progress, $auditLogger);
+
+                                return;
+                            }
+
+                            $progress['password'] = false;
+                            $guestAccess->setPassword($vm, $provision->hashed_password);
+                            $provision->clearSecret();
+                        }
+
+                        $progress['password'] = true;
+                        $vm->access_progress = $progress;
+                        $vm->save();
+                    }
+
+                    if (! (bool) ($progress['keys'] ?? false)) {
+                        $progress['keys'] = false;
+                        $keys = $this->collectPublicKeys($vm);
+                        if ($keys !== []) {
+                            $guestAccess->syncAuthorizedKeys($vm, $keys);
+                        }
+                        $progress['keys'] = true;
+                        $vm->access_progress = $progress;
+                        $vm->save();
+                    }
+
+                    if (! (bool) ($progress['sshd'] ?? false)) {
+                        if ($profile?->ssh_server === SshServerMode::Install) {
+                            $progress['sshd'] = false;
+                            $spec = $guestOsResolver->resolveKnown($vm->os_image)?->sshInstallSpec();
+                            if ($spec === null) {
+                                throw GuestAccessException::sshInstallFailed();
+                            }
+
+                            $installed = $guestAccess->ensureSshServer($vm, $spec);
+                            if ($installed) {
+                                $auditLogger->record(new AuditEntry(
+                                    action: AuditAction::InstanceAccessSshdInstalled,
+                                    outcome: AuditOutcome::Success,
+                                    subject: $vm,
+                                    tenantUserId: $vm->user_id,
+                                    visibility: 'tenant',
+                                    context: [
+                                        'vm_id' => $vm->id,
+                                        'credential_revision' => $vm->credential_revision,
+                                    ],
+                                ));
+                            }
+                        }
+
+                        $progress['sshd'] = true;
+                        $vm->access_progress = $progress;
+                        $vm->save();
+                    }
+
+                    if (! (bool) ($progress['access_policy'] ?? false)) {
+                        $progress['access_policy'] = false;
+                        if ($profile?->ssh_server !== SshServerMode::Absent) {
+                            $guestAccess->configureSshPasswordAuth($vm, $hadPassword);
+                        }
+                        $progress['access_policy'] = true;
+                        $vm->access_progress = $progress;
+                        $vm->save();
+                    }
+
+                    if (! (bool) ($progress['verified'] ?? false)) {
+                        $progress['verified'] = false;
+                        if ($profile?->ssh_server !== SshServerMode::Absent) {
+                            $guestAccess->verifySshEffectivePolicy($vm, $effectiveUser ?? 'root', $hadPassword);
+                        }
+                        $progress['verified'] = true;
+                        $vm->access_progress = $progress;
+                        $vm->save();
+                    }
+                } catch (GuestAccessException $e) {
+                    $this->markFailed($vm, $e->errorCode, $progress, $auditLogger);
+
+                    return;
+                }
+
+                if ($this->shouldWarnRootPassword($vm, $profile, $hadPassword)) {
+                    $this->appendWarning($vm, self::WARNING_ROOT_SSH_PASSWORD_MAY_BE_REFUSED);
+                }
+
                 $vm->access_status = AccessStatus::Applied;
                 $vm->access_applied_at = Carbon::now();
                 $vm->access_error = null;
                 $vm->save();
 
-                return;
-            }
-
-            $progress = $this->normalizeProgress($vm->access_progress);
-
-            if (! $gateway->isAgentReady($vm)) {
-                $nowTimestamp = Carbon::now()->getTimestamp();
-                $waitStartedAt = isset($progress['wait_started_at']) && is_numeric($progress['wait_started_at'])
-                    ? (int) $progress['wait_started_at']
-                    : $nowTimestamp;
-                $progress['wait_started_at'] = $waitStartedAt;
-
-                if (($nowTimestamp - $waitStartedAt) < self::AGENT_WAIT_TIMEOUT_SECONDS) {
-                    $vm->access_progress = $progress;
-                    $vm->save();
-                    $this->release(self::AGENT_RELEASE_DELAY_SECONDS);
-
-                    return;
-                }
-
-                $this->markFailed($vm, GuestAccessException::ERROR_AGENT_UNAVAILABLE, $progress, $auditLogger);
-
-                return;
-            }
-
-            try {
-                if ($profile?->has_cloud_init === true && ! (bool) ($progress['cloud_init'] ?? false)) {
-                    $progress['cloud_init'] = false;
-                    $guestAccess->waitCloudInit($vm);
-                    $progress['cloud_init'] = true;
-                    $vm->access_progress = $progress;
-                    $vm->save();
-                }
-
-                if (! (bool) ($progress['user'] ?? false)) {
-                    $progress['user'] = false;
-                    if ($effectiveUser !== null && $effectiveUser !== 'root') {
-                        // Install sudo and configure sudoers first so the OS sudo/wheel group exists before user creation.
-                        $guestAccess->configureSudoPolicy($vm, $effectiveUser, $hadPassword, $osAdapter);
-                        $guestAccess->ensureUserExists($vm, $effectiveUser, $osAdapter);
-                    }
-                    $progress['user'] = true;
-                    $vm->access_progress = $progress;
-                    $vm->save();
-                }
-
-                if (! (bool) ($progress['password'] ?? false)) {
-                    if ($provision !== null && ($provision->hashed_password !== null || ! $provision->isConsumed())) {
-                        if ($provision->hashed_password === null || $provision->isExpired()) {
-                            $progress['password'] = false;
-                            $this->markFailed($vm, self::ERROR_ACCESS_MATERIAL_EXPIRED, $progress, $auditLogger);
-
-                            return;
-                        }
-
-                        $progress['password'] = false;
-                        $guestAccess->setPassword($vm, $provision->hashed_password);
-                        $provision->clearSecret();
-                    }
-
-                    $progress['password'] = true;
-                    $vm->access_progress = $progress;
-                    $vm->save();
-                }
-
-                if (! (bool) ($progress['keys'] ?? false)) {
-                    $progress['keys'] = false;
-                    $keys = $this->collectPublicKeys($vm);
-                    if ($keys !== []) {
-                        $guestAccess->syncAuthorizedKeys($vm, $keys);
-                    }
-                    $progress['keys'] = true;
-                    $vm->access_progress = $progress;
-                    $vm->save();
-                }
-
-                if (! (bool) ($progress['sshd'] ?? false)) {
-                    if ($profile?->ssh_server === SshServerMode::Install) {
-                        $progress['sshd'] = false;
-                        $spec = $guestOsResolver->resolveKnown($vm->os_image)?->sshInstallSpec();
-                        if ($spec === null) {
-                            throw GuestAccessException::sshInstallFailed();
-                        }
-
-                        $installed = $guestAccess->ensureSshServer($vm, $spec);
-                        if ($installed) {
-                            $auditLogger->record(new AuditEntry(
-                                action: AuditAction::InstanceAccessSshdInstalled,
-                                outcome: AuditOutcome::Success,
-                                subject: $vm,
-                                tenantUserId: $vm->user_id,
-                                visibility: 'tenant',
-                                context: [
-                                    'vm_id' => $vm->id,
-                                    'credential_revision' => $vm->credential_revision,
-                                ],
-                            ));
-                        }
-                    }
-
-                    $progress['sshd'] = true;
-                    $vm->access_progress = $progress;
-                    $vm->save();
-                }
-
-                if (! (bool) ($progress['access_policy'] ?? false)) {
-                    $progress['access_policy'] = false;
-                    if ($profile?->ssh_server !== SshServerMode::Absent) {
-                        $guestAccess->configureSshPasswordAuth($vm, $hadPassword);
-                    }
-                    $progress['access_policy'] = true;
-                    $vm->access_progress = $progress;
-                    $vm->save();
-                }
-
-                if (! (bool) ($progress['verified'] ?? false)) {
-                    $progress['verified'] = false;
-                    if ($profile?->ssh_server !== SshServerMode::Absent) {
-                        $guestAccess->verifySshEffectivePolicy($vm, $effectiveUser ?? 'root', $hadPassword);
-                    }
-                    $progress['verified'] = true;
-                    $vm->access_progress = $progress;
-                    $vm->save();
-                }
-            } catch (GuestAccessException $e) {
-                $this->markFailed($vm, $e->errorCode, $progress, $auditLogger);
-
-                return;
-            }
-
-            if ($this->shouldWarnRootPassword($vm, $profile, $hadPassword)) {
-                $this->appendWarning($vm, self::WARNING_ROOT_SSH_PASSWORD_MAY_BE_REFUSED);
-            }
-
-            $vm->access_status = AccessStatus::Applied;
-            $vm->access_applied_at = Carbon::now();
-            $vm->access_error = null;
-            $vm->save();
-
-            $this->recordProvisionedAudit($vm, $auditLogger);
-        });
+                $this->recordProvisionedAudit($vm, $auditLogger);
+            }, 10);
+        } catch (LockTimeoutException) {
+            $this->release(5);
+        }
     }
 
     /**

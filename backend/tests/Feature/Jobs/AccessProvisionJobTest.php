@@ -21,6 +21,7 @@ use App\Models\ImageTypeProfile;
 use App\Models\SshKey;
 use App\Models\User;
 use App\Models\VirtualMachine;
+use App\Services\Access\GuestAccessLock;
 use App\Services\GuestAccessService;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
@@ -28,8 +29,11 @@ use App\Services\Hypervisor\HypervisorGateway;
 use App\Services\Hypervisor\HypervisorManager;
 use App\States\Vm\Running;
 use App\ValueObjects\Hypervisor\ExecResult;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -1083,6 +1087,36 @@ final class AccessProvisionJobTest extends TestCase
         $this->assertTrue((bool) ($vm->access_progress['verified'] ?? false));
     }
 
+    public function test_job_timeout_and_without_overlapping_are_600_and_lock_timeout_releases_with_delay_5(): void
+    {
+        $vm = $this->createVm([
+            'access_method' => AccessMethod::Exec,
+            'access_status' => AccessStatus::Pending,
+        ]);
+
+        $job = new AccessProvisionJob($vm->id, null, 1);
+        $this->assertSame(600, $job->timeout);
+
+        $middleware = $job->middleware();
+        $this->assertCount(1, $middleware);
+        $this->assertSame(600, $middleware[0]->expiresAfter);
+
+        $lock = \Mockery::mock(Lock::class);
+        $lock->shouldReceive('block')
+            ->once()
+            ->with(10, \Mockery::type('callable'))
+            ->andThrow(new LockTimeoutException);
+
+        Cache::shouldReceive('lock')
+            ->once()
+            ->with("access:{$vm->id}", 660)
+            ->andReturn($lock);
+
+        $job->withFakeQueueInteractions();
+        $this->runJob($job);
+        $job->assertReleased(delay: 5);
+    }
+
     private function runJob(AccessProvisionJob $job): void
     {
         $job->handle(
@@ -1090,6 +1124,7 @@ final class AccessProvisionJobTest extends TestCase
             app(GuestAccessService::class),
             app(GuestOsResolver::class),
             app(AuditLogger::class),
+            app(GuestAccessLock::class),
         );
     }
 

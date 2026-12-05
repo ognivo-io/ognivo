@@ -19,6 +19,7 @@ use App\Models\SshKey;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\Access\GuestPasswordHasher;
+use App\Services\Access\VmAccessService;
 use App\Services\GuestAccessService;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorGateway;
@@ -26,7 +27,10 @@ use App\Services\Hypervisor\HypervisorManager;
 use App\States\Vm\Running;
 use App\States\Vm\Stopped;
 use App\ValueObjects\Hypervisor\ExecResult;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Spatie\Permission\Models\Role;
@@ -821,5 +825,70 @@ final class VmAccessActionsTest extends TestCase
 
         $vm->refresh();
         $this->assertSame(2, $vm->credential_revision);
+    }
+
+    public function test_reset_sync_and_retry_acquire_guest_access_lock_and_return_access_pending_on_lock_timeout(): void
+    {
+        $vm = $this->createVm([
+            'default_user' => 'ubuntu',
+            'credential_revision' => 1,
+        ]);
+
+        $sshKey = SshKey::create([
+            'user_id' => $this->owner->id,
+            'name' => 'lock-test-key',
+            'public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILockTestKey123456789012345678901234567890 lock@test',
+            'fingerprint' => 'SHA256:LockTestKeyFingerprint1234567890123456789012',
+        ]);
+
+        $lock = \Mockery::mock(Lock::class);
+        $lock->shouldReceive('block')
+            ->times(3)
+            ->with(5, \Mockery::type('callable'))
+            ->andThrow(new LockTimeoutException);
+
+        Cache::shouldReceive('lock')
+            ->times(3)
+            ->with("access:{$vm->id}", 660)
+            ->andReturn($lock);
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/vms/{$vm->id}/access/password", [
+                'password_mode' => 'generate',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'ACCESS_PENDING');
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/vms/{$vm->id}/access/ssh-keys", [
+                'ssh_key_ids' => [$sshKey->id],
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'ACCESS_PENDING');
+
+        $vm->update(['access_status' => AccessStatus::Failed]);
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/vms/{$vm->id}/access/retry")
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'ACCESS_PENDING');
+    }
+
+    public function test_reset_password_increments_credential_revision_atomically_across_sequential_calls(): void
+    {
+        $vm = $this->createVm([
+            'default_user' => 'ubuntu',
+            'credential_revision' => 5,
+        ]);
+
+        $staleVm = VirtualMachine::query()->findOrFail($vm->id);
+
+        /** @var VmAccessService $service */
+        $service = app(VmAccessService::class);
+        $service->resetPassword($vm, 'generate');
+        $service->resetPassword($staleVm, 'generate');
+
+        $fresh = VirtualMachine::query()->findOrFail($vm->id);
+        $this->assertSame(7, $fresh->credential_revision);
     }
 }

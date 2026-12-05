@@ -22,6 +22,7 @@ use App\Services\GuestAccessService;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\States\Vm\Running;
 use App\Support\Cast;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -31,11 +32,14 @@ use Illuminate\Validation\ValidationException;
  */
 final class VmAccessService
 {
+    private const int LOCK_WAIT_SECONDS = 5;
+
     public function __construct(
         private readonly GuestAccessService $guestAccess,
         private readonly GuestPasswordHasher $passwordHasher,
         private readonly AuditLogger $auditLogger,
         private readonly GuestOsResolver $guestOsResolver,
+        private readonly GuestAccessLock $accessLock,
     ) {}
 
     /**
@@ -47,8 +51,6 @@ final class VmAccessService
      */
     public function resetPassword(VirtualMachine $vm, string $passwordMode, ?string $customPassword = null): array
     {
-        $profile = $this->assertPostCreateAccessPreconditions($vm);
-
         if ($passwordMode === 'generate') {
             $generatedPassword = $this->passwordHasher->generatePlaintext();
             $hashedPassword = $this->passwordHasher->hash($generatedPassword);
@@ -64,62 +66,72 @@ final class VmAccessService
         }
 
         try {
-            // Apply inside the guest before touching credential_revision so failures preserve the old password.
-            $this->guestAccess->setPassword($vm, $hashedPassword);
+            return $this->accessLock->run($vm->id, function () use ($vm, $passwordMode, $generatedPassword, $hashedPassword): array {
+                $vm->refresh();
+                $profile = $this->assertPostCreateAccessPreconditions($vm);
 
-            $osAdapter = $this->guestOsResolver->resolveKnown($vm->os_image);
-            $defaultUser = $vm->default_user !== null ? trim($vm->default_user) : '';
-            if ($defaultUser !== '' && $defaultUser !== 'root') {
-                $this->guestAccess->configureSudoPolicy($vm, $defaultUser, true, $osAdapter);
-            }
+                try {
+                    // Apply inside the guest before touching credential_revision so failures preserve the old password.
+                    $this->guestAccess->setPassword($vm, $hashedPassword);
 
-            if ($profile?->ssh_server !== SshServerMode::Absent) {
-                $this->guestAccess->configureSshPasswordAuth($vm, true);
-                $profileUser = $profile?->default_user !== null ? trim($profile->default_user) : '';
-                $verifyUser = $defaultUser !== '' ? $defaultUser : ($profileUser !== '' ? $profileUser : 'root');
-                $this->guestAccess->verifySshEffectivePolicy($vm, $verifyUser, true);
-            }
-        } catch (GuestAccessException $e) {
-            throw $this->validationExceptionWithCode(
-                'password',
-                $e->getMessage(),
-                strtoupper($e->errorCode),
-            );
+                    $osAdapter = $this->guestOsResolver->resolveKnown($vm->os_image);
+                    $defaultUser = $vm->default_user !== null ? trim($vm->default_user) : '';
+                    if ($defaultUser !== '' && $defaultUser !== 'root') {
+                        $this->guestAccess->configureSudoPolicy($vm, $defaultUser, true, $osAdapter);
+                    }
+
+                    if ($profile?->ssh_server !== SshServerMode::Absent) {
+                        $this->guestAccess->configureSshPasswordAuth($vm, true);
+                        $profileUser = $profile?->default_user !== null ? trim($profile->default_user) : '';
+                        $verifyUser = $defaultUser !== '' ? $defaultUser : ($profileUser !== '' ? $profileUser : 'root');
+                        $this->guestAccess->verifySshEffectivePolicy($vm, $verifyUser, true);
+                    }
+                } catch (GuestAccessException $e) {
+                    throw $this->validationExceptionWithCode(
+                        'password',
+                        $e->getMessage(),
+                        strtoupper($e->errorCode),
+                    );
+                }
+
+                DB::transaction(function () use ($vm, $passwordMode): void {
+                    $now = Carbon::now();
+                    $vm->increment('credential_revision');
+                    $vm->refresh();
+                    $vm->access_error = null;
+                    $vm->access_applied_at = $now;
+                    $vm->save();
+
+                    AccessProvision::query()->create([
+                        'vm_id' => $vm->id,
+                        'credential_revision' => $vm->credential_revision,
+                        'hashed_password' => null,
+                        'expires_at' => $now,
+                        'consumed_at' => $now,
+                    ]);
+
+                    $this->auditLogger->record(new AuditEntry(
+                        action: AuditAction::InstanceAccessPasswordReset,
+                        outcome: AuditOutcome::Success,
+                        subject: $vm,
+                        tenantUserId: $vm->user_id,
+                        visibility: 'tenant',
+                        context: [
+                            'vm_id' => $vm->id,
+                            'credential_revision' => $vm->credential_revision,
+                            'password_mode' => $passwordMode,
+                        ],
+                    ));
+                });
+
+                return [
+                    'vm' => $vm->fresh(['sshKeys']) ?? $vm,
+                    'generated_password' => $generatedPassword,
+                ];
+            }, self::LOCK_WAIT_SECONDS);
+        } catch (LockTimeoutException) {
+            throw $this->accessPendingException();
         }
-
-        DB::transaction(function () use ($vm, $passwordMode): void {
-            $now = Carbon::now();
-            $vm->credential_revision++;
-            $vm->access_error = null;
-            $vm->access_applied_at = $now;
-            $vm->save();
-
-            AccessProvision::query()->create([
-                'vm_id' => $vm->id,
-                'credential_revision' => $vm->credential_revision,
-                'hashed_password' => null,
-                'expires_at' => $now,
-                'consumed_at' => $now,
-            ]);
-
-            $this->auditLogger->record(new AuditEntry(
-                action: AuditAction::InstanceAccessPasswordReset,
-                outcome: AuditOutcome::Success,
-                subject: $vm,
-                tenantUserId: $vm->user_id,
-                visibility: 'tenant',
-                context: [
-                    'vm_id' => $vm->id,
-                    'credential_revision' => $vm->credential_revision,
-                    'password_mode' => $passwordMode,
-                ],
-            ));
-        });
-
-        return [
-            'vm' => $vm->fresh(['sshKeys']) ?? $vm,
-            'generated_password' => $generatedPassword,
-        ];
     }
 
     /**
@@ -131,69 +143,76 @@ final class VmAccessService
      */
     public function syncSshKeys(VirtualMachine $vm, array $sshKeyIds): VirtualMachine
     {
-        $profile = $this->assertPostCreateAccessPreconditions($vm);
-
-        if ($profile?->ssh_server === SshServerMode::Absent) {
-            throw $this->validationExceptionWithCode(
-                'ssh_key_ids',
-                Cast::string(__('messages.vm.access_ssh_keys_absent')),
-                'SSH_KEYS_NOT_SUPPORTED',
-            );
-        }
-
-        /** @var list<int> $normalizedIds */
-        $normalizedIds = array_values(array_unique(array_map(
-            static fn (mixed $id): int => Cast::int($id),
-            $sshKeyIds,
-        )));
-
-        /** @var list<string> $publicKeys */
-        $publicKeys = [];
-        /** @var list<string> $fingerprints */
-        $fingerprints = [];
-
-        if ($normalizedIds !== []) {
-            $keys = SshKey::query()
-                ->where('user_id', $vm->user_id)
-                ->whereIn('id', $normalizedIds)
-                ->orderBy('id')
-                ->get(['id', 'public_key', 'fingerprint']);
-
-            foreach ($keys as $sshKey) {
-                $publicKeys[] = $sshKey->public_key;
-                $fingerprints[] = $sshKey->fingerprint;
-            }
-        }
-
         try {
-            // Sync guest authorized_keys before updating ssh_key_vm so failures leave DB state unchanged.
-            $this->guestAccess->syncAuthorizedKeys($vm, $publicKeys);
-        } catch (GuestAccessException $e) {
-            throw $this->validationExceptionWithCode(
-                'ssh_keys',
-                $e->getMessage(),
-                strtoupper($e->errorCode),
-            );
+            return $this->accessLock->run($vm->id, function () use ($vm, $sshKeyIds): VirtualMachine {
+                $vm->refresh();
+                $profile = $this->assertPostCreateAccessPreconditions($vm);
+
+                if ($profile?->ssh_server === SshServerMode::Absent) {
+                    throw $this->validationExceptionWithCode(
+                        'ssh_key_ids',
+                        Cast::string(__('messages.vm.access_ssh_keys_absent')),
+                        'SSH_KEYS_NOT_SUPPORTED',
+                    );
+                }
+
+                /** @var list<int> $normalizedIds */
+                $normalizedIds = array_values(array_unique(array_map(
+                    static fn (mixed $id): int => Cast::int($id),
+                    $sshKeyIds,
+                )));
+
+                /** @var list<string> $publicKeys */
+                $publicKeys = [];
+                /** @var list<string> $fingerprints */
+                $fingerprints = [];
+
+                if ($normalizedIds !== []) {
+                    $keys = SshKey::query()
+                        ->where('user_id', $vm->user_id)
+                        ->whereIn('id', $normalizedIds)
+                        ->orderBy('id')
+                        ->get(['id', 'public_key', 'fingerprint']);
+
+                    foreach ($keys as $sshKey) {
+                        $publicKeys[] = $sshKey->public_key;
+                        $fingerprints[] = $sshKey->fingerprint;
+                    }
+                }
+
+                try {
+                    // Sync guest authorized_keys before updating ssh_key_vm so failures leave DB state unchanged.
+                    $this->guestAccess->syncAuthorizedKeys($vm, $publicKeys);
+                } catch (GuestAccessException $e) {
+                    throw $this->validationExceptionWithCode(
+                        'ssh_keys',
+                        $e->getMessage(),
+                        strtoupper($e->errorCode),
+                    );
+                }
+
+                DB::transaction(function () use ($vm, $normalizedIds, $fingerprints): void {
+                    $vm->sshKeys()->sync($normalizedIds);
+
+                    $this->auditLogger->record(new AuditEntry(
+                        action: AuditAction::InstanceAccessSshKeysChanged,
+                        outcome: AuditOutcome::Success,
+                        subject: $vm,
+                        tenantUserId: $vm->user_id,
+                        visibility: 'tenant',
+                        context: [
+                            'vm_id' => $vm->id,
+                            'ssh_key_fingerprints' => $fingerprints,
+                            'credential_revision' => $vm->credential_revision,
+                        ],
+                    ));
+                });
+
+                return $vm->fresh(['sshKeys']) ?? $vm;
+            }, self::LOCK_WAIT_SECONDS);
+        } catch (LockTimeoutException) {
+            throw $this->accessPendingException();
         }
-
-        DB::transaction(function () use ($vm, $normalizedIds, $fingerprints): void {
-            $vm->sshKeys()->sync($normalizedIds);
-
-            $this->auditLogger->record(new AuditEntry(
-                action: AuditAction::InstanceAccessSshKeysChanged,
-                outcome: AuditOutcome::Success,
-                subject: $vm,
-                tenantUserId: $vm->user_id,
-                visibility: 'tenant',
-                context: [
-                    'vm_id' => $vm->id,
-                    'ssh_key_fingerprints' => $fingerprints,
-                    'credential_revision' => $vm->credential_revision,
-                ],
-            ));
-        });
-
-        return $vm->fresh(['sshKeys']) ?? $vm;
     }
 
     /**
@@ -203,54 +222,62 @@ final class VmAccessService
      */
     public function retryProvisioning(VirtualMachine $vm): VirtualMachine
     {
-        if (! $vm->status->equals(Running::class)) {
-            throw $this->validationExceptionWithCode(
-                'virtual_machine',
-                Cast::string(__('messages.vm.access_requires_running')),
-                'INSTANCE_NOT_RUNNING',
-            );
+        try {
+            return $this->accessLock->run($vm->id, function () use ($vm): VirtualMachine {
+                $vm->refresh();
+
+                if (! $vm->status->equals(Running::class)) {
+                    throw $this->validationExceptionWithCode(
+                        'virtual_machine',
+                        Cast::string(__('messages.vm.access_requires_running')),
+                        'INSTANCE_NOT_RUNNING',
+                    );
+                }
+
+                if ($vm->access_status !== AccessStatus::Failed) {
+                    throw $this->validationExceptionWithCode(
+                        'virtual_machine',
+                        Cast::string(__('messages.vm.access_retry_requires_failed')),
+                        'ACCESS_RETRY_NOT_ALLOWED',
+                    );
+                }
+
+                /** @var array<string, mixed> $progress */
+                $progress = is_array($vm->access_progress) ? $vm->access_progress : [];
+
+                $provision = $vm->accessProvisions()
+                    ->where('credential_revision', $vm->credential_revision)
+                    ->orderByDesc('id')
+                    ->first();
+
+                if (! (bool) ($progress['password'] ?? false)) {
+                    if ($provision !== null && ($provision->hashed_password === null || $provision->isExpired())) {
+                        throw $this->validationExceptionWithCode(
+                            'virtual_machine',
+                            Cast::string(__('messages.vm.access_material_expired')),
+                            'ACCESS_MATERIAL_EXPIRED',
+                        );
+                    }
+                }
+
+                DB::transaction(function () use ($vm, $provision, $progress): void {
+                    if (array_key_exists('wait_started_at', $progress)) {
+                        unset($progress['wait_started_at']);
+                        $vm->access_progress = $progress;
+                    }
+
+                    $vm->access_status = AccessStatus::Pending;
+                    $vm->access_error = null;
+                    $vm->save();
+
+                    AccessProvisionJob::dispatch($vm->id, $provision?->id, $vm->credential_revision)->afterCommit();
+                });
+
+                return $vm->fresh(['sshKeys']) ?? $vm;
+            }, self::LOCK_WAIT_SECONDS);
+        } catch (LockTimeoutException) {
+            throw $this->accessPendingException();
         }
-
-        if ($vm->access_status !== AccessStatus::Failed) {
-            throw $this->validationExceptionWithCode(
-                'virtual_machine',
-                Cast::string(__('messages.vm.access_retry_requires_failed')),
-                'ACCESS_RETRY_NOT_ALLOWED',
-            );
-        }
-
-        /** @var array<string, mixed> $progress */
-        $progress = is_array($vm->access_progress) ? $vm->access_progress : [];
-
-        $provision = $vm->accessProvisions()
-            ->where('credential_revision', $vm->credential_revision)
-            ->orderByDesc('id')
-            ->first();
-
-        if (! (bool) ($progress['password'] ?? false)) {
-            if ($provision !== null && ($provision->hashed_password === null || $provision->isExpired())) {
-                throw $this->validationExceptionWithCode(
-                    'virtual_machine',
-                    Cast::string(__('messages.vm.access_material_expired')),
-                    'ACCESS_MATERIAL_EXPIRED',
-                );
-            }
-        }
-
-        DB::transaction(function () use ($vm, $provision, $progress): void {
-            if (array_key_exists('wait_started_at', $progress)) {
-                unset($progress['wait_started_at']);
-                $vm->access_progress = $progress;
-            }
-
-            $vm->access_status = AccessStatus::Pending;
-            $vm->access_error = null;
-            $vm->save();
-
-            AccessProvisionJob::dispatch($vm->id, $provision?->id, $vm->credential_revision)->afterCommit();
-        });
-
-        return $vm->fresh(['sshKeys']) ?? $vm;
     }
 
     /**
@@ -282,14 +309,19 @@ final class VmAccessService
         }
 
         if ($vm->access_status === AccessStatus::Pending) {
-            throw $this->validationExceptionWithCode(
-                'virtual_machine',
-                Cast::string(__('messages.vm.access_pending')),
-                'ACCESS_PENDING',
-            );
+            throw $this->accessPendingException();
         }
 
         return $profile;
+    }
+
+    private function accessPendingException(): ValidationException
+    {
+        return $this->validationExceptionWithCode(
+            'virtual_machine',
+            Cast::string(__('messages.vm.access_pending')),
+            'ACCESS_PENDING',
+        );
     }
 
     /**

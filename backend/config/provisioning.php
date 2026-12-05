@@ -42,4 +42,5 @@ return [
     */
     'access_material_ttl_minutes' => (int) env('ACCESS_MATERIAL_TTL_MINUTES', 30),
     'access_provision_sweep_seconds' => (int) env('ACCESS_PROVISION_SWEEP_SECONDS', 120),
+    'access_lock_ttl_seconds' => (int) env('ACCESS_LOCK_TTL_SECONDS', 660),
 ];
