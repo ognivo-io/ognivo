@@ -1,0 +1,128 @@
+{
+    "post_run_file": {
+        "status": 200,
+        "body": {
+            "type": "sync",
+            "status": "Success",
+            "status_code": 200,
+            "operation": "",
+            "error_code": 0,
+            "error": "",
+            "metadata": []
+        },
+        "stat_inside": "600 0:0 13"
+    },
+    "get_run_file": {
+        "status": 200,
+        "raw_headers": {
+            "Accept-Ranges": [
+                "bytes"
+            ],
+            "Content-Disposition": [
+                "inline;filename=ognivo-test-pw"
+            ],
+            "Content-Length": [
+                "13"
+            ],
+            "Content-Type": [
+                "application/octet-stream"
+            ],
+            "Last-Modified": [
+                "Fri, 04 Dec 2026 06:44:24 GMT"
+            ],
+            "X-Incus-Gid": [
+                "0"
+            ],
+            "X-Incus-Mode": [
+                "0600"
+            ],
+            "X-Incus-Modified": [
+                "2026-12-04 06:44:24 +0000 UTC"
+            ],
+            "X-Incus-Type": [
+                "file"
+            ],
+            "X-Incus-Uid": [
+                "0"
+            ],
+            "Date": [
+                "Fri, 04 Dec 2026 06:44:24 GMT"
+            ]
+        },
+        "body": "test-content\n"
+    },
+    "get_missing_file": {
+        "status": 404,
+        "body": {
+            "type": "error",
+            "status": "",
+            "status_code": 0,
+            "operation": "",
+            "error_code": 404,
+            "error": "Not Found",
+            "metadata": null
+        }
+    },
+    "post_authorized_keys_without_parent_dir": {
+        "parent_state": "MISSING",
+        "status": 404,
+        "body": {
+            "type": "error",
+            "status": "",
+            "status_code": 0,
+            "operation": "",
+            "error_code": 404,
+            "error": "Not Found",
+            "metadata": null
+        }
+    },
+    "post_dir_when_missing": {
+        "status": 200,
+        "body": {
+            "type": "sync",
+            "status": "Success",
+            "status_code": 200,
+            "operation": "",
+            "error_code": 0,
+            "error": "",
+            "metadata": []
+        }
+    },
+    "post_dir_when_exists_idempotent": {
+        "status": 200,
+        "body": {
+            "type": "sync",
+            "status": "Success",
+            "status_code": 200,
+            "operation": "",
+            "error_code": 0,
+            "error": "",
+            "metadata": []
+        }
+    },
+    "post_authorized_keys_first": {
+        "status": 200,
+        "body": {
+            "type": "sync",
+            "status": "Success",
+            "status_code": 200,
+            "operation": "",
+            "error_code": 0,
+            "error": "",
+            "metadata": []
+        }
+    },
+    "post_authorized_keys_second_overwrite": {
+        "status": 200,
+        "body": {
+            "type": "sync",
+            "status": "Success",
+            "status_code": 200,
+            "operation": "",
+            "error_code": 0,
+            "error": "",
+            "metadata": []
+        }
+    },
+    "final_stat_and_content": "700 0:0 4096 /root/.ssh\n600 0:0 61 /root/.ssh/authorized_keys\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISecondKey second@ognivo"
+}

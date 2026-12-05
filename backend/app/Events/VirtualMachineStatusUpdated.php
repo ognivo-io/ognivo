@@ -51,6 +51,9 @@ final class VirtualMachineStatusUpdated implements ShouldBroadcast
                 'ipv6' => $virtualMachine->ipv6_address,
                 'ipv6_address' => $virtualMachine->ipv6_address,
                 'ipv6_network_status' => $virtualMachine->ipv6_network_status?->value,
+                'access_status' => $virtualMachine->access_status?->value,
+                'access_error' => $virtualMachine->access_error,
+                'access_warnings' => $virtualMachine->access_warnings ?? [],
                 'updated_at' => $virtualMachine->updated_at?->toISOString() ?? now()->toISOString(),
                 'is_delta' => true,
             ];

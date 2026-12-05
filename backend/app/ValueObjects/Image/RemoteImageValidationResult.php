@@ -12,6 +12,7 @@ final readonly class RemoteImageValidationResult
     /**
      * @param  list<string>  $architectures
      * @param  array<string, mixed>  $metadata
+     * @param  array<string, array<string, mixed>>  $types
      */
     public function __construct(
         public bool $isValid,
@@ -19,16 +20,19 @@ final readonly class RemoteImageValidationResult
         public array $architectures = [],
         public ?string $matchedAlias = null,
         public array $metadata = [],
+        public array $types = [],
     ) {}
 
     /**
      * @param  list<string>  $architectures
      * @param  array<string, mixed>  $metadata
+     * @param  array<string, array<string, mixed>>  $types
      */
     public static function success(
         string $matchedAlias,
         array $architectures = [],
         array $metadata = [],
+        array $types = [],
     ): self {
         return new self(
             isValid: true,
@@ -36,6 +40,7 @@ final readonly class RemoteImageValidationResult
             architectures: $architectures,
             matchedAlias: $matchedAlias,
             metadata: $metadata,
+            types: $types,
         );
     }
 
@@ -47,11 +52,19 @@ final readonly class RemoteImageValidationResult
             architectures: [],
             matchedAlias: null,
             metadata: [],
+            types: [],
         );
     }
 
     /**
-     * @return array{valid: bool, error: ?string, architectures: list<string>, matched_alias: ?string, metadata: array<string, mixed>}
+     * @return array{
+     *     valid: bool,
+     *     error: ?string,
+     *     architectures: list<string>,
+     *     matched_alias: ?string,
+     *     metadata: array<string, mixed>,
+     *     types: array<string, array<string, mixed>>
+     * }
      */
     public function toArray(): array
     {
@@ -61,6 +74,7 @@ final readonly class RemoteImageValidationResult
             'architectures' => $this->architectures,
             'matched_alias' => $this->matchedAlias,
             'metadata' => $this->metadata,
+            'types' => $this->types,
         ];
     }
 }

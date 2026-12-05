@@ -48,6 +48,8 @@ $actions = [
     'image.created' => 'Добавено OS изображение в каталога',
     'image.updated' => 'Обновено OS изображение',
     'image.deleted' => 'Премахнато OS изображение от каталога',
+    'image.profile.saved' => 'Запазен профил за възможности на OS изображение',
+    'image.profile.deleted' => 'Изтрит профил за възможности на OS изображение',
 
     'cert.generated' => 'Генериран клиентски сертификат',
     'cert.rotated' => 'Подменен клиентски сертификат',
@@ -82,6 +84,15 @@ $actions = [
     'vps.plan_change.failed' => 'Неуспешна промяна на VPS план',
     'vps.plan_change.cancelled' => 'Отменена промяна на VPS план',
     'vps.plan_change.resolved' => 'Ръчно разрешена промяна на VPS план',
+
+    'ssh_key.created' => 'Добавен SSH публичен ключ',
+    'ssh_key.deleted' => 'Изтрит SSH публичен ключ',
+
+    'instance.access.provisioned' => 'Конфигуриран достъп до инстанция',
+    'instance.access.failed' => 'Неуспешно конфигуриране на достъп до инстанция',
+    'instance.access.sshd_installed' => 'Инсталиран OpenSSH сървър в инстанцията',
+    'instance.access.password_reset' => 'Сменена парола на инстанция',
+    'instance.access.ssh_keys_changed' => 'Обновени SSH ключове на инстанция',
 ];
 
 $nested = [];

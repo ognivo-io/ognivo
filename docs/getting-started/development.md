@@ -94,7 +94,7 @@ Capacity is marked as `discovered` and synced at seed time. The endpoints are pl
 | :--- | :--- | :--- | :--- |
 | `images:ubuntu/24.04` | `https://images.linuxcontainers.org` | `simplestreams` | `linux` |
 | `images:debian/12` | `https://images.linuxcontainers.org` | `simplestreams` | `linux` |
-| `images:alpine/3.20` | `https://images.linuxcontainers.org` | `simplestreams` | `linux` |
+| `images:alpine/3.21` | `https://images.linuxcontainers.org` | `simplestreams` | `linux` |
 
 All three are enabled and attached to every demo node.
 

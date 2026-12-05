@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\Image\CapabilitiesSource;
+use App\Enums\Image\SshServerMode;
 use App\Jobs\ProvisionVmJob;
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\ImageTypeProfile;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\UserQuota;
@@ -130,6 +133,12 @@ final class ImageComputeNodeAndLxcRestrictionTest extends TestCase
             'enabled' => true,
         ]);
         $image->hosts()->attach([$this->hostA->id]);
+        ImageTypeProfile::factory()->forVirtualMachine(hasAgent: true, hasCloudInit: true)->create([
+            'image_id' => $image->id,
+            'ssh_server' => SshServerMode::Install,
+            'default_user' => 'root',
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
 
         $plan = $this->createPublishedPlan([
             'instance_type' => 'virtual-machine',
@@ -163,6 +172,12 @@ final class ImageComputeNodeAndLxcRestrictionTest extends TestCase
             'enabled' => true,
         ]);
         $windowsImage->hosts()->attach([$this->hostA->id]);
+        ImageTypeProfile::factory()->forContainer()->create([
+            'image_id' => $windowsImage->id,
+            'ssh_server' => SshServerMode::Present,
+            'default_user' => 'Administrator',
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
 
         $plan = $this->createPublishedPlan([
             'instance_type' => 'container',
@@ -195,6 +210,12 @@ final class ImageComputeNodeAndLxcRestrictionTest extends TestCase
             'enabled' => true,
         ]);
         $windowsImage->hosts()->attach([$this->hostA->id]);
+        ImageTypeProfile::factory()->forVirtualMachine(hasAgent: true, hasCloudInit: true)->create([
+            'image_id' => $windowsImage->id,
+            'ssh_server' => SshServerMode::Present,
+            'default_user' => 'Administrator',
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
 
         $plan = $this->createPublishedPlan([
             'instance_type' => 'virtual-machine',
@@ -219,9 +240,11 @@ final class ImageComputeNodeAndLxcRestrictionTest extends TestCase
     {
         $linuxA = Image::create(['name' => 'linux-a', 'source' => 'https://src.org', 'os_type' => 'linux', 'enabled' => true]);
         $linuxA->hosts()->attach([$this->hostA->id]);
+        ImageTypeProfile::factory()->forContainer()->create(['image_id' => $linuxA->id]);
 
         $linuxB = Image::create(['name' => 'linux-b', 'source' => 'https://src.org', 'os_type' => 'linux', 'enabled' => true]);
         $linuxB->hosts()->attach([$this->hostB->id]);
+        ImageTypeProfile::factory()->forContainer()->create(['image_id' => $linuxB->id]);
 
         $windowsA = Image::create(['name' => 'windows-a', 'source' => 'https://src.org', 'os_type' => 'windows', 'enabled' => true]);
         $windowsA->hosts()->attach([$this->hostA->id]);

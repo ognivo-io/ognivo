@@ -84,7 +84,7 @@ docker exec ognivo-backend-dev vendor/bin/psalm --no-cache
 
 ### OpenAPI Specification Analysis (Dedoc Scramble)
 ```bash
-docker exec ognivo-backend-dev php artisan scramble:analyze
+docker exec ognivo-backend-dev php -d memory_limit=512M artisan scramble:analyze
 ```
 
 ---
@@ -110,6 +110,39 @@ npm run build
 Run `console-proxy` unit tests from `console-proxy/`:
 ```bash
 npm test
+```
+
+---
+
+## 5. Secret-Leak Test Harness (SecretLeakHarness)
+
+`Tests\Support\SecretLeakHarness` (`backend/tests/Support/SecretLeakHarness.php`) is a reusable security-testing helper that verifies sensitive credentials (e.g. guest instance passwords, `$6$` SHA-512 hashes, or one-time secrets) never persist across logs, databases, queues, or replay caches.
+
+### How Log Capture Works
+Test environments typically run with `LOG_CHANNEL=null`. Calling `$harness = SecretLeakHarness::capture()` (or `(new SecretLeakHarness)->start()`) redirects Laravel's `single` and `audit_file` channels to isolated temporary spy files under `sys_get_temp_dir()` with `App\Logging\SensitiveContextTap` attached and `debug` level enabled. This executes real Monolog formatting and context scrubbing during tests. Calling `$harness->cleanup()` (or `tearDown()`, also invoked automatically in `__destruct()`) deletes the temporary spy files and restores the original logging configuration.
+
+### Scanned Sinks & Encodings
+`assertNoSecretLeaks(array $secrets)` rejects empty or `< 4`-byte strings (`InvalidArgumentException`) and expands each secret into raw, JSON-escaped, `urlencode`, `rawurlencode`, and `base64_encode` needles, then scans 6 sinks (reporting only sink locations and opaque secret indices, never echoing raw secret values):
+1. **Live captured spy logs:** temporary `single` and `audit_file` Monolog streams with `SensitiveContextTap` active.
+2. **Application log directory:** all readable `*.log` files under `storage/logs/`.
+3. **`audit_logs` table:** rows on the default connection (and the dedicated `audit` connection when configured on MySQL).
+4. **`failed_jobs` table:** `payload` and `exception` columns.
+5. **`idempotency_keys` table:** `key`, `request_hash`, `response_headers`, and `response_body` columns.
+6. **Queue & Redis payloads:** `jobs.payload` rows, plus Redis keys and string/list/hash/set/zset values (supporting both live Redis and `Tests\Support\FakeRedis`).
+
+### Example Usage (PHPUnit / Pest)
+```php
+use Tests\Support\SecretLeakHarness;
+
+$harness = SecretLeakHarness::capture();
+
+try {
+    $canary = 'CanaryPlainPass!9xQ#4mZ2_vR8';
+    // Exercise endpoint, job, or failure handler...
+    $harness->assertNoSecretLeaks([$canary]);
+} finally {
+    $harness->cleanup();
+}
 ```
 
 For manual browser verification workflows and cURL recipes, see [manual-qa.md](manual-qa.md).

@@ -17,6 +17,8 @@ use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\Services\Hypervisor\OpenMetricsParser;
 use App\Services\Hypervisor\ResourceCapabilityMatrix;
+use App\ValueObjects\Hypervisor\ExecResult;
+use App\ValueObjects\Hypervisor\GuestFile;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
@@ -181,6 +183,11 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
             $this->restoredSnapshots[$vm->name],
             $this->stateMarkers[$key],
             $this->stateMarkers[$vm->name],
+            $this->files[$key],
+            $this->dirs[$key],
+            $this->execHistory[$key],
+            $this->agentReadyOverrides[$key],
+            $this->agentReadyOverrides[$vm->name],
         );
 
         return true;
@@ -1329,6 +1336,331 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
             state: $operation['terminal_state'],
             errorCode: $operation['error_code'],
             safeMessage: $operation['safe_message'],
+        );
+    }
+
+    /**
+     * In-memory guest filesystems keyed by instance key ("{project}/{name}").
+     *
+     * @var array<string, array<string, GuestFile>>
+     */
+    public array $files = [];
+
+    /**
+     * In-memory guest directories keyed by instance key ("{project}/{name}").
+     *
+     * @var array<string, array<string, bool>>
+     */
+    public array $dirs = [];
+
+    /**
+     * Custom exec handlers keyed by instance key ("{project}/{name}"), VM name, or "*".
+     *
+     * @var array<string, callable(VirtualMachine, list<string>, int): ExecResult>
+     */
+    public array $execHandlers = [];
+
+    /**
+     * Recorded exec command invocations keyed by instance key ("{project}/{name}").
+     *
+     * @var array<string, list<array{command: list<string>, timeout: int}>>
+     */
+    public array $execHistory = [];
+
+    /**
+     * Explicit isAgentReady overrides keyed by instance key ("{project}/{name}") or VM name.
+     *
+     * @var array<string, bool>
+     */
+    public array $agentReadyOverrides = [];
+
+    /**
+     * @param  callable(VirtualMachine, list<string>, int): ExecResult  $handler
+     */
+    public function setExecHandler(VirtualMachine|string $vm, callable $handler): self
+    {
+        $key = $vm instanceof VirtualMachine ? $this->instanceKey($vm) : $vm;
+        $this->execHandlers[$key] = $handler;
+
+        return $this;
+    }
+
+    public function setAgentReady(VirtualMachine|string $vm, bool $ready): self
+    {
+        $key = $vm instanceof VirtualMachine ? $this->instanceKey($vm) : $vm;
+        $this->agentReadyOverrides[$key] = $ready;
+
+        return $this;
+    }
+
+    public function seedFile(
+        VirtualMachine $vm,
+        string $path,
+        string $content,
+        int $uid = 0,
+        int $gid = 0,
+        string $mode = '0600',
+    ): self {
+        $key = $this->instanceKey($vm);
+        $this->files[$key][$path] = new GuestFile(
+            content: $content,
+            uid: $uid,
+            gid: $gid,
+            mode: $mode,
+        );
+
+        return $this;
+    }
+
+    /**
+     * @return list<array{command: list<string>, timeout: int}>
+     */
+    public function getExecHistory(VirtualMachine $vm): array
+    {
+        return $this->execHistory[$this->instanceKey($vm)] ?? [];
+    }
+
+    #[Override]
+    public function execInstance(VirtualMachine $vm, array $command, int $timeoutSeconds = 30): ExecResult
+    {
+        if ($this->isHostUnreachableFor($vm)) {
+            throw new DriverUnavailableException(sprintf('Fake hypervisor host is unreachable for instance %s.', $vm->name));
+        }
+
+        if ($this->shouldFail('execInstance') || $this->shouldFail("execInstance:{$vm->name}") || ! $this->isAgentReady($vm)) {
+            throw new \RuntimeException(sprintf("VM agent isn't currently running for instance %s", $vm->name));
+        }
+
+        $key = $this->instanceKey($vm);
+        $this->execHistory[$key][] = [
+            'command' => $command,
+            'timeout' => $timeoutSeconds,
+        ];
+
+        $handler = $this->execHandlers[$key]
+            ?? $this->execHandlers[$vm->name]
+            ?? $this->execHandlers['*']
+            ?? null;
+
+        if ($handler !== null) {
+            return $handler($vm, $command, $timeoutSeconds);
+        }
+
+        if (isset($this->actionCallbacks['execInstance'])) {
+            /** @var ExecResult $result */
+            $result = ($this->actionCallbacks['execInstance'])($vm, $command, $timeoutSeconds);
+
+            return $result;
+        }
+
+        return $this->simulateExec($key, $command);
+    }
+
+    #[Override]
+    public function readFile(VirtualMachine $vm, string $path): ?GuestFile
+    {
+        if ($this->isHostUnreachableFor($vm)) {
+            throw new DriverUnavailableException(sprintf('Fake hypervisor host is unreachable for instance %s.', $vm->name));
+        }
+
+        if ($this->shouldFail('readFile') || $this->shouldFail("readFile:{$vm->name}") || ! $this->isAgentReady($vm)) {
+            throw new \RuntimeException(sprintf("VM agent isn't currently running for instance %s", $vm->name));
+        }
+
+        $key = $this->instanceKey($vm);
+        if (isset($this->files[$key][$path])) {
+            return $this->files[$key][$path];
+        }
+
+        if ($path === '/etc/shadow') {
+            return new GuestFile(
+                content: "root:*:19900:0:99999:7:::\nubuntu:!:19900:0:99999:7:::\n",
+                uid: 0,
+                gid: 42,
+                mode: '0640',
+            );
+        }
+
+        return null;
+    }
+
+    #[Override]
+    public function writeFile(VirtualMachine $vm, string $path, string $content, int $uid = 0, int $gid = 0, string $mode = '0600'): void
+    {
+        if ($this->isHostUnreachableFor($vm)) {
+            throw new DriverUnavailableException(sprintf('Fake hypervisor host is unreachable for instance %s.', $vm->name));
+        }
+
+        if ($this->shouldFail('writeFile') || $this->shouldFail("writeFile:{$vm->name}") || ! $this->isAgentReady($vm)) {
+            throw new \RuntimeException(sprintf("VM agent isn't currently running for instance %s", $vm->name));
+        }
+
+        $key = $this->instanceKey($vm);
+        $this->files[$key][$path] = new GuestFile(
+            content: $content,
+            uid: $uid,
+            gid: $gid,
+            mode: $mode,
+        );
+    }
+
+    #[Override]
+    public function ensureDirectory(VirtualMachine $vm, string $path, int $uid = 0, int $gid = 0, string $mode = '0700'): void
+    {
+        if ($this->isHostUnreachableFor($vm)) {
+            throw new DriverUnavailableException(sprintf('Fake hypervisor host is unreachable for instance %s.', $vm->name));
+        }
+
+        if ($this->shouldFail('ensureDirectory') || $this->shouldFail("ensureDirectory:{$vm->name}") || ! $this->isAgentReady($vm)) {
+            throw new \RuntimeException(sprintf("VM agent isn't currently running for instance %s", $vm->name));
+        }
+
+        $key = $this->instanceKey($vm);
+        $this->dirs[$key][$path] = true;
+    }
+
+    #[Override]
+    public function isAgentReady(VirtualMachine $vm): bool
+    {
+        $key = $this->instanceKey($vm);
+
+        if (array_key_exists($key, $this->agentReadyOverrides)) {
+            return $this->agentReadyOverrides[$key];
+        }
+
+        if (array_key_exists($vm->name, $this->agentReadyOverrides)) {
+            return $this->agentReadyOverrides[$vm->name];
+        }
+
+        if ($this->shouldFail('isAgentReady') || $this->shouldFail("isAgentReady:{$vm->name}")) {
+            return false;
+        }
+
+        if ($this->getInstanceStatus($vm) !== 'Running') {
+            return false;
+        }
+
+        if ($vm->instance_type !== 'container') {
+            $state = $this->instanceStates[$vm->name] ?? null;
+            if ($state === null) {
+                try {
+                    $cachedState = Cache::get("fake_driver:state:{$vm->name}");
+                    if (is_array($cachedState)) {
+                        /** @var array<string, mixed> $cachedState */
+                        $state = $cachedState;
+                    }
+                } catch (\Throwable) {
+                }
+            }
+
+            if (is_array($state)) {
+                if (($state['agent_running'] ?? null) === false) {
+                    return false;
+                }
+                if (array_key_exists('processes', $state) && is_numeric($state['processes']) && (int) $state['processes'] <= 0) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  list<string>  $command
+     */
+    private function simulateExec(string $key, array $command): ExecResult
+    {
+        $bin = basename($command[0] ?? '');
+
+        if ($bin === 'true') {
+            return new ExecResult(exitCode: 0, stdout: '', stderr: '');
+        }
+
+        if ($bin === 'getent' && ($command[1] ?? '') === 'passwd') {
+            $user = $command[2] ?? 'root';
+            $passwdFile = $this->files[$key]['/etc/passwd'] ?? null;
+            if ($passwdFile !== null) {
+                foreach (explode("\n", $passwdFile->content) as $line) {
+                    if (str_starts_with($line, $user.':')) {
+                        return new ExecResult(exitCode: 0, stdout: $line."\n", stderr: '');
+                    }
+                }
+
+                return new ExecResult(exitCode: 2, stdout: '', stderr: '');
+            }
+
+            return match ($user) {
+                'root' => new ExecResult(exitCode: 0, stdout: "root:x:0:0:root:/root:/bin/bash\n", stderr: ''),
+                'ubuntu' => new ExecResult(exitCode: 0, stdout: "ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n", stderr: ''),
+                default => new ExecResult(exitCode: 2, stdout: '', stderr: ''),
+            };
+        }
+
+        if ($bin === 'chpasswd') {
+            return new ExecResult(exitCode: 0, stdout: '', stderr: '');
+        }
+
+        if (($bin === 'sh' || $bin === 'bash') && ($command[1] ?? '') === '-c' && isset($command[2])) {
+            if (str_contains($command[2], 'chpasswd')) {
+                $this->applySimulatedChpasswd($key, $command[2]);
+
+                return new ExecResult(exitCode: 0, stdout: '', stderr: '');
+            }
+        }
+
+        if ($bin === 'cloud-init' && ($command[1] ?? '') === 'status') {
+            return new ExecResult(exitCode: 0, stdout: "status: done\n", stderr: '');
+        }
+
+        return new ExecResult(exitCode: 0, stdout: '', stderr: '');
+    }
+
+    private function applySimulatedChpasswd(string $key, string $script): void
+    {
+        if (preg_match('/<\s*([^\s;&|]+)/', $script, $matches) !== 1) {
+            return;
+        }
+
+        $inputPath = trim($matches[1], "'\"");
+        $staged = $this->files[$key][$inputPath] ?? null;
+        if ($staged === null) {
+            return;
+        }
+
+        $shadowContent = ($this->files[$key]['/etc/shadow'] ?? new GuestFile("root:*:19900:0:99999:7:::\nubuntu:!:19900:0:99999:7:::\n"))->content;
+        $lines = array_filter(explode("\n", $shadowContent), static fn (string $line): bool => $line !== '');
+
+        foreach (explode("\n", $staged->content) as $entry) {
+            $trimmed = trim($entry);
+            if ($trimmed === '' || ! str_contains($trimmed, ':')) {
+                continue;
+            }
+            $entryParts = explode(':', $trimmed, 2);
+            if (count($entryParts) !== 2) {
+                continue;
+            }
+            [$user, $hash] = $entryParts;
+            $updated = false;
+            foreach ($lines as $idx => $shadowLine) {
+                $parts = explode(':', $shadowLine);
+                if ($parts[0] === $user) {
+                    $parts[1] = $hash;
+                    $lines[$idx] = implode(':', $parts);
+                    $updated = true;
+                    break;
+                }
+            }
+            if (! $updated) {
+                $lines[] = sprintf('%s:%s:19900:0:99999:7:::', $user, $hash);
+            }
+        }
+
+        $this->files[$key]['/etc/shadow'] = new GuestFile(
+            content: implode("\n", $lines)."\n",
+            uid: 0,
+            gid: 42,
+            mode: '0640',
         );
     }
 

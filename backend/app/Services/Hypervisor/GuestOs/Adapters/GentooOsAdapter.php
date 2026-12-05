@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Adapters;
 
+use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Override;
 
 /**
@@ -34,5 +35,17 @@ final class GentooOsAdapter extends AbstractLinuxCloudInitOsAdapter
         }
 
         return [];
+    }
+
+    #[Override]
+    public function sshInstallSpec(): ?SshInstallSpec
+    {
+        return null;
+    }
+
+    #[Override]
+    public function sudoPackage(): ?string
+    {
+        return null;
     }
 }

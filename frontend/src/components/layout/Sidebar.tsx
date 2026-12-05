@@ -16,6 +16,7 @@ import {
   Activity,
   Camera,
   Package,
+  KeyRound,
 } from "lucide-react";
 import { User } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -228,6 +229,22 @@ export function Sidebar({
                 >
                   {isAdmin ? counts.pools : counts.ips}
                 </span>
+              </Link>
+
+              {/* SSH Keys */}
+              <Link
+                href="/ssh-keys"
+                onClick={() => handleNavClick("sshKeys")}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs font-semibold transition ${
+                  activeTab === "sshKeys"
+                    ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
+                    : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-900"
+                }`}
+              >
+                <div className="flex items-center space-x-3">
+                  <KeyRound className="w-4 h-4" />
+                  <span>{t("menuSshKeys")}</span>
+                </div>
               </Link>
 
               {/* Activity Log (Tenant Only) */}

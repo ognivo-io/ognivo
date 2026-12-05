@@ -250,6 +250,35 @@ export interface VmNetwork {
   observed_at: string | null;
 }
 
+export type VmAccessMethod = "exec" | "cloud_init" | "none";
+
+export type VmAccessStatus = "pending" | "applied" | "applied_unverified" | "failed";
+
+export type VmAccessUnavailableReason = "not_running" | "no_agent" | "access_pending";
+
+export type VmPasswordMode = "generate" | "custom" | "none";
+
+export interface VmAccessCapabilities {
+  can_reset_password: boolean;
+  can_manage_keys: boolean;
+  can_retry: boolean;
+  unavailable_reason: VmAccessUnavailableReason | string | null;
+  ssh_server: SshServerMode | string | null;
+}
+
+export interface VmAttachedSshKey {
+  id: number;
+  name: string;
+  fingerprint: string;
+}
+
+export interface VmActionResponse {
+  message: string;
+  virtual_machine: VirtualMachine;
+  generated_password?: string;
+  password_already_revealed?: boolean;
+}
+
 export interface VirtualMachine {
   id: number;
   user_id: number;
@@ -278,6 +307,15 @@ export interface VirtualMachine {
   } | null;
   os_image: string;
   os_image_alias?: string;
+  access_method?: VmAccessMethod | string | null;
+  access_status?: VmAccessStatus | string | null;
+  access_error?: string | null;
+  access_warnings?: string[] | null;
+  access_applied_at?: string | null;
+  default_user?: string | null;
+  credential_revision?: number;
+  ssh_keys?: VmAttachedSshKey[];
+  capabilities?: VmAccessCapabilities;
   ipv4_address: string | null;
   ipv6_address: string | null;
   mac_address?: string | null;
@@ -531,6 +569,7 @@ export interface SystemSettings {
   registration_enabled: boolean;
   allow_virtual_machines: boolean;
   allow_containers: boolean;
+  allow_tenant_cloud_init?: boolean;
   frontend_url?: string;
   smtp?: SmtpSettings;
   metrics_enabled?: boolean;
@@ -541,6 +580,45 @@ export interface SystemSettings {
     rollup_5m_days: number;
     rollup_1h_days: number;
   };
+}
+
+export type SshServerMode = "present" | "install" | "absent";
+
+export type CapabilitiesSource = "declared" | "discovered" | "probed" | "unknown";
+
+export type ImageInstanceType = "container" | "virtual-machine";
+
+export interface ImageTypeProfileItem {
+  id: number;
+  image_id: number;
+  instance_type: ImageInstanceType;
+  has_cloud_init: boolean;
+  cloud_init_alias_override: string | null;
+  has_agent: boolean;
+  agent_requires_cdrom: boolean;
+  ssh_server: SshServerMode;
+  default_user: string | null;
+  capabilities_source: CapabilitiesSource;
+  is_usable: boolean;
+  can_exec: boolean;
+  initial_access_method: string | null;
+  supports_post_create_access: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface RemoteDiscoveredTypeInfo {
+  available: boolean;
+  default_variant_exists: boolean;
+  cloud_variant_exists: boolean;
+  requirements: Record<string, string>;
+  agent_requires_cdrom: boolean;
+  suggested_has_cloud_init: boolean;
+  suggested_cloud_init_alias_override: string | null;
+  suggested_has_agent: boolean | null;
+  suggested_default_user: string | null;
+  suggested_ssh_server: SshServerMode | null;
+  discovered_metadata: Record<string, unknown>;
 }
 
 export interface ImageItem {
@@ -554,6 +632,8 @@ export interface ImageItem {
   active_vms_count?: number;
   hosts?: HostNode[];
   host_ids?: number[];
+  profiles?: ImageTypeProfileItem[];
+  usable_types?: string[];
   attached?: boolean;
   created_at?: string;
   updated_at?: string;
@@ -565,6 +645,7 @@ export interface RemoteImageValidationResult {
   architectures?: string[];
   matched_alias?: string | null;
   metadata?: Record<string, unknown>;
+  types?: Record<string, RemoteDiscoveredTypeInfo>;
 }
 
 export interface CursorPage<T> {
@@ -1037,4 +1118,13 @@ export type ResolveAdminPlanChangeAction = "complete" | "fail" | "retry";
 export interface ResolveAdminPlanChangePayload {
   action: ResolveAdminPlanChangeAction;
   note?: string | null;
+}
+
+export interface SshKeyItem {
+  id: number;
+  name: string;
+  fingerprint: string;
+  public_key: string;
+  created_at: string;
+  updated_at?: string;
 }

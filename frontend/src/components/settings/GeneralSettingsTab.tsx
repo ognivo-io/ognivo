@@ -1,16 +1,18 @@
 "use client";
 
 import React from "react";
-import { Shield, Server, UserCheck, Globe } from "lucide-react";
+import { Shield, Server, UserCheck, Globe, FileCode2, AlertTriangle } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nContext";
 
 interface GeneralSettingsTabProps {
   allowVm: boolean;
   allowContainers: boolean;
+  allowTenantCloudInit: boolean;
   registrationEnabled: boolean;
   frontendUrl: string;
   onToggleVm: () => void;
   onToggleContainers: () => void;
+  onToggleTenantCloudInit: () => void;
   onToggleRegistration: () => void;
   onFrontendUrlChange: (val: string) => void;
 }
@@ -21,10 +23,12 @@ interface GeneralSettingsTabProps {
 export function GeneralSettingsTab({
   allowVm,
   allowContainers,
+  allowTenantCloudInit,
   registrationEnabled,
   frontendUrl,
   onToggleVm,
   onToggleContainers,
+  onToggleTenantCloudInit,
   onToggleRegistration,
   onFrontendUrlChange,
 }: GeneralSettingsTabProps) {
@@ -186,6 +190,56 @@ export function GeneralSettingsTab({
             />
           </div>
         </div>
+
+        {/* Allow Tenant Cloud-Init Switch */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={allowTenantCloudInit}
+          data-testid="settings-toggle-tenant-cloud-init"
+          onClick={onToggleTenantCloudInit}
+          className={`w-full text-left p-4 rounded-2xl border transition-all cursor-pointer flex items-start justify-between gap-4 ${
+            allowTenantCloudInit
+              ? "bg-amber-500/5 border-amber-500/30 dark:bg-amber-950/20"
+              : "bg-gray-50 dark:bg-gray-900/40 border-gray-200 dark:border-gray-800 opacity-75"
+          }`}
+        >
+          <div className="flex items-start space-x-3.5 min-w-0">
+            <div
+              className={`p-2 rounded-xl mt-0.5 ${
+                allowTenantCloudInit
+                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                  : "bg-gray-200 dark:bg-gray-800 text-gray-400"
+              }`}
+            >
+              <FileCode2 className="w-4 h-4" />
+            </div>
+            <div className="space-y-1">
+              <div className="text-xs font-bold text-gray-900 dark:text-white">
+                {t("tenantCloudInit")}
+              </div>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                {t("tenantCloudInitDesc")}
+              </p>
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center space-x-1.5 font-medium">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
+                <span>{t("tenantCloudInitWarning")}</span>
+              </p>
+            </div>
+          </div>
+
+          <div
+            className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 p-0.5 ${
+              allowTenantCloudInit ? "bg-amber-600" : "bg-gray-300 dark:bg-gray-700"
+            }`}
+          >
+            <div
+              className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform ${
+                allowTenantCloudInit ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
+          </div>
+        </button>
       </div>
 
       {/* Section 3: Public Web Panel URL */}

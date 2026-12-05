@@ -21,9 +21,12 @@ import snapshotsVmDetails from './snapshotsVmDetails.ts'
 import auditActions from './auditActions.ts'
 import auditUiLabels from './auditUiLabels.ts'
 import hostNodeImageSelection from './hostNodeImageSelection.ts'
+import images from './images.ts'
 import instanceMetrics from './instanceMetrics.ts'
 import vpsPlans from './vpsPlans.ts'
 import rowActions from './rowActions.ts'
+import sshKeys from './sshKeys.ts'
+import instanceAccess from './instanceAccess.ts'
 
 const messages = {
   ...brandHeader,
@@ -49,9 +52,12 @@ const messages = {
   ...auditActions,
   ...auditUiLabels,
   ...hostNodeImageSelection,
+  ...images,
   ...instanceMetrics,
   ...vpsPlans,
   ...rowActions,
+  ...sshKeys,
+  ...instanceAccess,
 }
 
 export type Messages = typeof messages

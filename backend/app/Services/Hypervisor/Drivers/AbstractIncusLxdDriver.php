@@ -8,11 +8,13 @@ use App\DTO\Host\HostResourcesDTO;
 use App\DTO\Hypervisor\RawInstanceMetricsDTO;
 use App\Enums\Hypervisor\OperationState;
 use App\Enums\Hypervisor\ResourceUpdateStatus;
+use App\Enums\Vm\AccessMethod;
 use App\Exceptions\DriverUnavailableException;
 use App\Exceptions\FingerprintMismatchException;
 use App\Models\Host;
 use App\Models\User;
 use App\Models\VirtualMachine;
+use App\Services\Access\AccessMaterialProvider;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\HypervisorGateway;
 use App\Services\Hypervisor\InstanceConfigPatchBuilder;
@@ -23,6 +25,8 @@ use App\Services\Hypervisor\TenantProjectProvisioner;
 use App\Services\PanelCertificateService;
 use App\Support\Cast;
 use App\Support\Vps\ResourceBounds;
+use App\ValueObjects\Hypervisor\ExecResult;
+use App\ValueObjects\Hypervisor\GuestFile;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
 use App\ValueObjects\Hypervisor\OperationOutcome;
 use App\ValueObjects\Hypervisor\OperationStatus;
@@ -93,6 +97,23 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $gateway = $this->gateway ?? app(HypervisorGateway::class);
 
         return $gateway->client($host, $clientCert);
+    }
+
+    /**
+     * Build an authenticated HTTP client for the target VM's host with an extended timeout for exec wait calls.
+     */
+    protected function clientForVmWithTimeout(VirtualMachine $vm, int $timeoutSeconds): PendingRequest
+    {
+        $host = $this->host ?? $vm->host;
+        if ($host === null) {
+            throw new RuntimeException(sprintf('No host assigned to %s driver.', $this->getDriverName()));
+        }
+
+        $service = $this->certService ?? app(PanelCertificateService::class);
+        $clientCert = $service->getActiveCertificate() ?? $service->getRetiringCertificate();
+        $gateway = $this->gateway ?? app(HypervisorGateway::class);
+
+        return $gateway->client($host, $clientCert, timeout: max(60, $timeoutSeconds + 15));
     }
 
     #[Override]
@@ -438,7 +459,16 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
                 ->withQueryParameters(['project' => $vm->incus_project])
                 ->post('/1.0/instances', $payload);
 
-            return $this->handleOperationResponse($retryResponse, $vm->incus_project);
+            $created = $this->handleOperationResponse($retryResponse, $vm->incus_project);
+        }
+
+        if ($created && $vm->getAttribute('access_method') === AccessMethod::CloudInit) {
+            $rawRevision = $vm->getAttribute('credential_revision');
+            $credentialRevision = is_int($rawRevision)
+                ? $rawRevision
+                : (is_numeric($rawRevision) ? (int) $rawRevision : null);
+
+            app(AccessMaterialProvider::class)->consumeForVm($vm->id, $credentialRevision);
         }
 
         return $created;
@@ -878,6 +908,299 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
             throw $e;
         } catch (Throwable) {
             return false;
+        }
+    }
+
+    #[Override]
+    public function execInstance(VirtualMachine $vm, array $command, int $timeoutSeconds = 30): ExecResult
+    {
+        $timeoutSeconds = max(1, $timeoutSeconds);
+
+        /** @var Response $response */
+        $response = $this->client()
+            ->withQueryParameters(['project' => $vm->incus_project])
+            ->post(sprintf('/1.0/instances/%s/exec', rawurlencode($vm->name)), [
+                'command' => $command,
+                'wait-for-websocket' => false,
+                'interactive' => false,
+                'record-output' => true,
+            ]);
+
+        $postJson = Cast::arrayOrNull($response->json()) ?? [];
+
+        if ($response->status() >= 400 || Cast::string($postJson['type'] ?? '') === 'error') {
+            $err = Cast::stringOrNull($postJson['error'] ?? null) ?? $response->body();
+            $safeErr = $this->sanitizeSafeMessage($err) ?? 'Unknown error';
+            throw new RuntimeException(sprintf(
+                'Failed to execute command on instance %s (HTTP %d): %s',
+                $vm->name,
+                $response->status(),
+                $safeErr,
+            ));
+        }
+
+        $postMeta = Cast::arrayOrNull($postJson['metadata'] ?? null) ?? [];
+        $operationId = Cast::stringOrNull($postMeta['id'] ?? null) ?? '';
+        if ($operationId === '') {
+            $operationUrl = Cast::stringOrNull($postJson['operation'] ?? null) ?? '';
+            $parsedPath = $operationUrl !== '' ? parse_url($operationUrl, PHP_URL_PATH) : null;
+            $opPath = is_string($parsedPath) && $parsedPath !== '' ? $parsedPath : $operationUrl;
+            $operationId = $opPath !== '' ? basename($opPath) : '';
+        }
+
+        if ($operationId === '') {
+            throw new RuntimeException(sprintf('Hypervisor did not return an operation ID for exec on instance %s.', $vm->name));
+        }
+
+        /** @var Response $waitResponse */
+        $waitResponse = $this->clientForVmWithTimeout($vm, $timeoutSeconds)
+            ->get(sprintf('/1.0/operations/%s/wait', rawurlencode($operationId)), [
+                'timeout' => $timeoutSeconds,
+            ]);
+
+        $waitJson = Cast::arrayOrNull($waitResponse->json()) ?? [];
+        $waitType = Cast::string($waitJson['type'] ?? '');
+        $waitErrorCode = Cast::int($waitJson['error_code'] ?? 0);
+        $waitError = Cast::string($waitJson['error'] ?? '');
+
+        if (
+            $waitType === 'error'
+            && $waitErrorCode === 400
+            && str_contains(strtolower($waitError), 'not found')
+        ) {
+            return new ExecResult(
+                exitCode: 127,
+                stdout: '',
+                stderr: 'Command not found.',
+                timedOut: false,
+            );
+        }
+
+        if (
+            $waitResponse->status() === 408
+            || $waitResponse->status() === 504
+            || $waitErrorCode === 500
+            || ($waitResponse->successful() && $waitType === 'error')
+        ) {
+            return new ExecResult(
+                exitCode: 124,
+                stdout: '',
+                stderr: 'Command timed out.',
+                timedOut: true,
+            );
+        }
+
+        if (! $waitResponse->successful()) {
+            $safeErr = $this->sanitizeSafeMessage($waitError !== '' ? $waitError : $waitResponse->body()) ?? 'Unknown error';
+            throw new RuntimeException(sprintf(
+                'Failed waiting for exec operation on instance %s (HTTP %d): %s',
+                $vm->name,
+                $waitResponse->status(),
+                $safeErr,
+            ));
+        }
+
+        $waitMeta = Cast::arrayOrNull($waitJson['metadata'] ?? null) ?? [];
+        $opStatusCode = Cast::int($waitMeta['status_code'] ?? 0);
+        $opStatus = Cast::string($waitMeta['status'] ?? '');
+
+        if ($opStatusCode === 400 || $opStatus === 'Failure') {
+            $opErr = Cast::stringOrNull($waitMeta['err'] ?? null) ?? 'Exec operation failed.';
+            $safeOpErr = $this->sanitizeSafeMessage($opErr) ?? 'Exec operation failed.';
+            throw new RuntimeException(sprintf(
+                'Exec operation failed on instance %s: %s',
+                $vm->name,
+                $safeOpErr,
+            ));
+        }
+
+        $innerMeta = Cast::arrayOrNull($waitMeta['metadata'] ?? null) ?? [];
+        $exitCode = Cast::int($innerMeta['return'] ?? 1, 1);
+        /** @var mixed $rawOutput */
+        $rawOutput = $innerMeta['output'] ?? null;
+        $outputMap = is_array($rawOutput) ? $rawOutput : [];
+        $outPath = Cast::stringOrNull($outputMap[1] ?? null);
+        $errPath = Cast::stringOrNull($outputMap[2] ?? null);
+
+        $stdout = '';
+        $stderr = '';
+
+        try {
+            if ($outPath !== null) {
+                $stdout = $this->fetchExecOutput($vm, $outPath);
+            }
+            if ($errPath !== null) {
+                $stderr = $this->fetchExecOutput($vm, $errPath);
+            }
+        } finally {
+            if ($outPath !== null) {
+                $this->deleteExecOutput($vm, $outPath);
+            }
+            if ($errPath !== null) {
+                $this->deleteExecOutput($vm, $errPath);
+            }
+        }
+
+        return new ExecResult(
+            exitCode: $exitCode,
+            stdout: $stdout,
+            stderr: $stderr,
+            timedOut: false,
+        );
+    }
+
+    #[Override]
+    public function readFile(VirtualMachine $vm, string $path): ?GuestFile
+    {
+        /** @var Response $response */
+        $response = $this->client()
+            ->withQueryParameters([
+                'project' => $vm->incus_project,
+                'path' => $path,
+            ])
+            ->get(sprintf('/1.0/instances/%s/files', rawurlencode($vm->name)));
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        if (! $response->successful()) {
+            $err = Cast::stringOrNull($response->json('error')) ?? $response->body();
+            $safeErr = $this->sanitizeSafeMessage($err) ?? 'Unknown error';
+            throw new RuntimeException(sprintf(
+                'Failed to read file "%s" on instance %s (HTTP %d): %s',
+                $path,
+                $vm->name,
+                $response->status(),
+                $safeErr,
+            ));
+        }
+
+        $uidHeader = $response->header('X-Incus-Uid');
+        if ($uidHeader === '') {
+            $uidHeader = $response->header('X-LXD-uid');
+        }
+
+        $gidHeader = $response->header('X-Incus-Gid');
+        if ($gidHeader === '') {
+            $gidHeader = $response->header('X-LXD-gid');
+        }
+
+        $modeHeader = trim($response->header('X-Incus-Mode'));
+        if ($modeHeader === '') {
+            $modeHeader = trim($response->header('X-LXD-mode'));
+        }
+
+        return new GuestFile(
+            content: $response->body(),
+            uid: is_numeric($uidHeader) ? (int) $uidHeader : 0,
+            gid: is_numeric($gidHeader) ? (int) $gidHeader : 0,
+            mode: $modeHeader !== '' ? $modeHeader : '0600',
+        );
+    }
+
+    #[Override]
+    public function writeFile(VirtualMachine $vm, string $path, string $content, int $uid = 0, int $gid = 0, string $mode = '0600'): void
+    {
+        $this->postInstanceFile($vm, $path, 'file', $content, $uid, $gid, $mode, 'overwrite');
+    }
+
+    #[Override]
+    public function ensureDirectory(VirtualMachine $vm, string $path, int $uid = 0, int $gid = 0, string $mode = '0700'): void
+    {
+        $this->postInstanceFile($vm, $path, 'directory', '', $uid, $gid, $mode);
+    }
+
+    #[Override]
+    public function isAgentReady(VirtualMachine $vm): bool
+    {
+        if ($vm->instance_type === 'container') {
+            return $this->getInstanceStatus($vm) === 'Running';
+        }
+
+        $state = $this->getInstanceState($vm);
+        if (Cast::string($state['status'] ?? '') !== 'Running' || Cast::int($state['processes'] ?? -1, -1) <= 0) {
+            return false;
+        }
+
+        try {
+            return $this->execInstance($vm, ['/bin/true'], 5)->exitCode === 0;
+        } catch (FingerprintMismatchException $e) {
+            throw $e;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    private function postInstanceFile(
+        VirtualMachine $vm,
+        string $path,
+        string $type,
+        string $content,
+        int $uid,
+        int $gid,
+        string $mode,
+        ?string $writeMode = null,
+    ): void {
+        $headers = [
+            'X-Incus-uid' => (string) $uid,
+            'X-Incus-gid' => (string) $gid,
+            'X-Incus-mode' => $mode,
+            'X-Incus-type' => $type,
+        ];
+
+        if ($writeMode !== null) {
+            $headers['X-Incus-write'] = $writeMode;
+        }
+
+        /** @var Response $response */
+        $response = $this->client()
+            ->withQueryParameters([
+                'project' => $vm->incus_project,
+                'path' => $path,
+            ])
+            ->withHeaders($headers)
+            ->withBody($content, 'application/octet-stream')
+            ->post(sprintf('/1.0/instances/%s/files', rawurlencode($vm->name)));
+
+        if (! $response->successful()) {
+            $err = Cast::stringOrNull($response->json('error')) ?? $response->body();
+            $safeErr = $this->sanitizeSafeMessage($err) ?? 'Unknown error';
+            throw new RuntimeException(sprintf(
+                'Failed to write %s "%s" on instance %s (HTTP %d): %s',
+                $type,
+                $path,
+                $vm->name,
+                $response->status(),
+                $safeErr,
+            ));
+        }
+    }
+
+    private function fetchExecOutput(VirtualMachine $vm, string $outputPath): string
+    {
+        $request = $this->client();
+        if ($vm->incus_project !== '' && ! str_contains($outputPath, 'project=')) {
+            $request = $request->withQueryParameters(['project' => $vm->incus_project]);
+        }
+
+        /** @var Response $response */
+        $response = $request->get($outputPath);
+
+        return $response->successful() ? $response->body() : '';
+    }
+
+    private function deleteExecOutput(VirtualMachine $vm, string $outputPath): void
+    {
+        try {
+            $request = $this->client();
+            if ($vm->incus_project !== '' && ! str_contains($outputPath, 'project=')) {
+                $request = $request->withQueryParameters(['project' => $vm->incus_project]);
+            }
+
+            $request->delete($outputPath);
+        } catch (Throwable) {
+            // Best-effort cleanup of recorded exec output files.
         }
     }
 

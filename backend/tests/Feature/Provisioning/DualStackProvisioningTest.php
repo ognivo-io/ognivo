@@ -222,7 +222,7 @@ final class DualStackProvisioningTest extends TestCase
         $this->assertSame(2, $allocatedCount);
 
         Queue::assertPushed(ProvisionVmJob::class, function (ProvisionVmJob $job) use ($vm, $v4Allocation, $v6Allocation): bool {
-            return $job->vm->id === $vm->id
+            return $job->vmId === $vm->id
                 && $job->allocationId === $v4Allocation->id
                 && $job->resolveAllocationIds() === [$v4Allocation->id, $v6Allocation->id];
         });
@@ -497,7 +497,7 @@ final class DualStackProvisioningTest extends TestCase
             'os_image' => 'ubuntu/24.04',
         ]);
 
-        $job = new ProvisionVmJob($vm, 42);
+        $job = new ProvisionVmJob($vm->id, 42);
         $this->assertSame([42], $job->resolveAllocationIds());
 
         // Simulate legacy serialized payload that has no $allocationIds property

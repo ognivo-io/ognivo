@@ -4,18 +4,103 @@ import type {
   PaginatedResponse,
   PlanChangePayload,
   VirtualMachine,
+  VmActionResponse,
   VmMetricsRangeKey,
   VmMetricsResponse,
+  VmPasswordMode,
   VpsPlanChange,
   VpsPlanChangePreview,
   VpsPlanChangeTarget,
 } from "./types.ts";
+
+export interface ApiErrorWithCode extends ApiError {
+  code?: string | null;
+}
+
+export function getApiErrorCode(err: unknown): string | null {
+  if (!err || typeof err !== "object") return null;
+  const rawCode = (err as { code?: unknown }).code;
+  return typeof rawCode === "string" && rawCode.trim() !== "" ? rawCode : null;
+}
+
+async function requestWithCode<T>(
+  endpoint: string,
+  options: RequestInit & { passive?: boolean } = {}
+): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (!headers.has("Accept")) {
+    headers.set("Accept", "application/json");
+  }
+  if (typeof document !== "undefined" && document.documentElement.lang) {
+    if (!headers.has("Accept-Language")) {
+      headers.set("Accept-Language", document.documentElement.lang);
+    }
+    if (!headers.has("X-Locale")) {
+      headers.set("X-Locale", document.documentElement.lang);
+    }
+  }
+
+  const url = `${API_BASE}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`;
+  let response: Response;
+
+  try {
+    response = await apiFetch(url, {
+      ...options,
+      headers,
+    });
+  } catch (fetchError) {
+    if (
+      fetchError instanceof TypeError &&
+      (fetchError.message?.includes("fetch failed") || fetchError.name === "TypeError")
+    ) {
+      throw new ApiError(0, fetchError.message, null);
+    }
+    throw fetchError;
+  }
+
+  const data = (await response.json().catch(() => ({}))) as {
+    message?: string;
+    code?: string;
+    errors?: Record<string, string[]> | null;
+  };
+
+  if (!response.ok) {
+    const retryAfterSeconds = parseInt(response.headers.get("Retry-After") || "0", 10);
+    const err =
+      retryAfterSeconds > 0 && response.status === 429
+        ? new ApiError(
+            response.status,
+            data.message || "Too Many Requests",
+            data.errors || null,
+            retryAfterSeconds
+          )
+        : new ApiError(
+            response.status,
+            data.message || "An unexpected error occurred.",
+            data.errors
+          );
+
+    if (typeof data.code === "string" && data.code !== "") {
+      (err as ApiErrorWithCode).code = data.code;
+    }
+
+    throw err;
+  }
+
+  return data as T;
+}
 
 export interface CreateVmPlanPayload {
   name: string;
   os_image: string;
   vps_plan_id: number;
   host_id?: number | null;
+  ssh_key_ids?: number[];
+  password_mode?: VmPasswordMode;
+  password?: string | null;
   cloud_init?: { "user-data"?: string };
   ip_families?: (4 | 6)[];
 }
@@ -28,11 +113,27 @@ export interface CreateVmCustomPayload {
   ram_mb: number;
   disk_gb: number;
   host_id?: number | null;
+  ssh_key_ids?: number[];
+  password_mode?: VmPasswordMode;
+  password?: string | null;
   cloud_init?: { "user-data"?: string };
   ip_families?: (4 | 6)[];
 }
 
 export type CreateVmPayload = CreateVmPlanPayload | CreateVmCustomPayload;
+
+export interface ReinstallVmPayload {
+  os_image?: string;
+  ssh_key_ids?: number[];
+  password_mode?: VmPasswordMode;
+  password?: string | null;
+  cloud_init?: { "user-data"?: string };
+}
+
+export interface ResetVmPasswordPayload {
+  password_mode: "generate" | "custom";
+  password?: string | null;
+}
 
 export interface ConsoleSessionResponse {
   virtual_machine_id: number;
@@ -78,13 +179,13 @@ export const vmsApi = {
   async createVm(
     params: CreateVmPayload,
     options?: { idempotencyKey?: string }
-  ): Promise<{ message: string; virtual_machine: VirtualMachine }> {
+  ): Promise<VmActionResponse> {
     const headers: Record<string, string> = {};
     if (options?.idempotencyKey) {
       headers["Idempotency-Key"] = options.idempotencyKey;
     }
 
-    return request<{ message: string; virtual_machine: VirtualMachine }>("/vms", {
+    return requestWithCode<VmActionResponse>("/vms", {
       method: "POST",
       headers,
       body: JSON.stringify(params),
@@ -95,12 +196,9 @@ export const vmsApi = {
     vmId: number,
     action: "start" | "stop" | "restart" | "suspend" | "delete" | "reinstall",
     force: boolean = false,
-    options?: {
-      os_image?: string;
-      cloud_init?: { "user-data"?: string };
-    }
-  ): Promise<{ message: string; virtual_machine: VirtualMachine }> {
-    return request<{ message: string; virtual_machine: VirtualMachine }>(`/vms/${vmId}/action`, {
+    options?: ReinstallVmPayload
+  ): Promise<VmActionResponse> {
+    return requestWithCode<VmActionResponse>(`/vms/${vmId}/action`, {
       method: "POST",
       body: JSON.stringify({ action, force, ...options }),
     });
@@ -110,18 +208,16 @@ export const vmsApi = {
     vmId: number,
     action: "start" | "stop" | "restart" | "suspend" | "delete" | "reinstall",
     payload?:
-      | {
+      | ({
           force?: boolean;
-          os_image?: string;
-          cloud_init?: { "user-data"?: string };
-        }
+        } & ReinstallVmPayload)
       | boolean
-  ): Promise<{ message: string; virtual_machine: VirtualMachine }> {
+  ): Promise<VmActionResponse> {
     const body =
       typeof payload === "boolean"
         ? { action, force: payload }
         : { action, ...payload };
-    return request<{ message: string; virtual_machine: VirtualMachine }>(`/vms/${vmId}/action`, {
+    return requestWithCode<VmActionResponse>(`/vms/${vmId}/action`, {
       method: "POST",
       body: JSON.stringify(body),
     });
@@ -129,14 +225,63 @@ export const vmsApi = {
 
   async reinstall(
     vmId: number,
-    payload?: {
-      os_image?: string;
-      cloud_init?: { "user-data"?: string };
+    payload?: ReinstallVmPayload,
+    options?: { idempotencyKey?: string }
+  ): Promise<VmActionResponse> {
+    const headers: Record<string, string> = {};
+    if (options?.idempotencyKey) {
+      headers["Idempotency-Key"] = options.idempotencyKey;
     }
-  ): Promise<{ message: string; virtual_machine: VirtualMachine }> {
-    return request<{ message: string; virtual_machine: VirtualMachine }>(`/vms/${vmId}/action`, {
+
+    return requestWithCode<VmActionResponse>(`/vms/${vmId}/action`, {
       method: "POST",
+      headers,
       body: JSON.stringify({ action: "reinstall", ...payload }),
+    });
+  },
+
+  async resetVmPassword(
+    vmId: number,
+    payload: ResetVmPasswordPayload,
+    options?: { idempotencyKey?: string }
+  ): Promise<VmActionResponse> {
+    const headers: Record<string, string> = {};
+    if (options?.idempotencyKey) {
+      headers["Idempotency-Key"] = options.idempotencyKey;
+    }
+
+    return requestWithCode<VmActionResponse>(`/vms/${vmId}/access/password`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateVmSshKeys(
+    vmId: number,
+    sshKeyIds: number[]
+  ): Promise<{ message: string; virtual_machine: VirtualMachine }> {
+    return requestWithCode<{ message: string; virtual_machine: VirtualMachine }>(
+      `/vms/${vmId}/access/ssh-keys`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ ssh_key_ids: sshKeyIds }),
+      }
+    );
+  },
+
+  async retryVmAccess(
+    vmId: number,
+    options?: { idempotencyKey?: string }
+  ): Promise<VmActionResponse> {
+    const headers: Record<string, string> = {};
+    if (options?.idempotencyKey) {
+      headers["Idempotency-Key"] = options.idempotencyKey;
+    }
+
+    return requestWithCode<VmActionResponse>(`/vms/${vmId}/access/retry`, {
+      method: "POST",
+      headers,
     });
   },
 

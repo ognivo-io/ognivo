@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\Vm\AccessMethod;
+use App\Enums\Vm\AccessStatus;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\States\Vm\Running;
@@ -19,7 +21,7 @@ class VirtualMachineFactory extends Factory
     /**
      * Define the model's default state.
      *
-     * @return array<string, mixed>
+     * @return array<model-property<VirtualMachine>, mixed>
      */
     public function definition(): array
     {
@@ -34,6 +36,9 @@ class VirtualMachineFactory extends Factory
             'ram_mb' => 2048,
             'disk_gb' => 20,
             'os_image' => 'ubuntu:24.04',
+            'access_method' => AccessMethod::Exec,
+            'access_status' => AccessStatus::Applied,
+            'credential_revision' => 1,
         ];
     }
 }

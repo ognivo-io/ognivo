@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+use App\Logging\SensitiveContextTap;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -73,6 +76,7 @@ return [
             'level' => 'info',
             'days' => (int) env('AUDIT_RETENTION_DAYS', 400),
             'replace_placeholders' => true,
+            'tap' => [SensitiveContextTap::class],
         ],
 
         'single' => [
@@ -80,6 +84,7 @@ return [
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            'tap' => [SensitiveContextTap::class],
         ],
 
         'daily' => [
@@ -88,6 +93,7 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'max_files' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
+            'tap' => [SensitiveContextTap::class],
         ],
 
         'monthly' => [
@@ -96,6 +102,7 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'max_files' => 3,
             'replace_placeholders' => true,
+            'tap' => [SensitiveContextTap::class],
         ],
 
         'slack' => [
@@ -105,6 +112,7 @@ return [
             'emoji' => env('LOG_SLACK_EMOJI', ':boom:'),
             'level' => env('LOG_LEVEL', 'critical'),
             'replace_placeholders' => true,
+            'tap' => [SensitiveContextTap::class],
         ],
 
         'papertrail' => [
@@ -117,6 +125,7 @@ return [
                 'connectionString' => 'tls://'.env('PAPERTRAIL_URL').':'.env('PAPERTRAIL_PORT'),
             ],
             'processors' => [PsrLogMessageProcessor::class],
+            'tap' => [SensitiveContextTap::class],
         ],
 
         'stderr' => [
@@ -128,6 +137,7 @@ return [
             ],
             'formatter' => env('LOG_STDERR_FORMATTER'),
             'processors' => [PsrLogMessageProcessor::class],
+            'tap' => [SensitiveContextTap::class],
         ],
 
         'syslog' => [
@@ -135,12 +145,14 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'facility' => env('LOG_SYSLOG_FACILITY', LOG_USER),
             'replace_placeholders' => true,
+            'tap' => [SensitiveContextTap::class],
         ],
 
         'errorlog' => [
             'driver' => 'errorlog',
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            'tap' => [SensitiveContextTap::class],
         ],
 
         'null' => [

@@ -26,11 +26,12 @@ flowchart LR
 | Term | Meaning |
 | :--- | :--- |
 | **Catalog** | All images known to Ognivo. One row per image, unique by `name` |
+| **Capability Profile** | Per-type (`container` or `virtual-machine`) capability row in `image_type_profiles` declaring `has_cloud_init`, `cloud_init_alias_override`, `has_agent`, `agent_requires_cdrom`, `ssh_server`, and `default_user`. **An image without a usable capability profile for the requested instance type cannot be provisioned** |
 | **Enabled** | A global switch per image. A disabled image is never offered and cannot be used to provision or reinstall |
 | **Attached** | An image is attached to a node when a `host_image` link exists. Only attached images are offered on that node |
 | **Auto-attach** | A per-node flag (`auto_attach_images`, on by default). When on, every **new** catalog image is attached to that node automatically |
 
-An image is usable on a node only if it is both **enabled** and **attached** to that node.
+An image is usable on a node for a given instance type only if it is **enabled**, **attached** to that node, and has a **usable capability profile** for that instance type.
 
 ---
 
@@ -51,14 +52,42 @@ When saving or updating an image, Ognivo verifies that the technical name exists
 
 `name` is the technical identifier on the remote image server, while `alias` is the friendly display name shown in the panel. Clean remote identifiers like `debian/12`, `almalinux/10`, and `ubuntu/24.04` are the standard recommended format.
 
-The `name` is resolved to the Incus image alias like this:
+`InstanceSpecBuilder::resolveImageAlias()` resolves `name` to the Incus image alias like this:
 
 1. Legacy CLI remote prefixes such as `images:` or `local:` are stripped automatically when resolving the remote alias (for example, `images:ubuntu/24.04` becomes `ubuntu/24.04`). Both spellings work.
-2. For Linux and BSD images from `images.linuxcontainers.org` with the `simplestreams` protocol, `/cloud` is appended when the instance needs cloud-init (for example, a user-supplied cloud-init configuration, the network configuration of an instance on a Manual pool, or the network configuration of a virtual machine on a Routed pool), so `ubuntu/24.04` becomes `ubuntu/24.04/cloud` and `freebsd/15.1` becomes `freebsd/15.1/cloud`.
+2. Ognivo **never blindly appends `/cloud`** to image names. Instead, each instance-type capability profile (`image_type_profiles`) declares `has_cloud_init` and an optional `cloud_init_alias_override` (for example, `ubuntu/24.04/cloud` for an image whose base name is `ubuntu/24.04`).
+3. When cloud-init is required (user-supplied `cloud-init` user-data, any instance on a `manual` pool, or a `virtual-machine` on a `routed` pool):
+   - If the profile has `has_cloud_init = false`, provisioning is rejected with HTTP 422 (`IMAGE_CLOUD_INIT_REQUIRED`).
+   - If `has_cloud_init = true` and `cloud_init_alias_override` is set, that override alias is sent to Incus; otherwise the base `name` is used as-is.
 
-Custom images from other servers are used as they are. Manual-mode instances and virtual machines on Routed pools get their network settings through cloud-init, so make sure such images contain cloud-init. Containers on Routed pools get the address through the Incus NIC and do not need it.
+Manual-mode instances and virtual machines on Routed pools get their network settings through cloud-init, so their capability profile must have `has_cloud_init = true` and point to a cloud-init-enabled image/alias. Containers on Routed pools receive their IP configuration through the Incus NIC and do not require cloud-init.
 
-### 2.2 How an image becomes an instance
+### 2.2 Per-Type Capability Profiles (`image_type_profiles`)
+
+Every catalog image supports independent capability profiles for `container` and `virtual-machine` in the `image_type_profiles` table. **Missing or incomplete profiles make an image unusable for that instance type** (marked as `Unusable (no profile)` in the node image selection drawer and excluded from tenant provisioning).
+
+| Field | Applies to | Description |
+| :--- | :--- | :--- |
+| `instance_type` | Both | `container` or `virtual-machine` |
+| `has_cloud_init` | Both | Whether the image variant includes `cloud-init` |
+| `cloud_init_alias_override` | Both | Optional remote alias (e.g. `ubuntu/24.04/cloud`) used when provisioning requires cloud-init |
+| `has_agent` | `virtual-machine` | Whether `incus-agent` is available inside the guest |
+| `agent_requires_cdrom` | `virtual-machine` | Whether the guest requires the `agent:config` virtual CD-ROM device (`cdrom_agent` requirement) |
+| `ssh_server` | Both | `present` (pre-installed in image), `install` (install automatically during provisioning via `SshInstallSpec`), or `absent` (no SSH server provisioning; SSH keys rejected) |
+| `default_user` | Both | Default guest login username (required whenever exec access is enabled: all `container` profiles and `virtual-machine` profiles with `has_agent = true`) |
+| `capabilities_source` | Both | `declared` (manually configured/edited), `discovered` (pre-filled unchanged from **Fill from remote**), `probed`, or `unknown` (cannot be saved as usable) |
+
+**Validation & SSH server modes:**
+- **VM access requirement:** Virtual machine profiles must enable at least one of `has_cloud_init` or `has_agent`.
+- **Upstream `images.linuxcontainers.org` images** typically do **not** ship an OpenSSH server pre-installed and normally require `ssh_server = install` (available for distributions with an `SshInstallSpec` adapter).
+- **Prepared custom / golden images** with OpenSSH already baked in should use `ssh_server = present`, avoiding runtime package-manager calls during provisioning.
+- Use `ssh_server = absent` when SSH provisioning is intentionally disabled for an image.
+
+**Discovery & "Fill from remote":**
+- Clicking **Fill from remote** in the **Add / Edit Approved Image** dialog (or calling `POST /api/v1/admin/images/validate`) inspects the remote server's Simplestreams/Incus metadata and returns per-type suggestions (`types.container` and `types['virtual-machine']`).
+- The UI pre-fills both capability profile sections without saving automatically. If saved without manual edits, `capabilities_source` is recorded as `discovered`; if you adjust any field afterward, it is recorded as `declared`.
+
+### 2.3 How an image becomes an instance
 
 When an instance is created, Ognivo sends Incus a source built from the catalog entry:
 
@@ -76,7 +105,9 @@ The instance type is `container` or `virtual-machine`. In `1.0.0-alpha.1`, all g
 
 ![Instance Provisioning Modal](../assets/provision-instance-modal.png)
 
-### 2.3 Guest OS Family Abstraction & Cloud-Init Adapters
+> *Note: `docs/assets/provision-instance-modal.png` is a legacy UI screenshot that predates guest access controls and the sectioned `CreateVmModal` layout (Access, conditional IPv6 Network, and gated Advanced cloud-init sections).*
+
+### 2.4 Guest OS Family Abstraction & Cloud-Init Adapters
 
 When provisioning an instance, Ognivo resolves the catalog image to an OS-specific adapter via `GuestOsResolver` and the pluggable `GuestOsAdapterInterface` layer (`backend/app/Services/Hypervisor/GuestOs/`). Each adapter tailors cloud-init network configuration, default login username resolution, and VM hypervisor flags to match the target distribution's network stack and bootloader requirements:
 
@@ -117,10 +148,12 @@ All catalog endpoints require an administrator token.
 | :--- | :--- |
 | `GET /api/v1/admin/images` | List the catalog (see below) |
 | `POST /api/v1/admin/images` | Create an image. Optional `host_ids` sets exactly which nodes it is attached to |
-| `POST /api/v1/admin/images/validate` | Pre-flight test reachability and architecture compatibility on the remote server |
-| `GET /api/v1/admin/images/{id}` | Show one image with its nodes |
+| `POST /api/v1/admin/images/validate` | Pre-flight test reachability, architectures, and per-type capability suggestions (`types`) on the remote server |
+| `GET /api/v1/admin/images/{id}` | Show one image with its nodes and capability profiles |
 | `PUT /api/v1/admin/images/{id}` | Update fields. If `host_ids` is sent, the image's node list is replaced with it |
 | `DELETE /api/v1/admin/images/{id}` | Remove the image from the catalog |
+| `PUT /api/v1/admin/images/{id}/profiles/{type}` | Create or update the `container` or `virtual-machine` capability profile (`ImageTypeProfileResource`) |
+| `DELETE /api/v1/admin/images/{id}/profiles/{type}` | Remove the `container` or `virtual-machine` capability profile (making that type unusable) |
 
 **Create example:**
 
@@ -169,6 +202,8 @@ All image catalog lifecycle events are recorded in the immutable audit log with 
 - `image.created`: Recorded when a new image is added to the catalog, capturing name, alias, source, protocol, and initial compute node attachments.
 - `image.updated`: Recorded when image properties or compute node associations change, capturing attribute diffs.
 - `image.deleted`: Recorded when an image is deleted from the catalog, including unlinked compute node counts.
+- `image.profile.saved`: Recorded when a `container` or `virtual-machine` capability profile is created or updated, capturing `instance_type`, `ssh_server`, `capabilities_source`, `has_cloud_init`, and `has_agent`.
+- `image.profile.deleted`: Recorded when a capability profile is deleted from an image.
 
 ---
 
@@ -279,7 +314,7 @@ At most 50 images are listed, most-used first. Instances in the `deleted` state 
 | Parameter | Effect |
 | :--- | :--- |
 | `host_id` | Only images attached to that node |
-| `instance_type=container` | Only `linux` images |
+| `instance_type` | Only images with a usable capability profile for `container` or `virtual-machine` (and `linux` for `container`) |
 
 The dialog loads the list again when the tenant changes the node or the instance type, and shows a message when nothing is available (for example, "No Linux container images available on this compute node").
 
@@ -289,6 +324,8 @@ When an instance is created or reinstalled, the server validates again:
 | :--- | :--- |
 | Image missing from the catalog or disabled | `os_image`: "The selected image is not in the allowlist or is disabled." |
 | Image not attached to the chosen node | `os_image`: "The selected image is not available on the chosen compute node." |
+| No usable capability profile for instance type | `os_image`: "Image \"...\" has no usable capability profile for instance type \"...\"." |
+| Cloud-init required by pool mode or user-data, but `has_cloud_init` is false | `422` with code `IMAGE_CLOUD_INIT_REQUIRED` |
 | Container with a non-Linux image | "Containers (LXC) can only run Linux operating system images." |
 
 When no node is chosen, placement only considers nodes that have the image attached, and a node without it is skipped.
@@ -299,18 +336,18 @@ When no node is chosen, placement only considers nodes that have the image attac
 
 | Symptom | Likely cause | What to do |
 | :--- | :--- | :--- |
-| A tenant sees no images | No enabled image is attached to the selected node, or an instance type of `container` with only non-Linux images | Attach images in **Edit Node**, or enable the image |
+| A tenant sees no images | No enabled image with a usable capability profile is attached to the selected node, or an instance type of `container` with only non-Linux images | Configure capability profiles in **OS Images** (or use **Fill from remote**), attach images in **Edit Node**, or enable the image |
 | New catalog images do not appear on a node | The node's auto-attach flag is off | Attach them in **Manage images**, or turn on **Automatically attach new images** (this affects images created from then on) |
 | Saving an image fails with "name has already been taken" | Names are unique | Choose another name, or edit the existing entry |
 | Instance creation fails after the form was accepted | The name or source does not exist on the image server, or the server is unreachable from the node | Check the alias on the node with `incus image list <remote>:` or `incus launch <remote>:<alias>` using the same server and protocol |
 | Reinstall fails with "not in the approved allowlist or is disabled" | The instance's image was disabled or deleted | Re-enable or re-create the image, or reinstall with another image |
-| An instance on a Manual pool, or a virtual machine on a Routed pool, gets no network configuration | The image has no cloud-init | Use an image with cloud-init, for example a `/cloud` variant on `images.linuxcontainers.org`, or configure networking in the guest yourself |
+| Provisioning fails with `IMAGE_CLOUD_INIT_REQUIRED` or no guest network configuration | The capability profile has `has_cloud_init = false` or lacks `cloud_init_alias_override` | Enable `cloud-init installed` on the profile and set `cloud_init_alias_override` (e.g. `ubuntu/24.04/cloud`) when using a `/cloud` variant on `images.linuxcontainers.org` |
 
 ---
 
 ## 8. Limitations
 
-- **No automatic discovery.** Ognivo does not read images from the Incus server or the image server. Every image is added to the catalog by hand.
+- **Manual catalog curation with on-demand capability discovery.** Administrators still add catalog images explicitly, while **Fill from remote** (`POST /api/v1/admin/images/validate`) discovers per-type capability defaults from remote Simplestreams/Incus metadata.
 - **Remote validation.** Images can be pre-flight verified with the "Test Remote" button or `php artisan images:verify-catalog`. By default, unverified or invalid remote images are rejected during creation and update unless the administrator chooses to bypass verification.
 - **Image-in-use protection on delete.** Image deletion is safeguarded against active workloads: deleting an image is rejected while any active virtual machines (`status != 'deleted'`) use it, while disabling an image remains permitted to hide it from new provisioning.
 - **One global catalog.** Images are shared by all tenants. There are no per-tenant or per-plan image lists.

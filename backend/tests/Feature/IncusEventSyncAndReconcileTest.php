@@ -296,6 +296,46 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $this->assertInstanceOf(Provisioning::class, $provisioningVm->fresh()->status);
     }
 
+    public function test_instance_started_and_stopped_events_ignore_provisioning_vm(): void
+    {
+        $provisioningVm = VirtualMachine::create([
+            'user_id' => $this->customer->id,
+            'host_id' => $this->host->id,
+            'name' => 'ct-provisioning',
+            'incus_project' => 'tenant-cust-1',
+            'instance_type' => 'container',
+            'status' => 'provisioning',
+            'cpu_cores' => 1,
+            'ram_mb' => 512,
+            'disk_gb' => 10,
+            'os_image' => 'debian/12',
+        ]);
+
+        $syncService = app(IncusEventSyncService::class);
+
+        $syncService->handleLifecycleEvent($this->host, [
+            'type' => 'lifecycle',
+            'metadata' => [
+                'action' => 'instance-started',
+                'source' => '/1.0/instances/ct-provisioning',
+                'project' => 'tenant-cust-1',
+            ],
+        ]);
+
+        $this->assertInstanceOf(Provisioning::class, $provisioningVm->fresh()->status);
+
+        $syncService->handleLifecycleEvent($this->host, [
+            'type' => 'lifecycle',
+            'metadata' => [
+                'action' => 'instance-stopped',
+                'source' => '/1.0/instances/ct-provisioning',
+                'project' => 'tenant-cust-1',
+            ],
+        ]);
+
+        $this->assertInstanceOf(Provisioning::class, $provisioningVm->fresh()->status);
+    }
+
     public function test_artisan_incus_listen_command_processes_fake_gateway_transport_events(): void
     {
         $vm = VirtualMachine::create([

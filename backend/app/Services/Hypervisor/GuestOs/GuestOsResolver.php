@@ -35,11 +35,23 @@ final class GuestOsResolver
     ];
 
     /**
-     * Resolve a guest OS adapter for the given image model or name.
+     * Resolve a guest OS adapter for the given image model or name, defaulting unknown images to Ubuntu.
      */
     public function resolve(Image|string|null $image): GuestOsAdapterInterface
     {
+        return $this->resolveKnown($image) ?? new UbuntuOsAdapter;
+    }
+
+    /**
+     * Resolve a guest OS adapter for a known image model or name, returning null when unrecognized.
+     */
+    public function resolveKnown(Image|string|null $image): ?GuestOsAdapterInterface
+    {
         $normalized = strtolower(trim($image instanceof Image ? $image->name : (string) $image));
+
+        if ($normalized === '') {
+            return null;
+        }
 
         if ($this->containsAny($normalized, ['alpine'])) {
             return new AlpineOsAdapter;
@@ -82,7 +94,62 @@ final class GuestOsResolver
             return new DebianOsAdapter;
         }
 
-        return new UbuntuOsAdapter;
+        if ($this->containsAny($normalized, ['ubuntu', 'linuxmint', 'pop-os', 'pop_os'])) {
+            return new UbuntuOsAdapter;
+        }
+
+        return null;
+    }
+
+    /**
+     * Suggest the default SSH/cloud-init username for an image based on its name, variant, and source.
+     */
+    public function suggestDefaultUser(string $imageName, ?string $variant = null, ?string $source = null): ?string
+    {
+        $adapter = $this->resolveKnown($imageName);
+        if ($adapter === null) {
+            return null;
+        }
+
+        $normalizedVariant = $variant !== null ? strtolower(trim($variant)) : null;
+        if ($normalizedVariant === '') {
+            $normalizedVariant = null;
+        }
+
+        if ($normalizedVariant === null) {
+            $normalizedName = strtolower(trim($imageName));
+            if (str_ends_with($normalizedName, '/cloud')) {
+                $normalizedVariant = 'cloud';
+            } elseif (str_ends_with($normalizedName, '/default')) {
+                $normalizedVariant = 'default';
+            }
+        }
+
+        if ($normalizedVariant === 'default') {
+            return 'root';
+        }
+
+        if ($normalizedVariant === 'cloud') {
+            if (
+                str_contains(strtolower($imageName), 'rocky')
+                && $source !== null
+                && str_contains(strtolower($source), 'images.linuxcontainers.org')
+            ) {
+                return 'cloud-user';
+            }
+
+            return $adapter->defaultUsername();
+        }
+
+        if (
+            $normalizedVariant === null
+            && $source !== null
+            && str_contains(strtolower($source), 'cloud-images.ubuntu.com')
+        ) {
+            return $adapter->defaultUsername();
+        }
+
+        return null;
     }
 
     /**

@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Enums\Image\CapabilitiesSource;
+use App\Enums\Image\SshServerMode;
 use App\Enums\NetworkStatus;
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\ImageTypeProfile;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
@@ -118,9 +121,9 @@ final class InstanceSpecBuilderNetworkModesTest extends TestCase
             instanceType: 'container',
             networkMode: 'bridged',
             parentInterface: 'incusbr0',
-            cidr: '10.241.79.0/25',
-            ip: '10.241.79.50',
-            gateway: '10.241.79.1',
+            cidr: '198.51.100.0/25',
+            ip: '198.51.100.50',
+            gateway: '198.51.100.1',
             dnsServers: null,
             mac: '02:54:0a:f1:4f:32',
         );
@@ -144,10 +147,10 @@ network:
   ethernets:
     eth0:
       addresses:
-        - 10.241.79.50/25
+        - 198.51.100.50/25
       routes:
         - to: 0.0.0.0/0
-          via: 10.241.79.1
+          via: 198.51.100.1
       nameservers:
         addresses:
           - 1.1.1.1
@@ -161,7 +164,7 @@ YAML;
         $this->assertStringContainsString('addresses:', $netplanYaml);
         $this->assertStringContainsString('to: 0.0.0.0/0', $netplanYaml);
         $this->assertStringContainsString('nameservers:', $netplanYaml);
-        $this->assertSame('ubuntu/24.04/cloud', $spec['source']['alias']);
+        $this->assertSame('ubuntu/24.04', $spec['source']['alias']);
     }
 
     public function test_bridged_virtual_machine_spec_with_custom_dns(): void
@@ -170,9 +173,9 @@ YAML;
             instanceType: 'virtual-machine',
             networkMode: 'bridged',
             parentInterface: 'br0',
-            cidr: '192.168.100.0/26',
-            ip: '192.168.100.20',
-            gateway: '192.168.100.1',
+            cidr: '203.0.113.0/26',
+            ip: '203.0.113.20',
+            gateway: '203.0.113.1',
             dnsServers: ['9.9.9.9', '8.8.4.4'],
             mac: '02:54:c0:a8:64:14',
         );
@@ -201,10 +204,10 @@ network:
         macaddress: "02:54:c0:a8:64:14"
       set-name: eth0
       addresses:
-        - 192.168.100.20/26
+        - 203.0.113.20/26
       routes:
         - to: 0.0.0.0/0
-          via: 192.168.100.1
+          via: 203.0.113.1
       nameservers:
         addresses:
           - 9.9.9.9
@@ -406,6 +409,20 @@ YAML;
 
     public function test_manual_mode_for_vm_and_container_has_no_eth0_and_no_cloud_init_network_config(): void
     {
+        $image = Image::where('name', 'ubuntu/24.04')->firstOrFail();
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $image->id, 'instance_type' => 'container'],
+            [
+                'has_cloud_init' => true,
+                'cloud_init_alias_override' => 'ubuntu/24.04/cloud',
+                'has_agent' => false,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'root',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
+
         foreach (['virtual-machine', 'container'] as $instanceType) {
             [$vm, $allocation] = $this->createWorkload(
                 instanceType: $instanceType,

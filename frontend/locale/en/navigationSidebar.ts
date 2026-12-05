@@ -3,6 +3,7 @@ export default {
   adminSection: "Control & Administration",
   menuInstances: "Workloads & Instances",
   menuNetworking: "Networking & IPAM",
+  menuSshKeys: "SSH Keys",
   menuNodes: "Compute Nodes",
   menuUsers: "User Accounts",
   menuQuotaGroups: "Quota Groups & Plans",

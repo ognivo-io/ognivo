@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -68,7 +70,18 @@ abstract class TestCase extends BaseTestCase
             ],
         ]);
 
-        foreach (['ubuntu/24.04', 'images:ubuntu/24.04', 'ubuntu:24.04', 'images:debian/12', 'debian:12', 'images:alpine/3.20', 'images:alpine/3.19'] as $imageName) {
+        $testImages = [
+            'ubuntu/24.04',
+            'images:ubuntu/24.04',
+            'ubuntu:24.04',
+            'images:debian/12',
+            'debian:12',
+            'images:alpine/3.21',
+            'images:alpine/3.20',
+            'images:alpine/3.19',
+        ];
+
+        foreach ($testImages as $imageName) {
             DB::table('images')->insertOrIgnore([
                 'name' => $imageName,
                 'source' => $imageName === 'ubuntu:24.04'
@@ -80,6 +93,57 @@ abstract class TestCase extends BaseTestCase
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+        }
+
+        $seededImages = DB::table('images')
+            ->whereIn('name', $testImages)
+            ->pluck('id', 'name');
+
+        $profiles = [];
+        foreach ($seededImages as $imageName => $imageId) {
+            $nameString = (string) $imageName;
+            $isUbuntu = str_contains($nameString, 'ubuntu');
+            $isDebian = str_contains($nameString, 'debian');
+
+            $profiles[] = [
+                'image_id' => (int) $imageId,
+                'instance_type' => 'container',
+                'has_cloud_init' => false,
+                'cloud_init_alias_override' => null,
+                'has_agent' => false,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => 'install',
+                'default_user' => 'root',
+                'capabilities_source' => 'declared',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+
+            $profiles[] = [
+                'image_id' => (int) $imageId,
+                'instance_type' => 'virtual-machine',
+                'has_cloud_init' => $isUbuntu || $isDebian,
+                'cloud_init_alias_override' => match (true) {
+                    $isUbuntu => 'ubuntu/24.04/cloud',
+                    $isDebian => 'debian/12/cloud',
+                    default => null,
+                },
+                'has_agent' => true,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => 'install',
+                'default_user' => match (true) {
+                    $isUbuntu => 'ubuntu',
+                    $isDebian => 'debian',
+                    default => 'root',
+                },
+                'capabilities_source' => 'declared',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        if ($profiles !== []) {
+            DB::table('image_type_profiles')->insertOrIgnore($profiles);
         }
     }
 }

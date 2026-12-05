@@ -9,18 +9,27 @@ use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
 use App\DTO\Vm\VmActionDTO;
+use App\Enums\Image\SshServerMode;
+use App\Enums\Vm\AccessMethod;
+use App\Enums\Vm\AccessStatus;
 use App\Events\Instance\InstanceRebooted;
 use App\Events\Instance\InstanceStarted;
 use App\Events\Instance\InstanceStopped;
 use App\Events\Instance\InstanceTerminated;
 use App\Jobs\ExecuteVmActionJob;
 use App\Jobs\ReinstallVmJob;
+use App\Models\AccessProvision;
 use App\Models\DriftReport;
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\SshKey;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlanChange;
+use App\Services\Access\AccessMaterialProvider;
+use App\Services\Access\GuestPasswordHasher;
+use App\Services\Hypervisor\CloudConfigComposer;
+use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Vps\VpsPlanChangeService;
 use App\States\Host\Unreachable;
@@ -30,6 +39,7 @@ use App\States\Vm\Provisioning;
 use App\States\Vm\Running;
 use App\States\Vm\Stopped;
 use App\States\Vm\Suspended;
+use App\Support\Cast;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -74,6 +84,25 @@ class VmLifecycleService
         ?array $cloudInit = null,
         ?VmActionDTO $dto = null,
     ): void {
+        $this->handleActionRequestWithResult($vm, $action, $force, $user, $osImage, $cloudInit, $dto);
+    }
+
+    /**
+     * Authorize and dispatch lifecycle actions, returning a one-time generated guest password when applicable.
+     *
+     * @param  array<string, mixed>|null  $cloudInit
+     *
+     * @throws ValidationException
+     */
+    public function handleActionRequestWithResult(
+        VirtualMachine $vm,
+        string $action,
+        bool $force = false,
+        ?User $user = null,
+        ?string $osImage = null,
+        ?array $cloudInit = null,
+        ?VmActionDTO $dto = null,
+    ): ?string {
         if ($dto !== null) {
             $osImage ??= $dto->osImage;
             $cloudInit ??= $dto->cloudInit;
@@ -155,68 +184,7 @@ class VmLifecycleService
         }
 
         if ($action === 'reinstall') {
-            if ($osImage !== null && $osImage !== '') {
-                $allowedImage = Image::where('name', $osImage)->where('enabled', true)->first();
-                if ($allowedImage === null) {
-                    throw ValidationException::withMessages([
-                        'os_image' => ['The selected image is not in the allowlist or is disabled.'],
-                    ]);
-                }
-
-                if ($vm->instance_type === 'container' && $allowedImage->os_type !== 'linux') {
-                    throw ValidationException::withMessages([
-                        'os_image' => ['Containers (LXC) can only run Linux operating system images.'],
-                    ]);
-                }
-            }
-
-            if ($vm->host_id === null) {
-                throw ValidationException::withMessages([
-                    'host_id' => [__('messages.host.not_active_or_available')],
-                ]);
-            }
-
-            $host = $vm->host ?? Host::find($vm->host_id);
-            if ($host === null || ! $host->is_active) {
-                throw ValidationException::withMessages([
-                    'host_id' => [__('messages.host.not_active_or_available')],
-                ]);
-            }
-
-            $shouldDispatch = false;
-
-            Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm, $osImage, &$shouldDispatch): void {
-                $vm->refresh();
-
-                if (! $this->canPerformAction($vm, 'reinstall')) {
-                    $this->denyInvalidStateTransition($vm, 'reinstall');
-                }
-
-                DB::transaction(function () use ($vm, $osImage, &$shouldDispatch): void {
-                    $vm->status->transitionTo(Provisioning::class);
-                    $vm->save();
-
-                    $this->logger()->record(new AuditEntry(
-                        action: AuditAction::VmReinstallRequested,
-                        outcome: AuditOutcome::Success,
-                        subject: $vm,
-                        tenantUserId: $vm->user_id,
-                        visibility: 'tenant',
-                        context: [
-                            'os_image' => ($osImage !== null && $osImage !== '') ? $osImage : $vm->os_image,
-                        ],
-                    ));
-
-                    $shouldDispatch = true;
-                });
-            });
-
-            // Dispatch outside the per-VM lock so synchronous queue execution does not deadlock on Cache::lock.
-            if ($shouldDispatch) {
-                ReinstallVmJob::dispatch($vm, $osImage, $cloudInit)->afterCommit();
-            }
-
-            return;
+            return $this->reinstallWithAccess($vm, $osImage, $cloudInit, $dto);
         }
 
         if ($action === 'delete' && $actualForce) {
@@ -246,6 +214,271 @@ class VmLifecycleService
         ));
 
         ExecuteVmActionJob::dispatch($vm, $action, $actualForce);
+
+        return null;
+    }
+
+    /**
+     * Validate target image profile, compose guest access material, and initiate VM reinstallation.
+     *
+     * @param  array<string, mixed>|null  $cloudInit
+     *
+     * @throws ValidationException
+     */
+    private function reinstallWithAccess(
+        VirtualMachine $vm,
+        ?string $osImage,
+        ?array $cloudInit,
+        ?VmActionDTO $dto,
+    ): ?string {
+        if ($vm->host_id === null) {
+            throw ValidationException::withMessages([
+                'host_id' => [__('messages.host.not_active_or_available')],
+            ]);
+        }
+
+        $host = $vm->host ?? Host::find($vm->host_id);
+        if ($host === null || ! $host->is_active) {
+            throw ValidationException::withMessages([
+                'host_id' => [__('messages.host.not_active_or_available')],
+            ]);
+        }
+
+        $targetOsImage = ($osImage !== null && $osImage !== '') ? $osImage : $vm->os_image;
+        $allowedImage = Image::query()
+            ->where('name', $targetOsImage)
+            ->where('enabled', true)
+            ->first();
+
+        if ($allowedImage === null) {
+            throw ValidationException::withMessages([
+                'os_image' => ['The selected image is not in the allowlist or is disabled.'],
+            ]);
+        }
+
+        if ($vm->instance_type === 'container' && $allowedImage->os_type !== 'linux') {
+            throw ValidationException::withMessages([
+                'os_image' => ['Containers (LXC) can only run Linux operating system images.'],
+            ]);
+        }
+
+        $normalizedCloudInit = $this->normalizeCloudInitPayload($cloudInit);
+        $effectiveCloudInit = $normalizedCloudInit ?? $vm->cloud_init;
+        $hasTenantCloudInit = is_array($effectiveCloudInit) && array_filter(
+            $effectiveCloudInit,
+            static fn (mixed $value): bool => $value !== null && $value !== ''
+        ) !== [];
+        $tenantUserData = is_array($effectiveCloudInit)
+            && isset($effectiveCloudInit['user-data'])
+            && is_string($effectiveCloudInit['user-data'])
+            && $effectiveCloudInit['user-data'] !== ''
+            ? $effectiveCloudInit['user-data']
+            : null;
+
+        $vm->loadMissing(['ipv4Allocation.pool', 'ipv6Allocation.pool']);
+        $profileValidator = app(ImageProfileValidator::class);
+        $profile = $profileValidator->validateProfileForCreation(
+            $allowedImage,
+            $vm->instance_type,
+            $vm->ipv4Allocation?->pool,
+            $vm->ipv6Allocation?->pool,
+            $hasTenantCloudInit,
+        );
+
+        $rawPasswordMode = $dto?->passwordMode;
+        $passwordMode = ($rawPasswordMode !== null && $rawPasswordMode !== '')
+            ? $rawPasswordMode
+            : 'generate';
+
+        if (! in_array($passwordMode, ['generate', 'custom', 'none'], true)) {
+            throw ValidationException::withMessages([
+                'password_mode' => ['The selected password_mode is invalid.'],
+            ]);
+        }
+
+        $rawPassword = $dto?->password;
+        if ($passwordMode === 'custom') {
+            if (! is_string($rawPassword) || $rawPassword === '') {
+                throw ValidationException::withMessages([
+                    'password' => ['The password field is required when password_mode is custom.'],
+                ]);
+            }
+
+            $passwordLength = mb_strlen($rawPassword);
+            if ($passwordLength < 12 || $passwordLength > 128) {
+                throw ValidationException::withMessages([
+                    'password' => ['The password field must be between 12 and 128 characters.'],
+                ]);
+            }
+        }
+
+        $sshKeyIds = $dto !== null ? $dto->sshKeyIds : [];
+        $profileValidator->validateAccessRequestOptions($profile, $sshKeyIds, $passwordMode);
+
+        /** @var list<string> $sshPublicKeys */
+        $sshPublicKeys = [];
+        if ($sshKeyIds !== []) {
+            $sshKeyModels = SshKey::query()
+                ->where('user_id', $vm->user_id)
+                ->whereIn('id', $sshKeyIds)
+                ->orderBy('id')
+                ->get(['id', 'public_key']);
+
+            if ($sshKeyModels->count() !== count($sshKeyIds)) {
+                throw ValidationException::withMessages([
+                    'ssh_key_ids' => ['One or more selected SSH keys do not belong to the virtual machine owner.'],
+                ]);
+            }
+
+            foreach ($sshKeyModels as $sshKeyModel) {
+                if ($sshKeyModel->public_key !== '') {
+                    $sshPublicKeys[] = $sshKeyModel->public_key;
+                }
+            }
+        }
+
+        $accessMethod = $profile->initialAccessMethod();
+        $defaultUser = $profile->default_user;
+
+        $hasher = app(GuestPasswordHasher::class);
+        $generatedPassword = null;
+        $hashedPassword = null;
+
+        if ($passwordMode === 'generate') {
+            $generatedPassword = $hasher->generatePlaintext();
+            $hashedPassword = $hasher->hash($generatedPassword);
+        } elseif ($passwordMode === 'custom') {
+            $hashedPassword = $hasher->hash(Cast::string($rawPassword));
+        }
+
+        /** @var list<string> $warnings */
+        $warnings = [];
+        if ($tenantUserData !== null || $accessMethod === 'cloud_init') {
+            $osAdapter = app(GuestOsResolver::class)->resolve($allowedImage);
+            $sshInstallSpec = $profile->ssh_server === SshServerMode::Install
+                ? $osAdapter->sshInstallSpec()
+                : null;
+
+            $composed = app(CloudConfigComposer::class)->compose(
+                tenantUserData: $tenantUserData,
+                accessMethod: $accessMethod,
+                defaultUser: $defaultUser,
+                hashedPassword: $hashedPassword,
+                sshPublicKeys: $sshPublicKeys,
+                sshInstallSpec: $sshInstallSpec,
+                osAdapter: $osAdapter,
+                instanceType: $vm->instance_type,
+            );
+            $warnings = $composed->warnings;
+        }
+
+        $shouldDispatch = false;
+
+        Cache::lock("vm:{$vm->id}", 30)->block(10, function () use (
+            $vm,
+            $targetOsImage,
+            $normalizedCloudInit,
+            $accessMethod,
+            $defaultUser,
+            $warnings,
+            $sshKeyIds,
+            $hashedPassword,
+            $passwordMode,
+            &$shouldDispatch,
+        ): void {
+            $vm->refresh();
+
+            if (! $this->canPerformAction($vm, 'reinstall')) {
+                $this->denyInvalidStateTransition($vm, 'reinstall');
+            }
+
+            DB::transaction(function () use (
+                $vm,
+                $targetOsImage,
+                $normalizedCloudInit,
+                $accessMethod,
+                $defaultUser,
+                $warnings,
+                $sshKeyIds,
+                $hashedPassword,
+                $passwordMode,
+                &$shouldDispatch,
+            ): void {
+                if ($normalizedCloudInit !== null) {
+                    $vm->cloud_init = $normalizedCloudInit;
+                }
+
+                $rawRevision = $vm->getAttribute('credential_revision');
+                $currentRevision = is_numeric($rawRevision) && (int) $rawRevision > 0 ? (int) $rawRevision : 1;
+
+                $vm->access_method = AccessMethod::from($accessMethod);
+                $vm->access_status = AccessStatus::Pending;
+                $vm->access_progress = null;
+                $vm->access_error = null;
+                $vm->access_applied_at = null;
+                $vm->access_warnings = $warnings !== [] ? $warnings : null;
+                $vm->default_user = $defaultUser;
+                $vm->credential_revision = $currentRevision + 1;
+                $vm->status->transitionTo(Provisioning::class);
+                $vm->save();
+
+                $vm->sshKeys()->sync($sshKeyIds);
+
+                if ($hashedPassword !== null) {
+                    AccessProvision::query()->create([
+                        'vm_id' => $vm->id,
+                        'credential_revision' => $vm->credential_revision,
+                        'hashed_password' => $hashedPassword,
+                        'expires_at' => now()->addMinutes(Cast::int(config('provisioning.access_material_ttl_minutes', 30), 30)),
+                    ]);
+                }
+
+                $this->logger()->record(new AuditEntry(
+                    action: AuditAction::VmReinstallRequested,
+                    outcome: AuditOutcome::Success,
+                    subject: $vm,
+                    tenantUserId: $vm->user_id,
+                    visibility: 'tenant',
+                    context: [
+                        'os_image' => $targetOsImage,
+                        'access_method' => $accessMethod,
+                        'credential_revision' => $vm->credential_revision,
+                        'password_mode' => $passwordMode,
+                        'ssh_key_count' => count($sshKeyIds),
+                    ],
+                ));
+
+                $shouldDispatch = true;
+            });
+        });
+
+        // Dispatch outside the per-VM lock so synchronous queue execution does not deadlock on Cache::lock.
+        if ($shouldDispatch) {
+            ReinstallVmJob::dispatch($vm->id, $osImage)->afterCommit();
+        }
+
+        return $generatedPassword;
+    }
+
+    /**
+     * Normalize a cloud-init payload array to string-keyed entries when provided.
+     *
+     * @param  array<string, mixed>|null  $cloudInit
+     * @return array<string, mixed>|null
+     */
+    private function normalizeCloudInitPayload(?array $cloudInit): ?array
+    {
+        if ($cloudInit === null) {
+            return null;
+        }
+
+        /** @var array<string, mixed> $normalized */
+        $normalized = [];
+        foreach ($cloudInit as $key => $value) {
+            $normalized[(string) $key] = $value;
+        }
+
+        return $normalized;
     }
 
     /**
@@ -328,6 +561,8 @@ class VmLifecycleService
                 }
 
                 $this->ipManagementService->releaseIp($vm);
+
+                app(AccessMaterialProvider::class)->clearForVm($vm->id);
 
                 if ($hypervisorError !== null && $vm->host_id !== null) {
                     DriftReport::create([

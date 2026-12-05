@@ -22,7 +22,7 @@ The following surfaces constitute the **Ognivo 1.0.0 Public Extension Surface** 
 5. **External Integration & Wire Protocols:**
    - Webhook headers (`X-Ognivo-Signature`, `X-Ognivo-Event`, `X-Ognivo-Delivery`), HMAC-SHA256 signature calculation, and `/api/v1/webhooks` API.
    - Service token `srv_` format, SHA-256 storage, `actor_type = 'system'` audit attribution, and `/api/v1/service-tokens` API.
-   - `Idempotency-Key` behavior (`X-Idempotent-Replay: true`, `409 Conflict`, `422 Unprocessable Entity`).
+   - `Idempotency-Key` behavior (`X-Idempotent-Replay: true`, `409 Conflict`, `422 Unprocessable Entity`). Secret-bearing endpoints redact one-time fields (`null` on replay) and add `"password_already_revealed": true` on replay while preserving these frozen wire semantics.
 
 Extensions targeting `ognivo_version_constraint: "^1.0"` can rely on backward compatibility across all `1.x` releases.
 

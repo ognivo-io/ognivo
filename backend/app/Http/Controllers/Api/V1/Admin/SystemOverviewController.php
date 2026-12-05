@@ -73,6 +73,9 @@ final class SystemOverviewController extends Controller
         if ($dto->allowContainers !== null) {
             $this->overviewService->setContainerEnabled($dto->allowContainers);
         }
+        if ($dto->allowTenantCloudInit !== null) {
+            $this->overviewService->setTenantCloudInitAllowed($dto->allowTenantCloudInit);
+        }
         if ($dto->frontendUrl !== null) {
             $this->overviewService->setFrontendUrl($dto->frontendUrl);
         }
@@ -110,6 +113,7 @@ final class SystemOverviewController extends Controller
      *     registration_enabled: bool,
      *     allow_virtual_machines: bool,
      *     allow_containers: bool,
+     *     allow_tenant_cloud_init: bool,
      *     frontend_url: string,
      *     smtp: array{
      *         enabled: bool,
@@ -133,6 +137,7 @@ final class SystemOverviewController extends Controller
             'registration_enabled' => $this->overviewService->isRegistrationEnabled(),
             'allow_virtual_machines' => $this->overviewService->isVmEnabled(),
             'allow_containers' => $this->overviewService->isContainerEnabled(),
+            'allow_tenant_cloud_init' => $this->overviewService->isTenantCloudInitAllowed(),
             'frontend_url' => $this->overviewService->getFrontendUrl(),
             'smtp' => $this->overviewService->getSmtpSettings(),
             'metrics_enabled' => $this->overviewService->isMetricsEnabled(),

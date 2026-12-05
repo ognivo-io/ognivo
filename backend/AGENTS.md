@@ -38,7 +38,7 @@ HTTP Request (/api/*)
 
 ```text
 app/
-├── Audit/                            # Tamper-evident audit subsystem (AuditLogger, AuditContext, AuditAction, AuditOutcome, AuditEntry, AuditRedactor, Auditable, AuditConfigValidator, RestoreAuditContext trait)
+├── Audit/                            # Tamper-evident audit subsystem (AuditLogger, AuditContext, AuditAction, AuditOutcome, AuditEntry, AuditRedactor, Auditable, AuditConfigValidator)
 ├── Console/Commands/                 # Artisan CLI commands (admin:create, app:check-production-config, app:reencrypt-secrets, incus:generate-cert, incus:listen, snapshots:sync, vm:reconcile, vm:sweep-stale-provisioning, hosts:sync-resources, hosts:backfill-pins, hypervisor:cleanup-cert-keys, audit:grants|seal|verify|prune|pseudonymise)
 ├── Contracts/                        # Core service interfaces (BackupTargetInterface, BillingProviderInterface, DnsProviderInterface, NotificationChannelInterface, VpsPlanChangeAuthorizerInterface, VpsProvisioningAuthorizerInterface) + Contracts/Data/ (@experimental authorization request/result payloads)
 ├── DTO/                              # Strictly final readonly *DTO classes grouped by domain (Audit, Auth, Host, Hypervisor, Network, Quota, System, User, Vm)
@@ -50,7 +50,7 @@ app/
 │   ├── Middleware/                   # SetAuditContext, SetImpersonationContext, ForbidImpersonationActions, EnsureUserIsActive, EnsureUserIsAdmin, SetLocaleMiddleware
 │   ├── Requests/                     # FormRequest validation classes grouped by domain
 │   └── Resources/                    # API serialization resources (strictly separating tenant vs. admin views)
-├── Jobs/                             # Queued async jobs (ProvisionVmJob, ExecuteVmActionJob, ReinstallVmJob, Create/Delete/RestoreSnapshotJob, Delete/SuspendUserWorkloadsJob, WarnExpiringPanelCertificateJob); jobs dispatched from HTTP use the RestoreAuditContext trait
+├── Jobs/                             # Queued async jobs (ProvisionVmJob, ExecuteVmActionJob, ReinstallVmJob, Create/Delete/RestoreSnapshotJob, Delete/SuspendUserWorkloadsJob, WarnExpiringPanelCertificateJob); audit context propagates automatically via Queue::createPayloadUsing and Queue::before in AppServiceProvider
 ├── Listeners/                        # Event listeners (AuditLockoutListener, VmStateChangedListener, SyncUserQuotaToHypervisorProjectListener)
 ├── Mail/ & Notifications/            # Queued transactional emails & alerts
 ├── Models/                           # Eloquent models (VirtualMachine, Host, Image, IpPool, IpAllocation, VmSnapshot, QuotaGroup, UserQuota, PanelCertificate, DriftReport, SystemSetting, AuditLog, AuditSeal, User)
@@ -98,9 +98,15 @@ app/
     - Multi-step async provisioning failures must roll back reserved resources via `ProvisioningCompensator`.
 5. **Tamper-Evident Audit Logging:**
     - All state-mutating or security-sensitive operations must record an `AuditEntry` via `AuditLogger`.
-    - Queued jobs dispatched from HTTP requests must use the `RestoreAuditContext` trait so actor, impersonator, IP, and request correlation IDs propagate into background workers.
+    - Audit context (actor, impersonator, IP, and request correlation IDs) propagates automatically into queued background jobs via `Queue::createPayloadUsing` and `Queue::before` in `AppServiceProvider`.
     - Respect the dual-connection model (`audit` connection for `INSERT`/`SELECT`, `audit_maintenance` for scheduled pruning/pseudonymisation). Never issue `UPDATE` or `DELETE` queries on `AuditLog` from application code.
-6. **Documentation:**
+6. **Identifier-Only Queued Jobs:**
+    - Jobs must accept scalar IDs (`int $vmId`), never Eloquent models or secrets, and `failed()` handlers must log sanitized error codes and exception class names rather than raw exception objects or messages.
+7. **One-Time Secret Responses & Idempotency:**
+    - Any mutating route returning a one-time secret must attach `idempotency:redact=<field>` so `IdempotencyMiddleware` redacts the field prior to storage and sets `password_already_revealed: true` on replay.
+8. **Secret-Leak Testing:**
+    - Any test suite covering guest credentials or secrets must assert zero leaks across logs, `audit_logs`, `failed_jobs`, `idempotency_keys`, and queues/Redis using `Tests\Support\SecretLeakHarness`.
+9. **Documentation:**
     - When you add an environment variable, add it to `.env.development.example` and `.env.production.example` and to `docs/operations/configuration.md`. When you add an Artisan command or a scheduled task, update `docs/operations/commands.md`.
 
 ---

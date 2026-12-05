@@ -15,6 +15,7 @@ export interface AdminSettingsFormValues {
   registrationEnabled: boolean;
   allowVm: boolean;
   allowContainers: boolean;
+  allowTenantCloudInit: boolean;
   frontendUrl: string;
   smtpEnabled: boolean;
   smtpHost: string;
@@ -56,6 +57,7 @@ export function buildAdminSettingsPayload(values: AdminSettingsFormValues) {
     registration_enabled: values.registrationEnabled,
     allow_virtual_machines: values.allowVm,
     allow_containers: values.allowContainers,
+    allow_tenant_cloud_init: values.allowTenantCloudInit,
     frontend_url: values.frontendUrl.trim() || undefined,
     smtp: {
       enabled: values.smtpEnabled,

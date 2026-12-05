@@ -4,9 +4,15 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Enums\Image\CapabilitiesSource;
+use App\Enums\Image\SshServerMode;
+use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
+use App\Enums\Vm\AccessMethod;
+use App\Exceptions\ImageCloudInitRequiredException;
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\ImageTypeProfile;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
@@ -14,6 +20,7 @@ use App\Models\VirtualMachine;
 use App\Services\Hypervisor\InstanceSpecBuilder;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use RuntimeException;
 use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
@@ -292,10 +299,10 @@ final class InstanceSpecBuilderTest extends TestCase
         $bridgedPool = IpPool::create([
             'host_id' => $this->host->id,
             'name' => 'Bridged LAN Pool',
-            'cidr' => '10.241.79.0/24',
-            'first_usable' => '10.241.79.10',
-            'last_usable' => '10.241.79.200',
-            'gateway' => '10.241.79.1',
+            'cidr' => '198.51.100.0/24',
+            'first_usable' => '198.51.100.10',
+            'last_usable' => '198.51.100.200',
+            'gateway' => '198.51.100.1',
             'network_mode' => 'bridged',
             'parent_interface' => 'incusbr0',
             'dns_servers' => ['1.1.1.1'],
@@ -312,13 +319,13 @@ final class InstanceSpecBuilderTest extends TestCase
             'ram_mb' => 2048,
             'disk_gb' => 20,
             'os_image' => 'ubuntu/24.04',
-            'ipv4_address' => '10.241.79.50',
+            'ipv4_address' => '198.51.100.50',
         ]);
 
         $allocBridged = IpAllocation::create([
             'pool_id' => $bridgedPool->id,
-            'address' => inet_pton('10.241.79.50'),
-            'ip_string' => '10.241.79.50',
+            'address' => inet_pton('198.51.100.50'),
+            'ip_string' => '198.51.100.50',
             'virtual_machine_id' => $vmBridged->id,
             'user_id' => $this->user->id,
             'mac_address' => '02:54:0a:f1:4f:32',
@@ -340,11 +347,65 @@ final class InstanceSpecBuilderTest extends TestCase
         $this->assertStringContainsString('match:', $bridgedNetplan);
         $this->assertSame('02:54:0a:f1:4f:32', $bridgedParsed['network']['ethernets']['eth0']['match']['macaddress']);
         $this->assertStringContainsString('set-name: eth0', $bridgedNetplan);
-        $this->assertStringContainsString('- 10.241.79.50/24', $bridgedNetplan);
+        $this->assertStringContainsString('- 198.51.100.50/24', $bridgedNetplan);
         $this->assertStringContainsString('to: 0.0.0.0/0', $bridgedNetplan);
-        $this->assertStringContainsString('via: 10.241.79.1', $bridgedNetplan);
+        $this->assertStringContainsString('via: 198.51.100.1', $bridgedNetplan);
         $this->assertStringContainsString('nameservers:', $bridgedNetplan);
-        $this->assertSame('ubuntu/24.04/cloud', $bridgedSpec['source']['alias']);
+        $this->assertSame('ubuntu/24.04', $bridgedSpec['source']['alias']);
+
+        // Routed container with has_cloud_init=true uses cloud_init_alias_override so cloud-init applies routed network config
+        $debian13 = Image::create([
+            'name' => 'debian/13',
+            'source' => 'https://images.linuxcontainers.org',
+            'protocol' => 'simplestreams',
+            'os_type' => 'linux',
+            'enabled' => true,
+        ]);
+        ImageTypeProfile::create([
+            'image_id' => $debian13->id,
+            'instance_type' => 'container',
+            'has_cloud_init' => true,
+            'cloud_init_alias_override' => 'debian/13/cloud',
+            'has_agent' => false,
+            'agent_requires_cdrom' => false,
+            'ssh_server' => SshServerMode::Install,
+            'default_user' => 'debian',
+            'capabilities_source' => CapabilitiesSource::Discovered,
+        ]);
+        $routedPool = IpPool::create([
+            'host_id' => $this->host->id,
+            'name' => 'Routed Container Pool',
+            'cidr' => '192.168.100.0/24',
+            'first_usable' => '192.168.100.10',
+            'last_usable' => '192.168.100.250',
+            'network_mode' => 'routed',
+            'parent_interface' => 'eth0',
+        ]);
+        $debianContainer = VirtualMachine::create([
+            'user_id' => $this->user->id,
+            'host_id' => $this->host->id,
+            'name' => 'debian-lxc-routed',
+            'incus_project' => 'default',
+            'instance_type' => 'container',
+            'status' => 'provisioning',
+            'cpu_cores' => 1,
+            'ram_mb' => 512,
+            'disk_gb' => 10,
+            'os_image' => 'debian/13',
+            'access_method' => AccessMethod::Exec,
+        ]);
+        $routedAlloc = IpAllocation::create([
+            'pool_id' => $routedPool->id,
+            'address' => inet_pton('192.168.100.200'),
+            'ip_string' => '192.168.100.200',
+            'virtual_machine_id' => $debianContainer->id,
+            'user_id' => $this->user->id,
+            'mac_address' => '02:54:5e:f5:fc:6e',
+            'status' => IpAllocationStatus::Allocated,
+            'allocated_at' => now(),
+        ]);
+        $routedContainerSpec = $this->builder->build($debianContainer, $routedAlloc, 'default', ['eth0']);
+        $this->assertSame('debian/13/cloud', $routedContainerSpec['source']['alias']);
 
         // Macvlan pool with configured parent_interface 'eno1' present on host ['docker0', 'eno1', 'incusbr0']
         $macvlanPool = IpPool::create([
@@ -390,7 +451,7 @@ final class InstanceSpecBuilderTest extends TestCase
         ], $macvlanSpec['devices']['agent']);
         $this->assertSame('macvlan', $macvlanSpec['devices']['eth0']['nictype']);
         $this->assertSame('eno1', $macvlanSpec['devices']['eth0']['parent']);
-        $this->assertSame('ubuntu/24.04/cloud', $macvlanSpec['source']['alias']);
+        $this->assertSame('ubuntu/24.04', $macvlanSpec['source']['alias']);
         $macvlanNetplan = $macvlanSpec['config']['cloud-init.network-config'];
         $macvlanParsed = Yaml::parse($macvlanNetplan);
         $this->assertStringContainsString('match:', $macvlanNetplan);
@@ -799,7 +860,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $this->assertArrayNotHasKey('cloud-init.vendor-data', $vmSpec['config']);
     }
 
-    public function test_resolve_image_alias_appends_cloud_for_single_segment_aliases_like_archlinux(): void
+    public function test_resolve_image_alias_does_not_blindly_append_cloud_suffix(): void
     {
         $archImage = Image::firstOrCreate(
             ['name' => 'archlinux'],
@@ -811,12 +872,23 @@ final class InstanceSpecBuilderTest extends TestCase
             ]
         );
 
-        $this->assertSame('archlinux/cloud', $this->builder->resolveImageAlias($archImage, true));
-        $this->assertSame('archlinux', $this->builder->resolveImageAlias($archImage, false));
-        $this->assertSame('ubuntu/24.04/cloud', $this->builder->resolveImageAlias($this->ubuntuImage, true));
+        ImageTypeProfile::create([
+            'image_id' => $archImage->id,
+            'instance_type' => 'virtual-machine',
+            'has_cloud_init' => true,
+            'cloud_init_alias_override' => null,
+            'has_agent' => true,
+            'agent_requires_cdrom' => false,
+            'ssh_server' => SshServerMode::Install,
+            'default_user' => 'arch',
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
 
-        $archCloudImage = Image::firstOrCreate(
-            ['name' => 'archlinux/cloud'],
+        $this->assertSame('archlinux', $this->builder->resolveImageAlias($archImage, true, 'virtual-machine'));
+        $this->assertSame('archlinux', $this->builder->resolveImageAlias($archImage, false, 'virtual-machine'));
+
+        $debianImage = Image::firstOrCreate(
+            ['name' => 'images:debian/12'],
             [
                 'source' => 'https://images.linuxcontainers.org',
                 'protocol' => 'simplestreams',
@@ -825,8 +897,26 @@ final class InstanceSpecBuilderTest extends TestCase
             ]
         );
 
-        $archDefaultImage = Image::firstOrCreate(
-            ['name' => 'archlinux/default'],
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $debianImage->id, 'instance_type' => 'virtual-machine'],
+            [
+                'has_cloud_init' => true,
+                'cloud_init_alias_override' => null,
+                'has_agent' => true,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'debian',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
+
+        $this->assertSame('debian/12', $this->builder->resolveImageAlias($debianImage, true, 'virtual-machine'));
+    }
+
+    public function test_resolve_image_alias_applies_cloud_init_alias_override_only_when_cloud_init_required(): void
+    {
+        $archImage = Image::firstOrCreate(
+            ['name' => 'images:archlinux'],
             [
                 'source' => 'https://images.linuxcontainers.org',
                 'protocol' => 'simplestreams',
@@ -835,8 +925,159 @@ final class InstanceSpecBuilderTest extends TestCase
             ]
         );
 
-        $this->assertSame('archlinux/cloud', $this->builder->resolveImageAlias($archCloudImage, true));
-        $this->assertSame('archlinux/default', $this->builder->resolveImageAlias($archDefaultImage, true));
+        ImageTypeProfile::create([
+            'image_id' => $archImage->id,
+            'instance_type' => 'virtual-machine',
+            'has_cloud_init' => true,
+            'cloud_init_alias_override' => 'images:archlinux/cloud',
+            'has_agent' => true,
+            'agent_requires_cdrom' => false,
+            'ssh_server' => SshServerMode::Install,
+            'default_user' => 'arch',
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
+
+        $this->assertSame('archlinux/cloud', $this->builder->resolveImageAlias($archImage, true, 'virtual-machine'));
+        $this->assertSame('archlinux', $this->builder->resolveImageAlias($archImage, false, 'virtual-machine'));
+        $this->assertSame('ubuntu/24.04/cloud', $this->builder->resolveImageAlias($this->ubuntuImage, true, 'virtual-machine'));
+        $this->assertSame('ubuntu/24.04', $this->builder->resolveImageAlias($this->ubuntuImage, false, 'virtual-machine'));
+    }
+
+    public function test_resolve_image_alias_throws_image_cloud_init_required_exception_when_unsupported(): void
+    {
+        $alpineImage = Image::firstOrCreate(
+            ['name' => 'images:alpine/3.21'],
+            [
+                'source' => 'https://images.linuxcontainers.org',
+                'protocol' => 'simplestreams',
+                'os_type' => 'linux',
+                'enabled' => true,
+            ]
+        );
+
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $alpineImage->id, 'instance_type' => 'virtual-machine'],
+            [
+                'has_cloud_init' => false,
+                'cloud_init_alias_override' => null,
+                'has_agent' => true,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'root',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
+
+        try {
+            $this->builder->resolveImageAlias($alpineImage, true, 'virtual-machine');
+            $this->fail('Expected ImageCloudInitRequiredException when has_cloud_init is false.');
+        } catch (ImageCloudInitRequiredException $e) {
+            $this->assertSame(422, $e->getCode());
+            $this->assertStringContainsString('images:alpine/3.21', $e->getMessage());
+            $this->assertStringContainsString('virtual-machine', $e->getMessage());
+
+            $response = $e->render(Request::create('/'));
+            $this->assertSame(422, $response->getStatusCode());
+            $data = $response->getData(true);
+            $this->assertSame('IMAGE_CLOUD_INIT_REQUIRED', $data['code'] ?? null);
+            $this->assertSame([$e->getMessage()], $data['errors']['os_image'] ?? null);
+        }
+    }
+
+    public function test_build_throws_image_cloud_init_required_exception_for_routed_vm_and_manual_pool_without_cloud_init(): void
+    {
+        $alpineImage = Image::firstOrCreate(
+            ['name' => 'images:alpine/3.21'],
+            [
+                'source' => 'https://images.linuxcontainers.org',
+                'protocol' => 'simplestreams',
+                'os_type' => 'linux',
+                'enabled' => true,
+            ]
+        );
+        $alpineImage->hosts()->syncWithoutDetaching([$this->host->id]);
+
+        $routedPool = IpPool::create([
+            'host_id' => $this->host->id,
+            'name' => 'Alpine No CloudInit Routed Pool',
+            'cidr' => '203.0.113.0/24',
+            'first_usable' => '203.0.113.10',
+            'last_usable' => '203.0.113.50',
+            'network_mode' => 'routed',
+            'parent_interface' => 'bond0',
+        ]);
+
+        $routedVm = VirtualMachine::create([
+            'user_id' => $this->user->id,
+            'host_id' => $this->host->id,
+            'name' => 'vm-alpine-no-ci-routed',
+            'incus_project' => 'default',
+            'instance_type' => 'virtual-machine',
+            'status' => 'provisioning',
+            'network_status' => NetworkStatus::Assigned,
+            'cpu_cores' => 2,
+            'ram_mb' => 2048,
+            'disk_gb' => 20,
+            'os_image' => 'images:alpine/3.21',
+            'ipv4_address' => '203.0.113.49',
+        ]);
+
+        $routedAlloc = IpAllocation::create([
+            'pool_id' => $routedPool->id,
+            'address' => inet_pton('203.0.113.49'),
+            'ip_string' => '203.0.113.49',
+            'virtual_machine_id' => $routedVm->id,
+            'user_id' => $this->user->id,
+            'mac_address' => '02:54:cb:00:71:31',
+            'status' => 'allocated',
+            'allocated_at' => now(),
+        ]);
+
+        try {
+            $this->builder->build($routedVm, $routedAlloc);
+            $this->fail('Expected ImageCloudInitRequiredException for routed VM using image with has_cloud_init=false.');
+        } catch (ImageCloudInitRequiredException $e) {
+            $this->assertSame(422, $e->getCode());
+        }
+
+        $manualPool = IpPool::create([
+            'host_id' => $this->host->id,
+            'name' => 'Alpine No CloudInit Manual Pool',
+            'cidr' => '198.51.100.0/24',
+            'first_usable' => '198.51.100.10',
+            'last_usable' => '198.51.100.50',
+            'network_mode' => 'manual',
+            'parent_interface' => '',
+        ]);
+
+        $manualContainer = VirtualMachine::create([
+            'user_id' => $this->user->id,
+            'host_id' => $this->host->id,
+            'name' => 'ct-alpine-no-ci-manual',
+            'incus_project' => 'default',
+            'instance_type' => 'container',
+            'status' => 'provisioning',
+            'network_status' => NetworkStatus::Assigned,
+            'cpu_cores' => 1,
+            'ram_mb' => 1024,
+            'disk_gb' => 10,
+            'os_image' => 'images:alpine/3.21',
+            'ipv4_address' => '198.51.100.15',
+        ]);
+
+        $manualAlloc = IpAllocation::create([
+            'pool_id' => $manualPool->id,
+            'address' => inet_pton('198.51.100.15'),
+            'ip_string' => '198.51.100.15',
+            'virtual_machine_id' => $manualContainer->id,
+            'user_id' => $this->user->id,
+            'status' => 'allocated',
+            'allocated_at' => now(),
+        ]);
+
+        $this->expectException(ImageCloudInitRequiredException::class);
+
+        $this->builder->build($manualContainer, $manualAlloc);
     }
 
     public function test_build_bsd_virtual_machine_spec_overrides_eth0_attaches_cloud_init_disk_and_resolves_cloud_alias(): void
@@ -851,6 +1092,19 @@ final class InstanceSpecBuilderTest extends TestCase
             ]
         );
         $bsdImage->hosts()->syncWithoutDetaching([$this->host->id]);
+
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $bsdImage->id, 'instance_type' => 'virtual-machine'],
+            [
+                'has_cloud_init' => true,
+                'cloud_init_alias_override' => 'freebsd/15.1/cloud',
+                'has_agent' => true,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'freebsd',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
 
         $pool = IpPool::create([
             'host_id' => $this->host->id,

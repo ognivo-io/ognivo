@@ -20,6 +20,7 @@ it('creates an idempotency key record with expected attributes and casts', funct
         'response_status' => 201,
         'response_headers' => ['Content-Type' => ['application/json']],
         'response_body' => '{"id":1}',
+        'secrets_redacted' => true,
         'locked_at' => $lockedAt,
         'expires_at' => $expiresAt,
     ]);
@@ -33,6 +34,7 @@ it('creates an idempotency key record with expected attributes and casts', funct
         ->and($fresh->response_status)->toBe(201)
         ->and($fresh->response_headers)->toBe(['Content-Type' => ['application/json']])
         ->and($fresh->response_body)->toBe('{"id":1}')
+        ->and($fresh->secrets_redacted)->toBeTrue()
         ->and($fresh->locked_at)->toBeInstanceOf(Carbon::class)
         ->and($fresh->locked_at?->equalTo($lockedAt))->toBeTrue()
         ->and($fresh->expires_at)->toBeInstanceOf(Carbon::class)
@@ -126,4 +128,18 @@ it('compares request checksums safely via matchesChecksum', function (): void {
     expect($record->matchesChecksum($expectedHash))->toBeTrue()
         ->and($record->matchesChecksum(hash('sha256', 'POST|/api/v1/vms|{"other":1}')))->toBeFalse()
         ->and($record->matchesChecksum('short'))->toBeFalse();
+});
+
+it('defaults secrets_redacted to false when omitted', function (): void {
+    $record = IdempotencyKey::query()->create([
+        'key' => 'default-redacted-key',
+        'request_hash' => hash('sha256', 'POST|/api/v1/vms|{}'),
+        'expires_at' => Carbon::now()->addHour(),
+    ]);
+
+    $fresh = $record->fresh();
+    expect($fresh)->not->toBeNull();
+    assert($fresh instanceof IdempotencyKey);
+
+    expect($fresh->secrets_redacted)->toBeFalse();
 });

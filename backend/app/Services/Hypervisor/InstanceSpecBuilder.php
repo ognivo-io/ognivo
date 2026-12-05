@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor;
 
+use App\Enums\Image\SshServerMode;
 use App\Enums\IpAllocationStatus;
+use App\Enums\Vm\AccessMethod;
+use App\Exceptions\ImageCloudInitRequiredException;
 use App\Models\Image;
 use App\Models\IpAllocation;
 use App\Models\VirtualMachine;
+use App\Services\Access\AccessMaterialProvider;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\Support\Network\Cidr;
 use App\Support\Network\Exceptions\InvalidCidrException;
@@ -26,10 +30,19 @@ use RuntimeException;
  */
 class InstanceSpecBuilder
 {
+    protected readonly CloudConfigComposer $cloudConfigComposer;
+
+    protected readonly ?AccessMaterialProvider $accessMaterialProvider;
+
     public function __construct(
         protected readonly GuestOsResolver $guestOsResolver = new GuestOsResolver,
         protected readonly NicDeviceBuilder $nicDeviceBuilder = new NicDeviceBuilder,
-    ) {}
+        ?CloudConfigComposer $cloudConfigComposer = null,
+        ?AccessMaterialProvider $accessMaterialProvider = null,
+    ) {
+        $this->cloudConfigComposer = $cloudConfigComposer ?? new CloudConfigComposer;
+        $this->accessMaterialProvider = $accessMaterialProvider;
+    }
 
     /**
      * Build the instance creation payload for Incus/LXD REST API.
@@ -62,13 +75,12 @@ class InstanceSpecBuilder
         ], $osAdapter->extraInstanceConfig($vm->instance_type));
 
         $userData = $this->extractUserData($vm);
-        if ($userData !== null && $userData !== '') {
-            $config['cloud-init.user-data'] = $userData;
-        }
 
         $allocations = $this->resolveAllocations($vm, $allocation);
         $networkMode = $this->assertConsistentAttachment($allocations);
         $isManual = ($networkMode === 'manual');
+        $effectiveMode = null;
+        $profile = $image->profileForType($vm->instance_type);
 
         $devices = array_merge([
             'root' => [
@@ -78,6 +90,17 @@ class InstanceSpecBuilder
                 'size' => sprintf('%dGiB', $vm->disk_gb),
             ],
         ], $osAdapter->extraDevices($vm->instance_type));
+
+        if ($vm->instance_type === 'virtual-machine' && $profile?->agent_requires_cdrom === true && ! isset($devices['agent'])) {
+            $devices['agent'] = [
+                'type' => 'disk',
+                'source' => 'agent:config',
+            ];
+        }
+
+        $dnsServers = [];
+        $ipv6 = null;
+        $guestAddresses = [];
 
         if (! $isManual) {
             $primaryAllocation = $allocations[4] ?? $allocations[6] ?? null;
@@ -115,31 +138,81 @@ class InstanceSpecBuilder
                 if ($networkConfig !== null && $networkConfig !== '') {
                     $config['cloud-init.network-config'] = $networkConfig;
                 }
-
-                if ($effectiveMode === 'routed') {
-                    $mergedUserData = $osAdapter->mergeRoutedUserData($userData, $vm->instance_type, $ipv6);
-                    if ($mergedUserData !== '') {
-                        $config['cloud-init.user-data'] = $mergedUserData;
-                    }
-                } elseif ($osAdapter->family() === 'bsd' && ! isset($config['cloud-init.user-data'])) {
-                    $config['cloud-init.user-data'] = "#cloud-config\nmanage_etc_hosts: true\n";
-                }
-            }
-
-            $vendorData = $osAdapter->buildVendorData($dnsServers, $vm->instance_type);
-            if ($vendorData !== null && $vendorData !== '') {
-                $config['cloud-init.vendor-data'] = $vendorData;
             }
         }
 
-        $requiresCloudInit = isset($config['cloud-init.user-data']) || isset($config['cloud-init.network-config']) || isset($config['cloud-init.vendor-data']);
+        $rawAccessMethod = $vm->getAttribute('access_method');
+        $accessMethod = $rawAccessMethod instanceof AccessMethod
+            ? $rawAccessMethod->value
+            : ($profile?->initialAccessMethod() ?? 'none');
+
+        $rawVmDefaultUser = $vm->default_user;
+        $rawProfileDefaultUser = $profile?->default_user;
+        $defaultUser = ($rawVmDefaultUser !== null && trim($rawVmDefaultUser) !== '')
+            ? trim($rawVmDefaultUser)
+            : (($rawProfileDefaultUser !== null && trim($rawProfileDefaultUser) !== '') ? trim($rawProfileDefaultUser) : null);
+
+        $hashedPassword = null;
+        $sshKeys = [];
+        $sshInstallSpec = null;
+
+        if ($accessMethod === 'cloud_init') {
+            $accessMaterialProvider = $this->accessMaterialProvider ?? app(AccessMaterialProvider::class);
+            $rawRevision = $vm->getAttribute('credential_revision');
+            $credentialRevision = is_int($rawRevision)
+                ? $rawRevision
+                : (is_numeric($rawRevision) ? (int) $rawRevision : null);
+            $hashedPassword = $accessMaterialProvider->getHashedPassword($vm->id, $credentialRevision);
+
+            /** @var list<string> $sshKeys */
+            $sshKeys = $vm->sshKeys()
+                ->pluck('public_key')
+                ->filter(static fn (mixed $key): bool => is_string($key) && trim($key) !== '')
+                ->values()
+                ->all();
+
+            $sshInstallSpec = ($profile?->ssh_server === SshServerMode::Install) ? $osAdapter->sshInstallSpec() : null;
+        }
+
+        $composed = $this->cloudConfigComposer->compose(
+            tenantUserData: $userData,
+            accessMethod: $accessMethod,
+            defaultUser: $defaultUser,
+            hashedPassword: $hashedPassword,
+            sshPublicKeys: $sshKeys,
+            sshInstallSpec: $sshInstallSpec,
+            osAdapter: $isManual ? null : $osAdapter,
+            instanceType: $vm->instance_type,
+            isRoutedMode: ! $isManual && $effectiveMode === 'routed',
+            ipv6Address: $ipv6,
+            dnsServers: $dnsServers,
+        );
+
+        if ($composed->userData !== null && $composed->userData !== '') {
+            $config['cloud-init.user-data'] = $composed->userData;
+        }
+
+        if ($composed->vendorData !== null && $composed->vendorData !== '') {
+            $config['cloud-init.vendor-data'] = $composed->vendorData;
+        }
+
+        if (! $isManual && $guestAddresses !== [] && $effectiveMode !== 'routed' && $osAdapter->family() === 'bsd' && ! isset($config['cloud-init.user-data'])) {
+            $config['cloud-init.user-data'] = "#cloud-config\nmanage_etc_hosts: true\n";
+        }
+
+        $requiresCloudInit = ($userData !== null && $userData !== '')
+            || ($composed->userData !== null && $composed->userData !== '')
+            || ($accessMethod === 'cloud_init')
+            || $isManual
+            || ($effectiveMode === 'routed' && ($profile?->has_cloud_init === true || $vm->instance_type === 'virtual-machine'))
+            || ($vm->instance_type === 'virtual-machine' && $profile !== null && ! $profile->canExec());
 
         $source = [
             'type' => 'image',
             'mode' => 'pull',
             'server' => $image->source,
             'protocol' => $image->protocol,
-            'alias' => $this->resolveImageAlias($image, $requiresCloudInit),
+            'alias' => $this->resolveImageAlias($image, $requiresCloudInit, $vm->instance_type),
         ];
 
         return [
@@ -152,32 +225,57 @@ class InstanceSpecBuilder
     }
 
     /**
-     * Normalize an image name/alias for hypervisor remote image servers.
-     * Strips CLI remote prefixes (e.g. 'images:ubuntu/24.04' -> 'ubuntu/24.04')
-     * and appends '/cloud' on LinuxContainers simplestreams when cloud-init configuration is present.
+     * Normalize an image name/alias for hypervisor remote image servers using its capability profile.
+     *
+     * Strips CLI remote prefixes (e.g. 'images:ubuntu/24.04' -> 'ubuntu/24.04') and applies the
+     * profile's cloud_init_alias_override when cloud-init is required. Never blindly appends '/cloud'.
+     *
+     * @throws ImageCloudInitRequiredException When cloud-init is required but the profile does not support it.
      */
-    public function resolveImageAlias(Image $image, bool $requiresCloudInit = false): string
-    {
-        $alias = trim($image->name);
+    public function resolveImageAlias(
+        Image $image,
+        bool $requiresCloudInit = false,
+        string $instanceType = 'virtual-machine',
+    ): string {
+        $alias = $this->stripRemotePrefix($image->name);
 
-        // Strip leading CLI remote prefix (e.g. 'images:', 'local:') when followed by a slash-separated path
-        if (preg_match('/^[a-z0-9_-]+:([a-z0-9_.-]+\/.+)$/i', $alias, $matches) === 1) {
-            $alias = $matches[1];
-        }
+        if ($requiresCloudInit) {
+            $profile = $image->profileForType($instanceType);
 
-        if (
-            $requiresCloudInit
-            && in_array($image->os_type, ['linux', 'bsd'], true)
-            && $image->protocol === 'simplestreams'
-            && str_contains($image->source, 'images.linuxcontainers.org')
-            && preg_match('/^[a-z0-9_.-]+(\/[a-z0-9_.-]+)?$/i', $alias) === 1
-            && ! str_ends_with($alias, '/cloud')
-            && ! str_ends_with($alias, '/default')
-        ) {
-            return $alias.'/cloud';
+            if ($profile !== null) {
+                if (! $profile->has_cloud_init) {
+                    throw new ImageCloudInitRequiredException(sprintf(
+                        "Image '%s' does not support cloud-init for type '%s'.",
+                        $image->name,
+                        $instanceType,
+                    ));
+                }
+
+                if ($profile->cloud_init_alias_override !== null && trim($profile->cloud_init_alias_override) !== '') {
+                    return $this->stripRemotePrefix($profile->cloud_init_alias_override);
+                }
+            }
         }
 
         return $alias;
+    }
+
+    /**
+     * Strip leading CLI remote prefixes (e.g. 'images:', 'local:') from an image alias.
+     */
+    private function stripRemotePrefix(string $alias): string
+    {
+        $trimmed = trim($alias);
+
+        if (preg_match('/^[a-z0-9_-]+:([a-z0-9_.-]+\/.+)$/i', $trimmed, $matches) === 1) {
+            return $matches[1];
+        }
+
+        if (preg_match('/^(?:images|local):(.+)$/i', $trimmed, $matches) === 1) {
+            return $matches[1];
+        }
+
+        return $trimmed;
     }
 
     /**

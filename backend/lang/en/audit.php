@@ -48,6 +48,8 @@ $actions = [
     'image.created' => 'OS image added to catalog',
     'image.updated' => 'OS image updated',
     'image.deleted' => 'OS image removed from catalog',
+    'image.profile.saved' => 'OS image capability profile saved',
+    'image.profile.deleted' => 'OS image capability profile deleted',
 
     'cert.generated' => 'Client certificate generated',
     'cert.rotated' => 'Client certificate rotated',
@@ -82,6 +84,15 @@ $actions = [
     'vps.plan_change.failed' => 'VPS plan change failed',
     'vps.plan_change.cancelled' => 'VPS plan change cancelled',
     'vps.plan_change.resolved' => 'VPS plan change manually resolved',
+
+    'ssh_key.created' => 'SSH public key added',
+    'ssh_key.deleted' => 'SSH public key deleted',
+
+    'instance.access.provisioned' => 'Instance access provisioned',
+    'instance.access.failed' => 'Instance access provisioning failed',
+    'instance.access.sshd_installed' => 'OpenSSH server installed inside instance',
+    'instance.access.password_reset' => 'Instance password reset',
+    'instance.access.ssh_keys_changed' => 'Instance SSH keys updated',
 ];
 
 $nested = [];

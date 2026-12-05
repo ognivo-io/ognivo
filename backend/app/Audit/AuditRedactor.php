@@ -17,6 +17,11 @@ final class AuditRedactor
     public const REDACTED_KEYS = [
         'password',
         'password_confirmation',
+        'hashed_passwd',
+        'passwd',
+        'generated_password',
+        'ssh_authorized_keys',
+        'chpasswd',
         'token',
         'trust_token',
         'private_key',

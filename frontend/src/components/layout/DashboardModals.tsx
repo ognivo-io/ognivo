@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import dynamic from "next/dynamic";
 import {
   User,
@@ -15,9 +15,14 @@ import { ConfirmModal, ConfirmVariant } from "@/components/ui/ConfirmModal";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { useDashboardModals } from "./useDashboardModals";
+import type { PasswordRevealData } from "@/components/vms/PasswordRevealModal";
 
 const CreateVmModal = dynamic(
   () => import("@/components/vms/CreateVmModal").then((mod) => mod.CreateVmModal),
+  { ssr: false }
+);
+const PasswordRevealModal = dynamic(
+  () => import("@/components/vms/PasswordRevealModal").then((mod) => mod.PasswordRevealModal),
   { ssr: false }
 );
 const ConsoleModal = dynamic(
@@ -162,6 +167,7 @@ export function DashboardModals(props: DashboardModalsProps) {
   const { t } = useI18n();
   const { toast } = useToast();
   const storeModals = useDashboardModals();
+  const [passwordRevealData, setPasswordRevealData] = useState<PasswordRevealData | null>(null);
 
   const {
     user,
@@ -237,6 +243,7 @@ export function DashboardModals(props: DashboardModalsProps) {
             toast.success("Instance provisioning started!");
             loadData();
           }}
+          onPasswordRevealed={setPasswordRevealData}
         />
       )}
 
@@ -261,6 +268,7 @@ export function DashboardModals(props: DashboardModalsProps) {
           onVmUpdated={(updatedVm) => {
             setDetailsVm({ ...detailsVm, vm: updatedVm });
           }}
+          onPasswordRevealed={setPasswordRevealData}
         />
       )}
 
@@ -423,6 +431,14 @@ export function DashboardModals(props: DashboardModalsProps) {
             setRegistrationEnabled(updated.registration_enabled);
             loadData();
           }}
+        />
+      )}
+
+      {/* One-Time Generated Password Reveal Modal */}
+      {passwordRevealData && (
+        <PasswordRevealModal
+          data={passwordRevealData}
+          onClose={() => setPasswordRevealData(null)}
         />
       )}
 

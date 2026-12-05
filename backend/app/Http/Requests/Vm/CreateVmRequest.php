@@ -5,13 +5,20 @@ declare(strict_types=1);
 namespace App\Http\Requests\Vm;
 
 use App\DTO\Vm\CreateVmDTO;
+use App\Models\Image;
+use App\Models\SystemSetting;
 use App\Models\User;
+use App\Models\VpsPlan;
+use App\Services\Hypervisor\CloudConfigComposer;
+use App\Services\ImageProfileValidator;
+use App\Support\Cast;
 use App\Support\Vps\ResourceBounds;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
+use InvalidArgumentException;
 
 /**
  * Form Request validating virtual machine provisioning payload.
@@ -87,6 +94,14 @@ final class CreateVmRequest extends FormRequest
             'host_id' => ['nullable', 'integer', 'exists:hosts,id'],
             'ip_families' => ['sometimes', 'array', 'min:1', 'max:2'],
             'ip_families.*' => ['required', 'integer', 'in:4,6', 'distinct'],
+            'ssh_key_ids' => ['sometimes', 'nullable', 'array', 'max:50'],
+            'ssh_key_ids.*' => [
+                'required',
+                'integer',
+                Rule::exists('ssh_keys', 'id')->where('user_id', $user->id),
+            ],
+            'password_mode' => ['sometimes', 'nullable', 'string', Rule::in(['generate', 'custom', 'none'])],
+            'password' => ['required_if:password_mode,custom', 'nullable', 'string', 'min:12', 'max:128'],
             'cloud_init' => ['nullable', 'array'],
             'cloud_init.user-data' => ['nullable', 'string'],
         ];
@@ -120,42 +135,146 @@ final class CreateVmRequest extends FormRequest
     }
 
     /**
-     * Reject custom resource override fields submitted by non-administrator users.
+     * Reject custom resource overrides for non-administrators and validate image capability profiles.
      */
     public function withValidator(Validator $validator): void
     {
-        $validator->after(function (): void {
+        $validator->after(function (Validator $validator): void {
             /** @var User|null $user */
             $user = $this->user();
-            if ($user === null || $user->hasRole('admin')) {
+            if ($user === null) {
                 return;
             }
 
-            $overrideFields = [];
-            foreach (self::OVERRIDE_FIELDS as $field) {
-                if ($this->exists($field)) {
-                    $overrideFields[] = $field;
+            $isAdmin = $user->hasRole('admin');
+            if (! $isAdmin) {
+                $overrideFields = [];
+                foreach (self::OVERRIDE_FIELDS as $field) {
+                    if ($this->exists($field)) {
+                        $overrideFields[] = $field;
+                    }
+                }
+
+                if ($overrideFields !== []) {
+                    $errors = [];
+                    foreach ($overrideFields as $field) {
+                        $errors[$field] = ['Custom resource fields are not allowed. Please select a VPS plan.'];
+                    }
+
+                    $exception = ValidationException::withMessages($errors);
+                    $exception->response = response()->json([
+                        'message' => 'Custom resource overrides are not allowed. Please select a VPS plan.',
+                        'code' => 'RESOURCE_OVERRIDE_NOT_ALLOWED',
+                        'errors' => $errors,
+                    ], 422);
+
+                    throw $exception;
                 }
             }
 
-            if ($overrideFields === []) {
+            $rawSshKeyIds = $this->input('ssh_key_ids');
+            /** @var array<array-key, mixed> $sshKeyIds */
+            $sshKeyIds = is_array($rawSshKeyIds) ? array_values($rawSshKeyIds) : [];
+            $hasSshKeys = $sshKeyIds !== [];
+            $rawPasswordMode = $this->input('password_mode');
+
+            if ($this->exists('password_mode') && $rawPasswordMode === 'none' && ! $hasSshKeys) {
+                $validator->errors()->add(
+                    'password_mode',
+                    Cast::string(__('messages.vm.password_or_key_required')),
+                );
+            }
+
+            self::validateTenantCloudInit($this->input('cloud_init'), $user, $validator);
+
+            $instanceType = null;
+            if ($this->filled('vps_plan_id')) {
+                /** @var VpsPlan|null $plan */
+                $plan = VpsPlan::with('currentVersion')->find($this->integer('vps_plan_id'));
+                $instanceType = $plan?->currentVersion?->instance_type;
+            } elseif ($isAdmin && $this->filled('instance_type')) {
+                $instanceType = $this->string('instance_type')->value();
+            } else {
+                $instanceType = SystemSetting::isVmEnabled() ? 'virtual-machine' : 'container';
+            }
+
+            if (! $this->filled('os_image') || $instanceType === null) {
                 return;
             }
 
-            $errors = [];
-            foreach ($overrideFields as $field) {
-                $errors[$field] = ['Custom resource fields are not allowed. Please select a VPS plan.'];
+            /** @var Image|null $image */
+            $image = Image::query()
+                ->where('name', $this->string('os_image')->value())
+                ->where('enabled', true)
+                ->first();
+
+            if ($image === null) {
+                return;
             }
+
+            $profile = $image->profileForType($instanceType);
+            if ($profile === null || ! $profile->isUsable()) {
+                $validator->errors()->add(
+                    'os_image',
+                    Cast::string(__('messages.vm.image_profile_unusable', ['type' => $instanceType])),
+                );
+
+                return;
+            }
+
+            $effectivePasswordMode = is_string($rawPasswordMode) && $rawPasswordMode !== ''
+                ? $rawPasswordMode
+                : 'generate';
+
+            if ($hasSshKeys || $effectivePasswordMode === 'none') {
+                try {
+                    app(ImageProfileValidator::class)->validateAccessRequestOptions(
+                        $profile,
+                        $sshKeyIds,
+                        $effectivePasswordMode,
+                    );
+                } catch (ValidationException $e) {
+                    self::addValidationErrorsTo($validator, $e, skipExisting: true);
+                }
+            }
+        });
+    }
+
+    /**
+     * Enforce admin/setting gating and syntax validation for tenant-supplied cloud-init user-data.
+     */
+    public static function validateTenantCloudInit(mixed $cloudInit, ?User $user, Validator $validator): void
+    {
+        if (! is_array($cloudInit) || ! array_key_exists('user-data', $cloudInit) || ! is_string($cloudInit['user-data'])) {
+            return;
+        }
+
+        $userData = $cloudInit['user-data'];
+        $isAdmin = $user !== null && $user->hasRole('admin');
+
+        if (trim($userData) !== '' && ! $isAdmin && ! SystemSetting::isTenantCloudInitAllowed()) {
+            $message = Cast::string(__('messages.vm.cloud_init_not_allowed'));
+            $errors = [
+                'cloud_init.user-data' => [$message],
+            ];
 
             $exception = ValidationException::withMessages($errors);
             $exception->response = response()->json([
-                'message' => 'Custom resource overrides are not allowed. Please select a VPS plan.',
-                'code' => 'RESOURCE_OVERRIDE_NOT_ALLOWED',
+                'message' => $message,
+                'code' => 'CLOUD_INIT_NOT_ALLOWED',
                 'errors' => $errors,
             ], 422);
 
             throw $exception;
-        });
+        }
+
+        try {
+            app(CloudConfigComposer::class)->validateTenantUserData($userData);
+        } catch (ValidationException $e) {
+            self::addValidationErrorsTo($validator, $e);
+        } catch (InvalidArgumentException $e) {
+            $validator->errors()->add('cloud_init.user-data', $e->getMessage());
+        }
     }
 
     public function toDTO(): CreateVmDTO
@@ -164,5 +283,28 @@ final class CreateVmRequest extends FormRequest
         $validated = $this->validated();
 
         return CreateVmDTO::fromArray($validated);
+    }
+
+    public static function addValidationErrorsTo(
+        Validator $validator,
+        ValidationException $exception,
+        bool $skipExisting = false,
+    ): void {
+        foreach ($exception->errors() as $field => $messages) {
+            $fieldKey = (string) $field;
+            if ($skipExisting && $validator->errors()->has($fieldKey)) {
+                continue;
+            }
+
+            if (! is_array($messages)) {
+                continue;
+            }
+
+            foreach ($messages as $message) {
+                if (is_string($message) && $message !== '') {
+                    $validator->errors()->add($fieldKey, $message);
+                }
+            }
+        }
     }
 }

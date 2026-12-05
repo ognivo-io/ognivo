@@ -7,6 +7,7 @@ namespace App\Services\Hypervisor\GuestOs\Adapters;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
+use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Override;
 use Symfony\Component\Yaml\Yaml;
 
@@ -144,6 +145,47 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
         string $instanceType = 'virtual-machine',
     ): ?string {
         return null;
+    }
+
+    #[Override]
+    public function sshInstallSpec(): ?SshInstallSpec
+    {
+        return null;
+    }
+
+    #[Override]
+    public function sudoGroup(): string
+    {
+        return 'wheel';
+    }
+
+    #[Override]
+    public function sudoPackage(): ?string
+    {
+        return null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    #[Override]
+    public function sudoInstallCommands(): array
+    {
+        return [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    #[Override]
+    public function userCreateCommand(string $username, string $sudoGroup): array
+    {
+        $safeUser = preg_match('/^[a-zA-Z0-9_.-]+$/', $username) === 1 ? $username : escapeshellarg($username);
+        $safeGroup = preg_match('/^[a-zA-Z0-9_.-]+$/', $sudoGroup) === 1 ? $sudoGroup : escapeshellarg($sudoGroup);
+
+        return [
+            sprintf('pw useradd -n %s -m -s /bin/sh -G %s', $safeUser, $safeGroup),
+        ];
     }
 
     /**

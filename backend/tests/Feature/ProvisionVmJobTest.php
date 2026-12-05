@@ -6,9 +6,13 @@ namespace Tests\Feature;
 
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
+use App\Enums\Vm\AccessMethod;
+use App\Enums\Vm\AccessStatus;
 use App\Events\AdminVirtualMachineStatusUpdated;
 use App\Events\VirtualMachineStatusUpdated;
+use App\Jobs\AccessProvisionJob;
 use App\Jobs\ProvisionVmJob;
+use App\Models\AccessProvision;
 use App\Models\Host;
 use App\Models\Image;
 use App\Models\IpPool;
@@ -23,7 +27,10 @@ use App\States\Vm\Failed;
 use App\States\Vm\Running;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -45,6 +52,7 @@ final class ProvisionVmJobTest extends TestCase
     {
         parent::setUp();
 
+        Queue::fake([AccessProvisionJob::class]);
         config(['app.allow_fake_driver' => true]);
         $this->driver = new FakeHypervisorDriver;
         HypervisorManager::fake($this->driver);
@@ -129,7 +137,7 @@ final class ProvisionVmJobTest extends TestCase
             ],
         ]);
 
-        $job = new ProvisionVmJob($vm, $allocation->id);
+        $job = new ProvisionVmJob($vm->id, $allocation->id);
         $job->handle($this->manager);
 
         $vm->refresh();
@@ -159,7 +167,7 @@ final class ProvisionVmJobTest extends TestCase
             ],
         ]);
 
-        $job = new ProvisionVmJob($vm, $allocation->id);
+        $job = new ProvisionVmJob($vm->id, $allocation->id);
         $job->handle($this->manager);
 
         $vm->refresh();
@@ -176,7 +184,7 @@ final class ProvisionVmJobTest extends TestCase
         $this->driver->setInstanceStatus($vm, 'Unknown');
         $this->driver->setFailAction('createInstance', true);
 
-        $job = new ProvisionVmJob($vm, $allocation->id);
+        $job = new ProvisionVmJob($vm->id, $allocation->id);
 
         // Permanent failure must NOT throw
         $job->handle($this->manager);
@@ -213,7 +221,7 @@ final class ProvisionVmJobTest extends TestCase
             return true;
         });
 
-        $job = new ProvisionVmJob($vm, $allocation->id);
+        $job = new ProvisionVmJob($vm->id, $allocation->id);
 
         // Attempt 1: Transient error rethrown
         try {
@@ -266,7 +274,7 @@ final class ProvisionVmJobTest extends TestCase
         ]);
 
         // Attempt 1: In-memory job starts with DB wait timestamp unset
-        $job1 = new ProvisionVmJob($vm, $allocation->id);
+        $job1 = new ProvisionVmJob($vm->id, $allocation->id);
         $job1->handle($this->manager);
 
         $vm->refresh();
@@ -274,7 +282,7 @@ final class ProvisionVmJobTest extends TestCase
         $this->assertSame(NetworkStatus::Assigned, $vm->network_status);
 
         // Simulate queue re-queue: restored job has original constructor args
-        $serialized = serialize(new ProvisionVmJob($vm->fresh(), $allocation->id));
+        $serialized = serialize(new ProvisionVmJob($vm->id, $allocation->id));
         /** @var ProvisionVmJob $jobRestored */
         $jobRestored = unserialize($serialized);
 
@@ -287,7 +295,7 @@ final class ProvisionVmJobTest extends TestCase
         $vm->update(['network_wait_started_at' => now()->subSeconds(6)]);
 
         // Restored job still succeeds in marking unverified based on DB timestamp
-        $serialized2 = serialize(new ProvisionVmJob($vm->fresh(), $allocation->id));
+        $serialized2 = serialize(new ProvisionVmJob($vm->id, $allocation->id));
         /** @var ProvisionVmJob $jobRestored2 */
         $jobRestored2 = unserialize($serialized2);
 
@@ -371,7 +379,7 @@ final class ProvisionVmJobTest extends TestCase
             return true;
         });
 
-        $job = new ProvisionVmJob($vm, $allocation->id);
+        $job = new ProvisionVmJob($vm->id, $allocation->id);
         $job->handle($this->manager);
 
         $vm->refresh();
@@ -382,5 +390,172 @@ final class ProvisionVmJobTest extends TestCase
 
         $allocation->refresh();
         $this->assertSame(IpAllocationStatus::Cooling, $allocation->status);
+    }
+
+    public function test_serialized_payload_contains_vm_id_without_eloquent_model(): void
+    {
+        /** @var VirtualMachine $vm */
+        [$vm, $allocation] = $this->createVmWithIp('vm-serialize');
+
+        $serialized = serialize(new ProvisionVmJob($vm->id, $allocation->id));
+
+        $this->assertStringContainsString('vmId', $serialized);
+        $this->assertStringNotContainsString('VirtualMachine', $serialized);
+    }
+
+    public function test_handle_returns_cleanly_when_vm_does_not_exist(): void
+    {
+        /** @var list<MessageLogged> $loggedEvents */
+        $loggedEvents = [];
+        Log::listen(function (MessageLogged $event) use (&$loggedEvents): void {
+            $loggedEvents[] = $event;
+        });
+
+        (new ProvisionVmJob(999999))->handle($this->manager);
+
+        $this->assertNotEmpty($loggedEvents);
+        $this->assertTrue(
+            collect($loggedEvents)->contains(
+                static fn (MessageLogged $event): bool => $event->level === 'info'
+                    && str_contains($event->message, 'Skipping ProvisionVmJob for missing VM #999999')
+            )
+        );
+    }
+
+    public function test_failed_handler_sanitizes_exception_message_and_compensates_vm(): void
+    {
+        /** @var VirtualMachine $vm */
+        [$vm, $allocation] = $this->createVmWithIp('vm-failed-sanitized');
+
+        /** @var list<MessageLogged> $loggedEvents */
+        $loggedEvents = [];
+        Log::listen(function (MessageLogged $event) use (&$loggedEvents): void {
+            $loggedEvents[] = $event;
+        });
+
+        $job = new ProvisionVmJob($vm->id, $allocation->id);
+        $job->failed(new \RuntimeException('SensitiveSecretInException_98765'));
+
+        $freshVm = $vm->fresh();
+        $this->assertNotNull($freshVm);
+        $this->assertTrue($freshVm->status->equals(Failed::class));
+        $this->assertStringNotContainsString(
+            'SensitiveSecretInException_98765',
+            (string) json_encode($freshVm->metadata),
+        );
+
+        $this->assertTrue(
+            collect($loggedEvents)->contains(
+                static fn (MessageLogged $event): bool => $event->level === 'error'
+                    && str_contains($event->message, 'code=provision_job_failed')
+                    && str_contains($event->message, 'exception=RuntimeException')
+                    && ! array_key_exists('exception', $event->context)
+            )
+        );
+
+        foreach ($loggedEvents as $event) {
+            $this->assertStringNotContainsString('SensitiveSecretInException_98765', $event->message);
+            $this->assertStringNotContainsString(
+                'SensitiveSecretInException_98765',
+                (string) json_encode($event->context),
+            );
+        }
+    }
+
+    public function test_access_provision_job_is_dispatched_only_when_vm_transitions_to_running(): void
+    {
+        config(['provisioning.network_wait_seconds' => 30]);
+
+        /** @var VirtualMachine $vm */
+        [$vm, $allocation] = $this->createVmWithIp('vm-access-dispatch');
+        $vm->update([
+            'access_method' => AccessMethod::Exec,
+            'access_status' => null,
+            'credential_revision' => 2,
+        ]);
+
+        $provision = AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 2,
+            'hashed_password' => '$6$salt$hashed',
+            'expires_at' => now()->addMinutes(15),
+        ]);
+
+        $this->driver->setInstanceStatus($vm, 'Running');
+        $this->driver->setInstanceState($vm, [
+            'status' => 'Running',
+            'network' => [],
+        ]);
+
+        $job = new ProvisionVmJob($vm->id, $allocation->id);
+        $job->handle($this->manager);
+
+        $vm->refresh();
+        $this->assertFalse($vm->status->equals(Running::class));
+        Queue::assertNotPushed(AccessProvisionJob::class);
+
+        $this->driver->setInstanceState($vm, [
+            'status' => 'Running',
+            'network' => [
+                'eth0' => [
+                    'addresses' => [
+                        [
+                            'family' => 'inet',
+                            'address' => $vm->ipv4_address,
+                            'netmask' => '32',
+                            'scope' => 'global',
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        $job->handle($this->manager);
+
+        $vm->refresh();
+        $this->assertTrue($vm->status->equals(Running::class));
+        $this->assertSame(AccessStatus::Pending, $vm->access_status);
+
+        Queue::assertPushedTimes(AccessProvisionJob::class, 1);
+        Queue::assertPushed(
+            AccessProvisionJob::class,
+            static fn (AccessProvisionJob $dispatched): bool => $dispatched->vmId === $vm->id
+                && $dispatched->accessProvisionId === $provision->id
+                && $dispatched->credentialRevision === 2
+        );
+    }
+
+    public function test_access_provision_job_is_not_redispatched_when_vm_is_already_running(): void
+    {
+        /** @var VirtualMachine $vm */
+        [$vm, $allocation] = $this->createVmWithIp('vm-already-running');
+        $vm->update([
+            'status' => 'running',
+            'access_method' => AccessMethod::Exec,
+            'access_status' => AccessStatus::Pending,
+            'credential_revision' => 3,
+        ]);
+
+        $this->driver->setInstanceStatus($vm, 'Running');
+        $this->driver->setInstanceState($vm, [
+            'status' => 'Running',
+            'network' => [
+                'eth0' => [
+                    'addresses' => [
+                        [
+                            'family' => 'inet',
+                            'address' => $vm->ipv4_address,
+                            'netmask' => '32',
+                            'scope' => 'global',
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        $job = new ProvisionVmJob($vm->id, $allocation->id);
+        $job->handle($this->manager);
+
+        Queue::assertNotPushed(AccessProvisionJob::class);
     }
 }

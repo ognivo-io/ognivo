@@ -8,6 +8,7 @@ use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Support\Cast;
 use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
+use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Override;
 use Symfony\Component\Yaml\Yaml;
 
@@ -148,6 +149,58 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
         string $instanceType = 'virtual-machine',
     ): ?string {
         return null;
+    }
+
+    #[Override]
+    public function sshInstallSpec(): ?SshInstallSpec
+    {
+        return null;
+    }
+
+    #[Override]
+    public function sudoGroup(): string
+    {
+        return 'wheel';
+    }
+
+    #[Override]
+    public function sudoPackage(): ?string
+    {
+        return 'sudo';
+    }
+
+    /**
+     * @return list<string>
+     */
+    #[Override]
+    public function sudoInstallCommands(): array
+    {
+        return [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    #[Override]
+    public function userCreateCommand(string $username, string $sudoGroup): array
+    {
+        return [
+            sprintf(
+                'useradd -m -s /bin/bash -G %s %s',
+                $this->sanitizeShellToken($sudoGroup),
+                $this->sanitizeShellToken($username),
+            ),
+        ];
+    }
+
+    /**
+     * Escape a shell token only when it contains characters outside safe POSIX identifier characters.
+     */
+    protected function sanitizeShellToken(string $token): string
+    {
+        return preg_match('/^[a-zA-Z0-9_.-]+$/', $token) === 1
+            ? $token
+            : escapeshellarg($token);
     }
 
     /**

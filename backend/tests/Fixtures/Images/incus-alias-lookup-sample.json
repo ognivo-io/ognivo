@@ -1,0 +1,128 @@
+{
+    "alias_ct": {
+        "type": "sync",
+        "status": "Success",
+        "status_code": 200,
+        "operation": "",
+        "error_code": 0,
+        "error": "",
+        "metadata": {
+            "description": "ognivo spike s1",
+            "target": "8c525b16dae3981c8e0741ec7e895e52f7a3e11729c912e80e5ad62fb63e8fd0",
+            "name": "ognivo-spike-b1-ct",
+            "type": "container"
+        }
+    },
+    "alias_vm": {
+        "type": "sync",
+        "status": "Success",
+        "status_code": 200,
+        "operation": "",
+        "error_code": 0,
+        "error": "",
+        "metadata": {
+            "description": "ognivo spike s1",
+            "target": "9f8d272aac33e8a65994dfb67344ff8b1bb2aba491e50d4cbb50677222c12396",
+            "name": "ognivo-spike-b1-vm",
+            "type": "virtual-machine"
+        }
+    },
+    "image_ct": {
+        "type": "sync",
+        "status": "Success",
+        "status_code": 200,
+        "operation": "",
+        "error_code": 0,
+        "error": "",
+        "metadata": {
+            "auto_update": false,
+            "properties": {
+                "architecture": "amd64",
+                "description": "Alpine 3.21 amd64 (20261109_13:00)",
+                "os": "Alpine",
+                "release": "3.21",
+                "requirements.secureboot": "false",
+                "serial": "20261109_13:00",
+                "type": "squashfs",
+                "variant": "default"
+            },
+            "public": false,
+            "expires_at": "1970-01-01T00:00:00Z",
+            "profiles": [
+                "default"
+            ],
+            "aliases": [
+                {
+                    "name": "ognivo-spike-b1-ct",
+                    "description": "ognivo spike s1"
+                }
+            ],
+            "architecture": "x86_64",
+            "cached": true,
+            "filename": "",
+            "fingerprint": "8c525b16dae3981c8e0741ec7e895e52f7a3e11729c912e80e5ad62fb63e8fd0",
+            "size": 3367800,
+            "update_source": {
+                "alias": "alpine/3.21",
+                "certificate": "",
+                "protocol": "simplestreams",
+                "server": "https://images.linuxcontainers.org",
+                "image_type": ""
+            },
+            "type": "container",
+            "created_at": "2026-11-09T00:00:00Z",
+            "last_used_at": "2026-12-04T06:43:28.800847359Z",
+            "uploaded_at": "2026-12-04T06:43:28.449962035Z",
+            "project": "default"
+        }
+    },
+    "image_vm": {
+        "type": "sync",
+        "status": "Success",
+        "status_code": 200,
+        "operation": "",
+        "error_code": 0,
+        "error": "",
+        "metadata": {
+            "auto_update": false,
+            "properties": {
+                "architecture": "amd64",
+                "description": "Alpine 3.21 amd64 (20261109_13:00)",
+                "os": "Alpine",
+                "release": "3.21",
+                "requirements.secureboot": "false",
+                "serial": "20261109_13:00",
+                "type": "disk-kvm.img",
+                "variant": "default"
+            },
+            "public": false,
+            "expires_at": "1970-01-01T00:00:00Z",
+            "profiles": [
+                "default"
+            ],
+            "aliases": [
+                {
+                    "name": "ognivo-spike-b1-vm",
+                    "description": "ognivo spike s1"
+                }
+            ],
+            "architecture": "x86_64",
+            "cached": false,
+            "filename": "",
+            "fingerprint": "9f8d272aac33e8a65994dfb67344ff8b1bb2aba491e50d4cbb50677222c12396",
+            "size": 71041912,
+            "update_source": {
+                "alias": "alpine/3.21",
+                "certificate": "",
+                "protocol": "simplestreams",
+                "server": "https://images.linuxcontainers.org",
+                "image_type": ""
+            },
+            "type": "virtual-machine",
+            "created_at": "2026-11-09T00:00:00Z",
+            "last_used_at": "0001-01-01T00:00:00Z",
+            "uploaded_at": "2026-12-04T06:43:38.454238195Z",
+            "project": "default"
+        }
+    }
+}

@@ -87,7 +87,7 @@ class IncusEventSyncService
             try {
                 switch ($action) {
                     case 'instance-started':
-                        if ($currentStatus !== 'running') {
+                        if (! in_array($currentStatus, ['running', 'provisioning', 'creating'], true)) {
                             $vm->status->transitionTo(Running::class);
                             $vm->save();
                             Log::info(sprintf('Incus event: VM [%s] transitioned to Running on host [%s].', $vm->name, $host->name));
@@ -95,7 +95,7 @@ class IncusEventSyncService
                         break;
 
                     case 'instance-stopped':
-                        if ($currentStatus !== 'stopped') {
+                        if (! in_array($currentStatus, ['stopped', 'provisioning', 'creating'], true)) {
                             $vm->status->transitionTo(Stopped::class);
                             $vm->save();
                             Log::info(sprintf('Incus event: VM [%s] transitioned to Stopped on host [%s].', $vm->name, $host->name));

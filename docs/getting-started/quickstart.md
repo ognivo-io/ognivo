@@ -133,7 +133,10 @@ docker exec -it ognivo-backend php artisan admin:create admin@yourdomain.com --n
 - **Web Panel URL:** `https://localhost` *(or your configured `APP_URL`)*
 - **Health Check:** `https://localhost/up`
 
-#### Step 4: Replace the Self-Signed Nginx TLS Certificate (Optional)
+#### Step 4: Configure the OS Image Catalog & Capability Profiles (Production)
+Because demo seeders are disabled in production, sign in as your administrator and open **OS Images** to add approved images (for example `ubuntu/24.04` or `debian/12`). Use **Fill from remote** to discover **Container** and **Virtual Machine** capability profiles (`has_cloud_init`, `cloud_init_alias_override`, `has_agent`, `default_user`) and choose the appropriate `ssh_server` mode (`present` for prepared golden images, or `install` for upstream `images.linuxcontainers.org` images). Without at least one usable capability profile, an image cannot be provisioned.
+
+#### Step 5: Replace the Self-Signed Nginx TLS Certificate (Optional)
 By default, browsers will show a self-signed certificate warning on `https://localhost`. To install a real certificate (e.g., Let's Encrypt or Custom CA), copy your certificate and private key into `./docker/certs/` and reload Nginx without downtime:
 
 ```bash

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\QueueName;
+use App\Enums\Vm\AccessStatus;
 use App\Jobs\Concerns\InteractsWithHypervisorNetwork;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\HypervisorManager;
@@ -13,6 +14,7 @@ use App\States\Vm\Deleted;
 use App\States\Vm\Deleting;
 use App\States\Vm\Failed;
 use App\States\Vm\Running;
+use App\Support\Cast;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -64,7 +66,7 @@ final class ProvisionVmJob implements ShouldQueue
      * @param  list<int>  $allocationIds
      */
     public function __construct(
-        public readonly VirtualMachine $vm,
+        public readonly int $vmId,
         public readonly ?int $allocationId = null,
         array $allocationIds = [],
     ) {
@@ -94,7 +96,7 @@ final class ProvisionVmJob implements ShouldQueue
     public function middleware(): array
     {
         return [
-            (new WithoutOverlapping("vm:{$this->vm->id}"))
+            (new WithoutOverlapping("vm:{$this->vmId}"))
                 ->releaseAfter(10)
                 ->expireAfter(300),
         ];
@@ -105,36 +107,41 @@ final class ProvisionVmJob implements ShouldQueue
      */
     public function handle(HypervisorManager $manager): void
     {
-        Log::info(sprintf('Processing provisioning step for VM #%d (%s)', $this->vm->id, $this->vm->name));
-
-        $lock = Cache::lock("vm:{$this->vm->id}", 30);
+        $lock = Cache::lock("vm:{$this->vmId}", 30);
 
         $lock->block(10, function () use ($manager): void {
-            $this->vm->refresh();
+            $vm = VirtualMachine::query()->find($this->vmId);
+            if ($vm === null) {
+                Log::info(sprintf('Skipping ProvisionVmJob for missing VM #%d', $this->vmId));
+
+                return;
+            }
+
+            Log::info(sprintf('Processing provisioning step for VM #%d (%s)', $vm->id, $vm->name));
 
             // Return immediately if the VM is already Failed, Deleting, or Deleted
-            if ($this->vm->status->equals(Failed::class, Deleting::class, Deleted::class)) {
+            if ($vm->status->equals(Failed::class, Deleting::class, Deleted::class)) {
                 return;
             }
 
-            if ($this->vm->status->equals(Running::class) && $this->areAllRequestedNetworkFamiliesTerminal($this->vm)) {
+            if ($vm->status->equals(Running::class) && $this->areAllRequestedNetworkFamiliesTerminal($vm)) {
                 return;
             }
 
-            $driver = $manager->driverForVm($this->vm);
+            $driver = $manager->driverForVm($vm);
 
             // Step 1: Create instance ONLY when the driver reports it does not exist ('Unknown')
-            $status = $driver->getInstanceStatus($this->vm);
+            $status = $driver->getInstanceStatus($vm);
             $justCreated = false;
             if ($status === 'Unknown') {
                 try {
-                    $created = $driver->createInstance($this->vm);
+                    $created = $driver->createInstance($vm);
                     if (! $created) {
                         $driverError = method_exists($driver, 'getLastError') ? $driver->getLastError() : null;
                         $reason = is_string($driverError) && $driverError !== ''
                             ? sprintf('Hypervisor rejected instance creation: %s', $driverError)
                             : 'Hypervisor rejected instance creation.';
-                        ProvisioningCompensator::compensate($this->vm, $reason);
+                        ProvisioningCompensator::compensate($vm, $reason);
 
                         return;
                     }
@@ -144,23 +151,23 @@ final class ProvisionVmJob implements ShouldQueue
                         throw $e;
                     }
 
-                    ProvisioningCompensator::compensate($this->vm, $e->getMessage());
+                    ProvisioningCompensator::compensate($vm, $e->getMessage());
 
                     return;
                 }
             }
 
             // Step 2: Start instance only if it is not running
-            $status = $justCreated ? 'Stopped' : $driver->getInstanceStatus($this->vm);
+            $status = $justCreated ? 'Stopped' : $driver->getInstanceStatus($vm);
             if ($status !== 'Running') {
                 try {
-                    $started = $driver->startInstance($this->vm);
+                    $started = $driver->startInstance($vm);
                     if (! $started) {
                         $driverError = method_exists($driver, 'getLastError') ? $driver->getLastError() : null;
                         $reason = is_string($driverError) && $driverError !== ''
                             ? sprintf('Hypervisor rejected instance startup: %s', $driverError)
                             : 'Hypervisor rejected instance startup.';
-                        ProvisioningCompensator::compensate($this->vm, $reason);
+                        ProvisioningCompensator::compensate($vm, $reason);
 
                         return;
                     }
@@ -169,44 +176,60 @@ final class ProvisionVmJob implements ShouldQueue
                         throw $e;
                     }
 
-                    ProvisioningCompensator::compensate($this->vm, $e->getMessage());
+                    ProvisioningCompensator::compensate($vm, $e->getMessage());
 
                     return;
                 }
             }
 
             // Step 3: await_network - check observed IP per family on instance state
-            $state = $driver->getInstanceState($this->vm);
-            $observation = $this->evaluateNetworkObservation($this->vm, $this->resolveAllocationIds(), $state);
+            $state = $driver->getInstanceState($vm);
+            $observation = $this->evaluateNetworkObservation($vm, $this->resolveAllocationIds(), $state);
 
-            $this->applyNetworkObservation($this->vm, $observation);
+            $this->applyNetworkObservation($vm, $observation);
 
             if ($observation['all_terminal']) {
-                $this->completeProvisioning();
-                $this->logCompletedNetworkObservation($this->vm, $observation, 'Provisioning');
+                $this->completeProvisioning($vm);
+                $this->logCompletedNetworkObservation($vm, $observation, 'Provisioning');
 
                 return;
             }
 
-            if ($this->vm->isDirty()) {
-                $this->vm->save();
+            if ($vm->isDirty()) {
+                $vm->save();
             }
 
             $waitingElapsed = max($observation['ipv4']['elapsed'], $observation['ipv6']['elapsed']);
-            Log::info(sprintf('VM #%d (%s) waiting for network (%ds/%ds). Releasing for %ds.', $this->vm->id, $this->vm->name, $waitingElapsed, $observation['wait_limit'], $observation['poll_interval']));
+            Log::info(sprintf('VM #%d (%s) waiting for network (%ds/%ds). Releasing for %ds.', $vm->id, $vm->name, $waitingElapsed, $observation['wait_limit'], $observation['poll_interval']));
             $this->release($observation['poll_interval']);
         });
     }
 
     /**
-     * Transition the VM to Running and persist observed per-family network statuses.
+     * Transition the VM to Running, persist observed per-family network statuses,
+     * and dispatch guest access provisioning on the initial transition to Running.
      */
-    private function completeProvisioning(): void
+    private function completeProvisioning(VirtualMachine $vm): void
     {
-        if (! $this->vm->status->equals(Running::class)) {
-            $this->vm->status->transitionTo(Running::class);
+        $transitionedToRunning = false;
+
+        if (! $vm->status->equals(Running::class)) {
+            $vm->status->transitionTo(Running::class);
+            $transitionedToRunning = true;
+
+            if ($vm->access_status === null) {
+                $vm->access_status = AccessStatus::Pending;
+            }
         }
-        $this->vm->save();
+
+        $vm->save();
+
+        if ($transitionedToRunning && $vm->access_status === AccessStatus::Pending) {
+            $provisionId = Cast::intOrNull($vm->latestAccessProvision()->value('id'));
+            $credentialRevision = $vm->credential_revision > 0 ? $vm->credential_revision : 1;
+
+            AccessProvisionJob::dispatch($vm->id, $provisionId, $credentialRevision)->afterCommit();
+        }
     }
 
     /**
@@ -214,13 +237,18 @@ final class ProvisionVmJob implements ShouldQueue
      */
     public function failed(?Throwable $exception): void
     {
-        Log::error(sprintf('ProvisionVmJob failed permanently for VM #%d (%s): %s', $this->vm->id, $this->vm->name, $exception?->getMessage()), [
-            'exception' => $exception,
-        ]);
+        Log::error(sprintf(
+            'ProvisionVmJob failed permanently for VM #%d [code=provision_job_failed, exception=%s]',
+            $this->vmId,
+            $exception !== null ? $exception::class : 'none',
+        ));
 
-        ProvisioningCompensator::compensate(
-            $this->vm,
-            $exception?->getMessage() ?? 'Provisioning job deadline or retries exceeded.'
-        );
+        $vm = VirtualMachine::query()->find($this->vmId);
+        if ($vm !== null) {
+            ProvisioningCompensator::compensate(
+                $vm,
+                'Provisioning job deadline or retries exceeded.',
+            );
+        }
     }
 }

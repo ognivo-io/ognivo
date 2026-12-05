@@ -57,6 +57,8 @@ enum AuditAction: string
     case ImageCreated = 'image.created';
     case ImageUpdated = 'image.updated';
     case ImageDeleted = 'image.deleted';
+    case ImageProfileSaved = 'image.profile.saved';
+    case ImageProfileDeleted = 'image.profile.deleted';
 
     // Certificate
     case CertGenerated = 'cert.generated';
@@ -96,6 +98,17 @@ enum AuditAction: string
     case VpsPlanChangeFailed = 'vps.plan_change.failed';
     case VpsPlanChangeCancelled = 'vps.plan_change.cancelled';
     case VpsPlanChangeResolved = 'vps.plan_change.resolved';
+
+    // SSH Keys
+    case SshKeyCreated = 'ssh_key.created';
+    case SshKeyDeleted = 'ssh_key.deleted';
+
+    // Instance Access
+    case InstanceAccessProvisioned = 'instance.access.provisioned';
+    case InstanceAccessFailed = 'instance.access.failed';
+    case InstanceAccessSshdInstalled = 'instance.access.sshd_installed';
+    case InstanceAccessPasswordReset = 'instance.access.password_reset';
+    case InstanceAccessSshKeysChanged = 'instance.access.ssh_keys_changed';
 
     /**
      * Get the translation key for the action.

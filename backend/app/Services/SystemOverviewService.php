@@ -259,6 +259,37 @@ final class SystemOverviewService
     }
 
     /**
+     * Check if non-admin tenants are allowed to supply custom cloud-init user-data.
+     */
+    public function isTenantCloudInitAllowed(): bool
+    {
+        return SystemSetting::isTenantCloudInitAllowed();
+    }
+
+    /**
+     * Update the non-admin tenant cloud-init user-data toggle.
+     */
+    public function setTenantCloudInitAllowed(bool $allowed): void
+    {
+        /** @var SystemSetting|null $setting */
+        $setting = SystemSetting::where(['key' => 'allow_tenant_cloud_init'])->first();
+        if ($setting === null) {
+            // Seed the baseline default (false) before updating so Auditable records the initial change.
+            /** @var SystemSetting $setting */
+            $setting = SystemSetting::create([
+                'key' => 'allow_tenant_cloud_init',
+                'value' => false,
+            ]);
+
+            if (! $allowed) {
+                return;
+            }
+        }
+
+        $setting->update(['value' => $allowed]);
+    }
+
+    /**
      * Retrieve the public web panel URL.
      */
     public function getFrontendUrl(): string

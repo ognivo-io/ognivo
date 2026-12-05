@@ -113,7 +113,7 @@ final class NicDeviceBuilderTest extends TestCase
             $withoutLimits = $this->builder->build(
                 networkMode: $mode,
                 parentInterface: 'incusbr0',
-                ipv4: '10.241.79.50',
+                ipv4: '198.51.100.50',
                 ipv6: '2001:db8:200::50',
                 macAddress: '02:54:0a:f1:4f:32',
             );
@@ -133,7 +133,7 @@ final class NicDeviceBuilderTest extends TestCase
         $bridgedWithLimits = $this->builder->build(
             networkMode: 'bridged',
             parentInterface: 'incusbr0',
-            ipv4: '10.241.79.50',
+            ipv4: '198.51.100.50',
             ipv6: '2001:db8:200::50',
             macAddress: '02:54:0a:f1:4f:32',
             downloadMbps: 250,
@@ -158,7 +158,7 @@ final class NicDeviceBuilderTest extends TestCase
         $this->builder->build(
             networkMode: 'macvlan',
             parentInterface: 'eno1',
-            ipv4: '10.241.79.50',
+            ipv4: '198.51.100.50',
             macAddress: '02:54:0a:f1:4f:32',
             downloadMbps: 250,
             uploadMbps: null,

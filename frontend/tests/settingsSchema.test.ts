@@ -13,6 +13,7 @@ const baseFormValues: AdminSettingsFormValues = {
   registrationEnabled: true,
   allowVm: true,
   allowContainers: true,
+  allowTenantCloudInit: false,
   frontendUrl: "https://panel.example.com",
   smtpEnabled: true,
   smtpHost: "smtp.example.com",
@@ -55,6 +56,7 @@ describe("buildAdminSettingsPayload", () => {
   it("trims string fields and preserves non-trimmed password", () => {
     const payload = buildAdminSettingsPayload({
       ...baseFormValues,
+      allowTenantCloudInit: true,
       frontendUrl: "  https://panel.example.com  ",
       smtpHost: "  smtp.example.com  ",
       smtpPort: "465",
@@ -69,6 +71,7 @@ describe("buildAdminSettingsPayload", () => {
       registration_enabled: true,
       allow_virtual_machines: true,
       allow_containers: true,
+      allow_tenant_cloud_init: true,
       frontend_url: "https://panel.example.com",
       smtp: {
         enabled: true,
@@ -104,6 +107,7 @@ describe("buildAdminSettingsPayload", () => {
       registration_enabled: false,
       allow_virtual_machines: false,
       allow_containers: true,
+      allow_tenant_cloud_init: false,
       frontend_url: undefined,
       smtp: {
         enabled: false,

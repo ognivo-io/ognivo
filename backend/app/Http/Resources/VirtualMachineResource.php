@@ -4,15 +4,21 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Enums\Image\SshServerMode;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
+use App\Enums\Vm\AccessMethod;
+use App\Enums\Vm\AccessStatus;
+use App\Models\ImageTypeProfile;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
+use App\Models\SshKey;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlan;
 use App\Models\VpsPlanVersion;
 use App\Services\ProvisioningCompensator;
+use App\States\Vm\Running;
 use App\Support\Cast;
 use App\Support\Network\Cidr;
 use App\Support\Network\Exceptions\InvalidCidrException;
@@ -140,6 +146,13 @@ final class VirtualMachineResource extends JsonResource
             ? (isset($vm->metadata['raw_failure_reason']) ? $vm->metadata['failure_reason'] : ProvisioningCompensator::sanitizeFailureReason($vm->metadata['failure_reason']))
             : ($rawFailureReason !== null ? ProvisioningCompensator::sanitizeFailureReason($rawFailureReason) : null);
 
+        $image = $vm->image;
+        $profile = $image?->profileForType($vm->instance_type);
+        $rawAccessMethod = $vm->getAttribute('access_method');
+        $accessMethod = $rawAccessMethod instanceof AccessMethod ? $rawAccessMethod : null;
+        $rawCredentialRevision = $vm->getAttribute('credential_revision');
+        $credentialRevision = is_numeric($rawCredentialRevision) ? (int) $rawCredentialRevision : 1;
+
         return [
             'id' => $vm->id,
             'user_id' => $vm->user_id,
@@ -161,7 +174,20 @@ final class VirtualMachineResource extends JsonResource
                 'applicable' => ! in_array($pool?->network_mode, ['manual', 'macvlan'], true),
             ],
             'os_image' => $vm->os_image,
-            'os_image_alias' => $vm->image->alias ?? $vm->os_image,
+            'os_image_alias' => $image->alias ?? $vm->os_image,
+            'access_method' => $accessMethod?->value,
+            'access_status' => $vm->access_status?->value,
+            'access_error' => $vm->access_error,
+            'access_warnings' => $vm->access_warnings ?? [],
+            'access_applied_at' => $vm->access_applied_at?->toISOString(),
+            'default_user' => $vm->default_user,
+            'credential_revision' => $credentialRevision,
+            'ssh_keys' => $this->whenLoaded('sshKeys', fn (): array => $vm->sshKeys->map(static fn (SshKey $k): array => [
+                'id' => $k->id,
+                'name' => $k->name,
+                'fingerprint' => $k->fingerprint,
+            ])->values()->all()),
+            'capabilities' => $this->computeCapabilities($vm, $profile, $accessMethod),
             'ipv4_address' => $vm->ipv4_address,
             'ipv6_address' => $vm->ipv6_address,
             'mac_address' => $macAddress,
@@ -342,5 +368,44 @@ final class VirtualMachineResource extends JsonResource
         }
 
         return $obj;
+    }
+
+    /**
+     * Compute post-creation guest access capabilities from instance state, method, status, and image profile.
+     *
+     * @return array{
+     *     can_reset_password: bool,
+     *     can_manage_keys: bool,
+     *     can_retry: bool,
+     *     unavailable_reason: string|null,
+     *     ssh_server: string|null,
+     * }
+     */
+    private function computeCapabilities(VirtualMachine $vm, ?ImageTypeProfile $profile, ?AccessMethod $accessMethod): array
+    {
+        $isRunning = $vm->status->equals(Running::class);
+        $isPending = $vm->access_status === AccessStatus::Pending;
+        $supportsPostCreate = $profile !== null
+            ? $profile->supportsPostCreateAccess()
+            : ($accessMethod === AccessMethod::Exec);
+        $sshServerAbsent = $profile?->ssh_server === SshServerMode::Absent;
+
+        if (! $isRunning) {
+            $unavailableReason = 'not_running';
+        } elseif (! $supportsPostCreate) {
+            $unavailableReason = 'no_agent';
+        } elseif ($isPending) {
+            $unavailableReason = 'access_pending';
+        } else {
+            $unavailableReason = null;
+        }
+
+        return [
+            'can_reset_password' => $isRunning && $supportsPostCreate && ! $isPending,
+            'can_manage_keys' => $isRunning && $supportsPostCreate && ! $isPending && ! $sshServerAbsent,
+            'can_retry' => $isRunning && $vm->access_status === AccessStatus::Failed,
+            'unavailable_reason' => $unavailableReason,
+            'ssh_server' => $profile?->ssh_server->value,
+        ];
     }
 }

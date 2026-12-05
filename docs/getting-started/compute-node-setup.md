@@ -203,6 +203,23 @@ sudo netfilter-persistent save
 > - If you manage multiple routed subnets on the same compute node, repeat the three `iptables` rules for each `<SUBNET_CIDR>` and run `sudo netfilter-persistent save` again.
 > - If your routed pool uses **publicly routable IPv4 addresses** assigned directly to the host, you do **not** need the `MASQUERADE` rule, though you still need the `FORWARD` `ACCEPT` rules if Docker is present or the `FORWARD` policy is `DROP`.
 
+#### Docker and Incus on the Same Host (`DOCKER-USER` for `incusbr0`)
+
+If **Docker** and **Incus** run on the same host (including single-host lab/test setups using `incusbr0`), Docker routes forwarded packets through the `DOCKER-USER` chain and sets the `FORWARD` chain policy to `DROP`. Without explicit `DOCKER-USER` rules for `incusbr0`, guests on `incusbr0` cannot reach external OS package mirrors (`apt`, `apk`, `dnf`), causing `ssh_server = install` and `cloud-init` package installation to fail or time out:
+
+```bash
+sudo iptables -I DOCKER-USER -i incusbr0 -j ACCEPT
+sudo iptables -I DOCKER-USER -o incusbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+sudo netfilter-persistent save
+```
+
+*(Replace `incusbr0` if your Incus bridge uses another interface name.)*
+
+### Capability Profile & `ssh_server` Host Requirements
+
+- **ISO generation (`genisoimage`):** Required on every compute node hosting KVM virtual machines with `agent_requires_cdrom` (`cdrom_agent`) or `has_cloud_init` capability profiles so Incus can attach the `agent:config` ISO device.
+- **Guest mirror access for `ssh_server = install`:** Upstream images from `images.linuxcontainers.org` generally do not ship `sshd` pre-installed and use `ssh_server = install` in their [capability profile](../features/images.md#22-per-type-capability-profiles-image_type_profiles). Provisioned instances therefore need working DNS and outbound HTTP/HTTPS connectivity to their OS package mirrors (`apt`, `apk`, `dnf`), including the `FORWARD` / `DOCKER-USER` rules above. To eliminate mirror dependencies in air-gapped or high-scale environments, build golden images with OpenSSH pre-installed and configure `ssh_server = present` (see [Instance Access & SSH Keys](../features/instance-access.md#4-optional-openssh-server-installation-ssh_server)).
+
 ### Automated Guest OS Compatibility
 
 > [!NOTE]

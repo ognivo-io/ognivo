@@ -34,4 +34,6 @@ export default {
   confirmDetachImagesTitle: "Confirm Image Removal",
   confirmDetachImagesMessage: "{count} existing instance(s) on this compute node currently use image(s) being removed ({images}). Existing instances will not be modified, and reinstalling them with their current image remains possible, but removed images will no longer be offered for new instances on this node.",
   confirmDetachImagesBtn: "Confirm & Save",
+  unusableNoProfileBadge: "Unusable (no profile)",
+  unusableNoProfileTooltip: "No usable capability profile configured for this image",
 }

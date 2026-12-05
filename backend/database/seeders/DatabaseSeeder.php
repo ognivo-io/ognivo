@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Enums\Image\CapabilitiesSource;
+use App\Enums\Image\SshServerMode;
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\ImageTypeProfile;
 use App\Models\IpPool;
 use App\Models\QuotaGroup;
 use App\Models\User;
@@ -92,8 +95,8 @@ final class DatabaseSeeder extends Seeder
                 'enabled' => true,
             ],
             [
-                'name' => 'alpine/3.20',
-                'alias' => 'Alpine 3.20',
+                'name' => 'alpine/3.21',
+                'alias' => 'Alpine 3.21',
                 'source' => 'https://images.linuxcontainers.org',
                 'protocol' => 'simplestreams',
                 'os_type' => 'linux',
@@ -101,10 +104,59 @@ final class DatabaseSeeder extends Seeder
             ],
         ];
 
+        $vmProfileDefaults = [
+            'ubuntu/24.04' => [
+                'has_cloud_init' => true,
+                'cloud_init_alias_override' => 'ubuntu/24.04/cloud',
+                'has_agent' => true,
+                'default_user' => 'ubuntu',
+            ],
+            'debian/12' => [
+                'has_cloud_init' => true,
+                'cloud_init_alias_override' => 'debian/12/cloud',
+                'has_agent' => true,
+                'default_user' => 'debian',
+            ],
+            'alpine/3.21' => [
+                'has_cloud_init' => false,
+                'cloud_init_alias_override' => null,
+                'has_agent' => true,
+                'default_user' => 'alpine',
+            ],
+        ];
+
         $imageIds = [];
         foreach ($defaultImages as $imgData) {
             $image = Image::firstOrCreate(['name' => $imgData['name']], $imgData);
             $imageIds[] = $image->id;
+
+            $vmConfig = $vmProfileDefaults[$imgData['name']];
+
+            ImageTypeProfile::firstOrCreate(
+                ['image_id' => $image->id, 'instance_type' => 'container'],
+                [
+                    'has_cloud_init' => false,
+                    'cloud_init_alias_override' => null,
+                    'has_agent' => false,
+                    'agent_requires_cdrom' => false,
+                    'ssh_server' => SshServerMode::Install,
+                    'default_user' => $vmConfig['default_user'],
+                    'capabilities_source' => CapabilitiesSource::Declared,
+                ]
+            );
+
+            ImageTypeProfile::firstOrCreate(
+                ['image_id' => $image->id, 'instance_type' => 'virtual-machine'],
+                [
+                    'has_cloud_init' => $vmConfig['has_cloud_init'],
+                    'cloud_init_alias_override' => $vmConfig['cloud_init_alias_override'],
+                    'has_agent' => $vmConfig['has_agent'],
+                    'agent_requires_cdrom' => false,
+                    'ssh_server' => SshServerMode::Install,
+                    'default_user' => $vmConfig['default_user'],
+                    'capabilities_source' => CapabilitiesSource::Declared,
+                ]
+            );
         }
 
         // 4. Default Admin User
@@ -155,55 +207,53 @@ final class DatabaseSeeder extends Seeder
         );
 
         // 6. Default Demo Hosts
-        if (! app()->isProduction()) {
-            $hosts = [
-                Host::firstOrCreate(
-                    ['name' => 'eu-west-1'],
-                    [
-                        'region' => 'Europe West (Frankfurt)',
-                        'endpoint_url' => 'https://eu-west-1.incus.local:8443',
-                        'driver' => 'fake',
-                        'is_active' => true,
-                        'total_cpu_cores' => 64,
-                        'total_ram_mb' => 262144,
-                        'total_storage_gb' => 8000,
-                        'capacity_source' => 'discovered',
-                        'capacity_synced_at' => now(),
-                    ]
-                ),
-                Host::firstOrCreate(
-                    ['name' => 'us-east-1'],
-                    [
-                        'region' => 'US East (N. Virginia)',
-                        'endpoint_url' => 'https://us-east-1.incus.local:8443',
-                        'driver' => 'fake',
-                        'is_active' => true,
-                        'total_cpu_cores' => 64,
-                        'total_ram_mb' => 262144,
-                        'total_storage_gb' => 8000,
-                        'capacity_source' => 'discovered',
-                        'capacity_synced_at' => now(),
-                    ]
-                ),
-                Host::firstOrCreate(
-                    ['name' => 'bg-sofia-1'],
-                    [
-                        'region' => 'Europe East (Sofia)',
-                        'endpoint_url' => 'https://bg-sofia-1.incus.local:8443',
-                        'driver' => 'fake',
-                        'is_active' => true,
-                        'total_cpu_cores' => 32,
-                        'total_ram_mb' => 131072,
-                        'total_storage_gb' => 4000,
-                        'capacity_source' => 'discovered',
-                        'capacity_synced_at' => now(),
-                    ]
-                ),
-            ];
+        $hosts = [
+            Host::firstOrCreate(
+                ['name' => 'eu-west-1'],
+                [
+                    'region' => 'Europe West (Frankfurt)',
+                    'endpoint_url' => 'https://eu-west-1.incus.local:8443',
+                    'driver' => 'fake',
+                    'is_active' => true,
+                    'total_cpu_cores' => 64,
+                    'total_ram_mb' => 262144,
+                    'total_storage_gb' => 8000,
+                    'capacity_source' => 'discovered',
+                    'capacity_synced_at' => now(),
+                ]
+            ),
+            Host::firstOrCreate(
+                ['name' => 'us-east-1'],
+                [
+                    'region' => 'US East (N. Virginia)',
+                    'endpoint_url' => 'https://us-east-1.incus.local:8443',
+                    'driver' => 'fake',
+                    'is_active' => true,
+                    'total_cpu_cores' => 64,
+                    'total_ram_mb' => 262144,
+                    'total_storage_gb' => 8000,
+                    'capacity_source' => 'discovered',
+                    'capacity_synced_at' => now(),
+                ]
+            ),
+            Host::firstOrCreate(
+                ['name' => 'bg-sofia-1'],
+                [
+                    'region' => 'Europe East (Sofia)',
+                    'endpoint_url' => 'https://bg-sofia-1.incus.local:8443',
+                    'driver' => 'fake',
+                    'is_active' => true,
+                    'total_cpu_cores' => 32,
+                    'total_ram_mb' => 131072,
+                    'total_storage_gb' => 4000,
+                    'capacity_source' => 'discovered',
+                    'capacity_synced_at' => now(),
+                ]
+            ),
+        ];
 
-            foreach ($hosts as $host) {
-                $host->images()->syncWithoutDetaching($imageIds);
-            }
+        foreach ($hosts as $host) {
+            $host->images()->syncWithoutDetaching($imageIds);
         }
 
         // 7. Default IP Pool
@@ -232,7 +282,7 @@ final class DatabaseSeeder extends Seeder
         }
 
         // 8. Default Development Instances (Containers & VMs)
-        if (! app()->isProduction() && $primaryHost !== null) {
+        if ($primaryHost !== null) {
             VirtualMachine::firstOrCreate(
                 ['name' => 'dev-container-01'],
                 [

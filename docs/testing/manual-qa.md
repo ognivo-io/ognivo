@@ -72,6 +72,47 @@ Verify all 12 checks in both **Light** and **Dark** themes and in both **English
 11. **Real-time WebSocket updates while open:** Trigger a real-time VM status change while its `⋮` menu is open; confirm the menu updates in place (or closes cleanly if empty) without console errors.
 12. **Role & status matrix:** Verify expected inline buttons vs. `⋮` menu items across all VM states (`running`, `stopped`, `suspended`, `provisioning`, `failed`, `deleting`, `deleted`, host unreachable), user states (`active`, `suspended`, `inactive`, `pending`, `deleting`, `deletion_failed`, admin/self), compute nodes, admin IP allocations (lone `⋮`), and global/per-VM snapshots (lone `⋮`).
 
+### Scenario J: Instance Access, SSH Keys & Capability Profiles
+1. **Admin capability profiles:** Open **OS Images** (`/images`), click **Add Image**, enter `ubuntu/24.04` (`https://images.linuxcontainers.org`, `simplestreams`), and click **Fill from remote** (`POST /api/v1/admin/images/validate`). Confirm separate **Container** and **Virtual Machine** capability sections populate (`has_cloud_init`, `cloud_init_alias_override`, `has_agent`, `ssh_server`, `default_user`) and badges render in the catalog table.
+2. **Customer SSH Key Vault (`/ssh-keys`):** Log in as Customer (`customer@ognivo.local` / `password`), navigate to **SSH Keys** (`/ssh-keys`), add a valid `ssh-ed25519` key (verify `SHA256:...` fingerprint), and confirm invalid/private keys are rejected.
+3. **Provisioning & one-time reveal:** Create an instance using the **Password** login-method card (`password_mode = generate`). Confirm the one-time `generated_password` reveal dialog displays the password once with a copy action, and is never shown again after closing or on `Idempotency-Key` replay (`password_already_revealed: true`).
+4. **Post-creation access actions (including combining key + password):** On a running `exec`-capable instance in **VM Details**, test **Manage SSH Keys** (`PUT /api/v1/vms/{id}/access/ssh-keys`) and **Reset Password** (`POST /api/v1/vms/{id}/access/password`) to attach keys alongside a password, and test **Reinstall** (`password_mode`, `ssh_key_ids`, `credential_revision` increment).
+5. **Failed-access recovery:** When an instance enters `access_status = failed`, confirm the banner displays `access_error`, links to **Web Console**, and offers **Retry Access** (`POST /api/v1/vms/{id}/access/retry`).
+
+### Scenario K: Tenant Cloud-Init Gating & Sectioned Create-Instance Form
+1. **Default disabled state (`allow_tenant_cloud_init = false`) & tenant UI/API block:**
+   - Verify `GET /api/v1/settings/public` returns `"allow_tenant_cloud_init": false`.
+   - Log in as Customer (`customer@ognivo.local` / `password`) and open **Deploy Instance** (`CreateVmModal`): verify **Basics**, **Image**, and **Size** are always visible, **Access & Credentials** (`create-vm-access-section`) is collapsible with a live summary, and **Advanced** (`create-vm-advanced-section`) is hidden (and `reinstall-vm-cloud-init-section` is also hidden in **Reinstall Instance**).
+   - Call `POST /api/v1/vms` (or `POST /api/v1/vms/{id}/action` with `action: "reinstall"`) directly with non-empty `cloud_init.user-data`: confirm HTTP `422` with `code: "CLOUD_INIT_NOT_ALLOWED"` and `errors["cloud_init.user-data"]`.
+2. **IPv6 Network section visibility:**
+   - In **Deploy Instance**, select an IPv4-only compute node (`ip_families_available` excludes `6`) and confirm the **Network** (`create-vm-ipv6-option`) section is hidden.
+   - Select an IPv6-capable node (`ip_families_available` includes `6`) and confirm the **Network** section appears with the dual-stack IPv6 checkbox.
+3. **Admin always allowed while disabled:**
+   - Log in as Administrator (`admin@ognivo.local` / `password`) while `allow_tenant_cloud_init` is still `false`.
+   - Open **Deploy Instance** (and **Reinstall Instance**): confirm **Advanced** (`create-vm-advanced-section`) is visible with the unreachable-instance warning, and creating/reinstalling an instance with valid `#cloud-config` `user-data` succeeds (`202`).
+4. **Admin enables `allow_tenant_cloud_init` & tenant allowed:**
+   - In **Settings → General**, enable **Tenant Cloud-Init User Data** (`data-testid="settings-toggle-tenant-cloud-init"`) and save (`PUT /api/v1/admin/settings`).
+   - Verify `GET /api/v1/settings/public` returns `"allow_tenant_cloud_init": true`, and **Audit Log** (`/audit`) records `settings.updated` with `allow_tenant_cloud_init` changing `false -> true`.
+   - Log back in as Customer (`customer@ognivo.local`), confirm **Advanced** now renders in **Deploy Instance** (and **Reinstall Instance**) with the warning banner, and verify creating/reinstalling an instance with valid `#cloud-config` `user-data` succeeds (`202`). Restore the toggle to `false` when finished.
+
+### Scenario L: Two-Card Access Selector, Inline SSH Key Creation & Reinstall Parity
+1. **Default selection without saved keys:**
+   - Ensure the signed-in user has no saved SSH keys in `/ssh-keys`. Open **Deploy Instance** (`CreateVmModal`) and expand **Access & Credentials**.
+   - Confirm **Password** (`create-vm-access-method-password`) is pre-selected (`Generated password`), no SSH key list is visible, and toggling **Set my own password** reveals the `12`–`128`-character custom password input.
+2. **Inline SSH key creation & SSH-only provisioning:**
+   - Click the **SSH key** card (`create-vm-access-method-ssh`). Confirm the inline **Add SSH key** form (`create-vm-add-ssh-key-form`) opens automatically when the vault is empty (and can be opened/closed anytime via `create-vm-add-ssh-key-toggle`).
+   - Add a valid `ssh-ed25519` key inline: confirm it is saved to `/ssh-keys` and automatically checked, and submit.
+   - Verify the request sends `password_mode: "none"` and `ssh_key_ids` (no `password`), and that inside the guest password login is disabled and `sudo` does not prompt for a password (`NOPASSWD:ALL`).
+3. **Default selection with existing keys & per-instance key selection:**
+   - Add a second SSH key, then open **Deploy Instance** again without interacting during key load.
+   - Confirm **SSH key** is pre-selected by default with the most recent key (highest `id`) checked, and the Access summary shows `SSH key (1) · password disabled`.
+   - Select a different key (or multiple keys) for this instance and confirm only the checked key(s) are sent; switching back to **Password** omits `ssh_key_ids`.
+4. **`ssh_server = absent` disables SSH key card:**
+   - Select an OS image whose capability profile sets `ssh_server = absent`.
+   - Confirm the **SSH key** card is disabled (`create-vm-ssh-absent-notice` visible) and **Password** mode is enforced.
+5. **Reinstall parity (`ReinstallVmModal`):**
+   - Open **Reinstall Instance** on an existing instance and confirm the same two-card selector (`reinstall-vm-access-method-password`, `reinstall-vm-access-method-ssh`) and inline **Add SSH key** form (`reinstall-vm-add-ssh-key-form`) are rendered, pre-selecting the instance's attached keys (or `resolveDefaultAccessSelection` when none are attached).
+
 ---
 
 ## 2. API Verification via `curl`
@@ -180,3 +221,56 @@ docker exec ognivo-backend-dev php artisan scramble:analyze
 docker exec ognivo-backend-dev php artisan scramble:export --path=api.json
 ```
 CI automatically runs these checks and uploads the `openapi-spec` artifact on every push.
+
+### 2.6 Instance Access & SSH Keys
+```bash
+# List and register a tenant SSH key
+api GET /ssh-keys
+api POST /ssh-keys '{"name":"workstation","public_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... user@host"}'
+
+# Provision with generated password + SSH key (returns one-time generated_password with Cache-Control: no-store)
+api POST /vms '{"name":"web-01","vps_plan_id":1,"os_image":"debian/12","password_mode":"generate","ssh_key_ids":[1]}'
+
+# Post-creation password reset (rate-limited to 5/hour/instance) and SSH key sync
+api POST /vms/1/access/password '{"password_mode":"generate"}'
+api PUT /vms/1/access/ssh-keys '{"ssh_key_ids":[1]}'
+
+# Retry failed initial access provisioning (202 Accepted, or 422 ACCESS_MATERIAL_EXPIRED)
+api POST /vms/1/access/retry
+```
+
+---
+
+## 3. Live Incus Instance Access Integration Matrix
+
+Before cutting a release or changing guest provisioning behavior, verify all four rows of the Spec 5.7 / `P8.4` integration matrix against a real **Incus 6.0+ LTS** compute node (with `genisoimage` and `DOCKER-USER` forwarding enabled per [Compute Node Setup](../getting-started/compute-node-setup.md)):
+
+| Matrix Row | Target Profile & Workload | Expected Provisioning Path & Checks |
+| :--- | :--- | :--- |
+| **1. Container (`exec`)** | `container` (`debian/12` or `ubuntu/24.04`, `ssh_server = install`, `default_user = root`) | `access_method = exec`, `access_status = applied`; one-time `generated_password` returned once (`Cache-Control: no-store`, `password_already_revealed: true` on `Idempotency-Key` replay); `$6$` hash applied via `/run` + `chpasswd -e`; SSH key placed inside `# BEGIN OGNIVO MANAGED KEYS` while preserving manual keys; `sshd` installed without editing `/etc/ssh/sshd_config`; post-create password reset, SSH key sync, and `exec` Web Console all succeed. |
+| **2. Agent VM (`exec`)** | `virtual-machine` (`has_agent = true`, e.g. `alpine/3.21` or `ubuntu/24.04`, `ssh_server = install`) | `access_method = exec`, `access_status = applied`; `agent:config` attached (`agent_requires_cdrom` when required); `isAgentReady()` waits for `processes > 0` across any early first-boot reboot; password (`$6$`), SSH key block (plus `!` -> `*` shadow unlock per `SC-7`), and OpenSSH install succeed; `capabilities.can_reset_password = true` and `can_manage_keys = true`. |
+| **3. Agentless VM (`cloud_init` fallback)** | `virtual-machine` (`has_agent = false`, `has_cloud_init = true`, e.g. `ubuntu/24.04/cloud`) | `access_method = cloud_init`, `access_status = applied_unverified`; `cloud-init.user-data` carries `$6$` hash, SSH keys, and `packages`/`runcmd` (or `cloud-init.vendor-data` when tenant `user-data` is non-YAML); serial `console` login succeeds with provisioned password; `capabilities.unavailable_reason = "no_agent"` disables post-create password/key actions. |
+| **4. Reinstall + Failure/Retry** | Reinstall with changed `password_mode` / `ssh_key_ids`; simulated `AccessProvisionJob` failure | `reinstall` increments `credential_revision`, resets `access_status = pending`, clears old progress, and dispatches `AccessProvisionJob` after `ReinstallVmJob::completeReinstall()`. Failed `exec` provisioning surfaces `access_status = failed` + `access_error`, recovers via `POST /api/v1/vms/{vm}/access/retry` (`202`), and returns `422 ACCESS_MATERIAL_EXPIRED` once `ACCESS_MATERIAL_TTL_MINUTES` elapses. |
+
+### Running the Live Incus PHPUnit / Pest Suites
+Live Incus tests are grouped under `live-incus` and skip automatically unless `OGNIVO_LIVE_INCUS_TEST=true` is set with an active `incus` or `lxd` `Host` in the database reachable over mTLS:
+
+- **`backend/tests/Live/IncusGuestAccessLiveTest.php`:** Exercises `GuestAccessService` (`setPassword`, `syncAuthorizedKeys`, `ensureSshServer`, `sshd -T` untouched) directly against `debian/12` container and `alpine/3.21` agent VM on the target host.
+- **`backend/tests/Live/IncusInstanceAccessMatrixLiveTest.php`:** Exercises the end-to-end 4-row instance access matrix (`exec` container, `exec` agent VM, `cloud_init` agentless VM, and reinstall + failure/retry) against the target host.
+- **`backend/tests/Live/IncusGuestOsLiveTest.php`:** Smoke-tests `IncusDriver` VM creation and startup (`alpine/3.21/cloud`) against the target host.
+
+Optional environment variables (documented in `.env.development.example` and [configuration.md](../operations/configuration.md#live-incus-qa-tests-development-only)) override host and subnet defaults:
+
+- `OGNIVO_LIVE_INCUS_HOST`: Target `Host.name` in the database (defaults to the first active `incus`/`lxd` `Host`).
+- `OGNIVO_LIVE_INCUS_CIDR`, `OGNIVO_LIVE_INCUS_GATEWAY`, `OGNIVO_LIVE_INCUS_FIRST_IP`, `OGNIVO_LIVE_INCUS_LAST_IP`: IPv4 pool parameters for `IncusInstanceAccessMatrixLiveTest` (defaults to the target host's active IPv4 `IpPool` in MySQL, or RFC 5737 `198.51.100.0/24` with gateway `198.51.100.1` and range `198.51.100.200`–`198.51.100.240`; row IPs derive dynamically as `first_usable + 1` through `+ 5`).
+- `OGNIVO_LIVE_INCUS_TEST_IP`: Guest IPv4 address for `IncusGuestOsLiveTest` (defaults to `198.51.100.245`).
+
+```bash
+# Run all live Incus guest access tests (from backend/ or inside ognivo-backend-dev)
+OGNIVO_LIVE_INCUS_TEST=true vendor/bin/pest --group=live-incus
+
+# Run an individual live test file (optionally overriding host/subnet)
+OGNIVO_LIVE_INCUS_TEST=true OGNIVO_LIVE_INCUS_HOST=my-incus-node vendor/bin/pest tests/Live/IncusGuestAccessLiveTest.php
+OGNIVO_LIVE_INCUS_TEST=true vendor/bin/pest tests/Live/IncusInstanceAccessMatrixLiveTest.php
+OGNIVO_LIVE_INCUS_TEST=true php artisan test tests/Live/IncusGuestOsLiveTest.php
+```

@@ -12,6 +12,7 @@ import { VmPlanTab } from "./VmPlanTab";
 declare module "@/lib/registry/vmRegistry" {
   interface VmActionContext {
     onVmUpdated?: (vm: VirtualMachine) => void;
+    openReinstallModal?: (vm: VirtualMachine) => void;
     requestConfirm?: (options: {
       title: string;
       message: string;
@@ -82,6 +83,10 @@ export function registerVmBuiltins(): void {
       return ["running", "stopped", "suspended", "failed"].includes(status);
     },
     onClick: async (context: VmActionContext) => {
+      if (context.openReinstallModal) {
+        context.openReinstallModal(context.vm);
+        return;
+      }
       if (context.requestConfirm) {
         context.requestConfirm({
           title: "Confirm Reinstall",

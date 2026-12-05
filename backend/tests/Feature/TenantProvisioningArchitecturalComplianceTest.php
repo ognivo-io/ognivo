@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\Image\SshServerMode;
 use App\Jobs\ProvisionVmJob;
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\ImageTypeProfile;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\PanelCertificate;
@@ -257,6 +259,11 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
 
     public function test_driver_create_instance_sends_exact_json_payload(): void
     {
+        $image = Image::where('name', 'images:debian/12')->firstOrFail();
+        ImageTypeProfile::where('image_id', $image->id)
+            ->where('instance_type', 'container')
+            ->update(['has_cloud_init' => true]);
+
         $pool = IpPool::create([
             'name' => 'Subnet',
             'subnet' => '10.10.0.0/24',
@@ -450,6 +457,10 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
             'enabled' => true,
         ]);
         $img->hosts()->attach($this->host->id);
+        ImageTypeProfile::factory()->forVirtualMachine(hasAgent: true, hasCloudInit: true)->create([
+            'image_id' => $img->id,
+            'ssh_server' => SshServerMode::Present,
+        ]);
         IpPool::create([
             'name' => 'compliance-pool',
             'subnet' => '10.10.0.0/24',

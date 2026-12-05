@@ -665,6 +665,15 @@ export function ImageSelectionDrawer({
                                 {t("filterStatusDisabled")}
                               </span>
                             )}
+                            {(item.profiles !== undefined || item.usable_types !== undefined) &&
+                              (item.usable_types?.length ?? 0) === 0 && (
+                                <span
+                                  title={t("unusableNoProfileTooltip")}
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20"
+                                >
+                                  {t("unusableNoProfileBadge")}
+                                </span>
+                              )}
                           </div>
                           <div className="text-[11px] text-gray-500 dark:text-gray-400 font-mono truncate mt-1">
                             {item.source}
