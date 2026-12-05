@@ -486,7 +486,11 @@ final class AccessProvisionJobTest extends TestCase
                     return new ExecResult(0, "status: done\n", '');
                 }
 
-                if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'id -Gn')) {
+                if (($command[0] ?? '') === '/bin/sh' && (str_contains($command[2] ?? '', 'id -Gn') || str_contains($command[2] ?? '', 'command -v sudo') || str_contains($command[2] ?? '', 'command -v visudo'))) {
+                    return new ExecResult(0, '', '');
+                }
+
+                if (($command[0] ?? '') === 'visudo') {
                     return new ExecResult(0, '', '');
                 }
 
@@ -853,6 +857,118 @@ final class AccessProvisionJobTest extends TestCase
         $this->assertArrayNotHasKey('/etc/ssh/sshd_config.d/99-ognivo-access.conf', $this->driver->files[$key] ?? []);
         $this->assertSame(
             "debian ALL=(ALL:ALL) ALL\n",
+            $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content ?? null,
+        );
+    }
+
+    public function test_exec_debian_container_installs_sudo_before_creating_missing_user_and_syncs_ssh_key(): void
+    {
+        $image = $this->createImageWithProfile(
+            name: 'debian/12',
+            instanceType: 'container',
+            hasCloudInit: false,
+            hasAgent: false,
+            sshServer: SshServerMode::Install,
+            defaultUser: 'debian',
+        );
+
+        $vm = $this->createVm([
+            'instance_type' => 'container',
+            'os_image' => $image->name,
+            'access_method' => AccessMethod::Exec,
+            'access_status' => AccessStatus::Pending,
+            'default_user' => 'debian',
+        ]);
+
+        $sshKey = SshKey::factory()->create([
+            'user_id' => $this->user->id,
+            'public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDebianContainerKeyTest1234567890123456789 debian@test',
+        ]);
+        $vm->sshKeys()->attach($sshKey->id);
+
+        $this->driver->setInstanceStatus($vm, 'Running');
+        $this->driver->setAgentReady($vm, true);
+        $this->driver->seedFile($vm, '/etc/sudoers', "root ALL=(ALL:ALL) ALL\n", 0, 0, '0440');
+        $this->driver->seedFile($vm, '/etc/ssh/sshd_config', "Port 22\n", 0, 0, '0644');
+        $this->driver->seedFile($vm, '/etc/shadow', "root:*:19900:0:99999:7:::\n", 0, 42, '0640');
+
+        $sudoInstalled = false;
+        $userCreated = false;
+        $sshdActive = false;
+
+        $this->driver->setExecHandler($vm, function (VirtualMachine $targetVm, array $command) use (
+            &$sudoInstalled,
+            &$userCreated,
+            &$sshdActive,
+        ): ExecResult {
+            $cmd0 = $command[0] ?? '';
+            $script = $command[2] ?? '';
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'command -v sudo')) {
+                return new ExecResult($sudoInstalled ? 0 : 1, '', '');
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'install -y sudo')) {
+                $sudoInstalled = true;
+
+                return new ExecResult(0, '', '');
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'command -v visudo')) {
+                return new ExecResult($sudoInstalled ? 0 : 1, '', '');
+            }
+
+            if ($cmd0 === 'visudo') {
+                return new ExecResult(0, '', '');
+            }
+
+            if ($cmd0 === 'id' && ($command[1] ?? '') === '-u' && ($command[2] ?? '') === 'debian') {
+                return new ExecResult($userCreated ? 0 : 1, $userCreated ? "1000\n" : '', '');
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'useradd -m -s /bin/bash -G sudo debian')) {
+                if (! $sudoInstalled) {
+                    return new ExecResult(6, '', "useradd: group 'sudo' does not exist");
+                }
+                $userCreated = true;
+
+                return new ExecResult(0, '', '');
+            }
+
+            if ($cmd0 === 'getent' && ($command[1] ?? '') === 'passwd' && ($command[2] ?? '') === 'debian') {
+                return new ExecResult(
+                    $userCreated ? 0 : 2,
+                    $userCreated ? "debian:x:1000:1000::/home/debian:/bin/bash\n" : '',
+                    '',
+                );
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'systemctl is-active --quiet ssh')) {
+                return new ExecResult($sshdActive ? 0 : 3, '', '');
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'systemctl enable --now ssh')) {
+                $sshdActive = true;
+
+                return new ExecResult(0, '', '');
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        $this->runJob(new AccessProvisionJob($vm->id, null, 1));
+
+        $vm->refresh();
+        $this->assertSame(AccessStatus::Applied, $vm->access_status);
+        $this->assertNull($vm->access_error);
+        $this->assertTrue($sudoInstalled);
+        $this->assertTrue($userCreated);
+
+        $key = 'default/'.$vm->name;
+        $authKeys = $this->driver->files[$key]['/home/debian/.ssh/authorized_keys']->content ?? '';
+        $this->assertStringContainsString('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDebianContainerKeyTest1234567890123456789 debian@test', $authKeys);
+        $this->assertSame(
+            "debian ALL=(ALL) NOPASSWD:ALL\n",
             $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content ?? null,
         );
     }

@@ -444,6 +444,10 @@ final class GuestAccessServiceTest extends TestCase
         });
         $this->service->waitCloudInit($this->vm, 120, 'ubuntu');
 
+        // Case 2b: exit 127 (cloud-init not installed in booted non-cloud variant) -> returns cleanly
+        $this->driver->setExecHandler($this->vm, static fn (): ExecResult => new ExecResult(127, '', 'Command not found.'));
+        $this->service->waitCloudInit($this->vm, 120, 'debian');
+
         // Case 3: exit 1 -> cloud_init_failed
         $this->driver->setExecHandler($this->vm, static fn (): ExecResult => new ExecResult(1, "status: error\n", ''));
 

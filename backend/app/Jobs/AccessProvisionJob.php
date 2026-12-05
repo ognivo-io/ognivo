@@ -177,6 +177,8 @@ final class AccessProvisionJob implements ShouldQueue
                 if (! (bool) ($progress['user'] ?? false)) {
                     $progress['user'] = false;
                     if ($effectiveUser !== null && $effectiveUser !== 'root') {
+                        // Install sudo and configure sudoers first so the OS sudo/wheel group exists before user creation.
+                        $guestAccess->configureSudoPolicy($vm, $effectiveUser, $hadPassword, $osAdapter);
                         $guestAccess->ensureUserExists($vm, $effectiveUser, $osAdapter);
                     }
                     $progress['user'] = true;
@@ -247,9 +249,6 @@ final class AccessProvisionJob implements ShouldQueue
                     $progress['access_policy'] = false;
                     if ($profile?->ssh_server !== SshServerMode::Absent) {
                         $guestAccess->configureSshPasswordAuth($vm, $hadPassword);
-                    }
-                    if ($effectiveUser !== null && $effectiveUser !== 'root') {
-                        $guestAccess->configureSudoPolicy($vm, $effectiveUser, $hadPassword, $osAdapter);
                     }
                     $progress['access_policy'] = true;
                     $vm->access_progress = $progress;

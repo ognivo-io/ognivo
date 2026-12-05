@@ -262,7 +262,7 @@ final class GuestAccessService
             throw GuestAccessException::cloudInitFailed();
         }
 
-        if ($result->exitCode === 0) {
+        if ($result->exitCode === 0 || $result->exitCode === 127) {
             return;
         }
 

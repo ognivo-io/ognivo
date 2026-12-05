@@ -204,7 +204,8 @@ class InstanceSpecBuilder
             || ($composed->userData !== null && $composed->userData !== '')
             || ($accessMethod === 'cloud_init')
             || $isManual
-            || ($vm->instance_type === 'virtual-machine' && ($effectiveMode === 'routed' || ($profile !== null && ! $profile->canExec())));
+            || ($effectiveMode === 'routed' && ($profile?->has_cloud_init === true || $vm->instance_type === 'virtual-machine'))
+            || ($vm->instance_type === 'virtual-machine' && $profile !== null && ! $profile->canExec());
 
         $source = [
             'type' => 'image',

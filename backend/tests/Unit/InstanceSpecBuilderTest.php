@@ -351,6 +351,60 @@ final class InstanceSpecBuilderTest extends TestCase
         $this->assertStringContainsString('nameservers:', $bridgedNetplan);
         $this->assertSame('ubuntu/24.04', $bridgedSpec['source']['alias']);
 
+        // Routed container with has_cloud_init=true uses cloud_init_alias_override so cloud-init applies routed network config
+        $debian13 = Image::create([
+            'name' => 'debian/13',
+            'source' => 'https://images.linuxcontainers.org',
+            'protocol' => 'simplestreams',
+            'os_type' => 'linux',
+            'enabled' => true,
+        ]);
+        \App\Models\ImageTypeProfile::create([
+            'image_id' => $debian13->id,
+            'instance_type' => 'container',
+            'has_cloud_init' => true,
+            'cloud_init_alias_override' => 'debian/13/cloud',
+            'has_agent' => false,
+            'agent_requires_cdrom' => false,
+            'ssh_server' => \App\Enums\Image\SshServerMode::Install,
+            'default_user' => 'debian',
+            'capabilities_source' => \App\Enums\Image\CapabilitiesSource::Discovered,
+        ]);
+        $routedPool = IpPool::create([
+            'host_id' => $this->host->id,
+            'name' => 'Routed Container Pool',
+            'cidr' => '192.168.100.0/24',
+            'first_usable' => '192.168.100.10',
+            'last_usable' => '192.168.100.250',
+            'network_mode' => 'routed',
+            'parent_interface' => 'eth0',
+        ]);
+        $debianContainer = VirtualMachine::create([
+            'user_id' => $this->user->id,
+            'host_id' => $this->host->id,
+            'name' => 'debian-lxc-routed',
+            'incus_project' => 'default',
+            'instance_type' => 'container',
+            'status' => 'provisioning',
+            'cpu_cores' => 1,
+            'ram_mb' => 512,
+            'disk_gb' => 10,
+            'os_image' => 'debian/13',
+            'access_method' => \App\Enums\Vm\AccessMethod::Exec,
+        ]);
+        $routedAlloc = IpAllocation::create([
+            'pool_id' => $routedPool->id,
+            'address' => inet_pton('192.168.100.200'),
+            'ip_string' => '192.168.100.200',
+            'virtual_machine_id' => $debianContainer->id,
+            'user_id' => $this->user->id,
+            'mac_address' => '02:54:5e:f5:fc:6e',
+            'status' => \App\Enums\IpAllocationStatus::Allocated,
+            'allocated_at' => now(),
+        ]);
+        $routedContainerSpec = $this->builder->build($debianContainer, $routedAlloc, 'default', ['eth0']);
+        $this->assertSame('debian/13/cloud', $routedContainerSpec['source']['alias']);
+
         // Macvlan pool with configured parent_interface 'eno1' present on host ['docker0', 'eno1', 'incusbr0']
         $macvlanPool = IpPool::create([
             'host_id' => $this->host->id,
