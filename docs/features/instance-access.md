@@ -18,7 +18,7 @@ Every catalog image declares separate capability profiles for `container` and `v
 | **Neither exec nor cloud-init** | `none` | No managed credentials applied (valid only for containers; VMs require `has_agent` or `has_cloud_init`) | Unavailable |
 
 ### How `exec` Provisioning Works
-1. During `POST /api/v1/vms` (or `reinstall`), Ognivo hashes any password to a SHA-512 crypt (`$6$rounds=5000$`) digest and stores it encrypted (`APP_KEY`) in the ephemeral `access_provisions` table with a bounded TTL (`ACCESS_MATERIAL_TTL_MINUTES`, default `30` minutes).
+1. During `POST /api/v1/vms` (or `reinstall`), Ognivo hashes any password to a SHA-512 crypt (`$6$rounds=100000$` by default, configurable via `PASSWORD_HASH_ROUNDS`) digest and stores it encrypted (`APP_KEY`) in the ephemeral `access_provisions` table with a bounded TTL (`ACCESS_MATERIAL_TTL_MINUTES`, default `30` minutes).
 2. Plaintext passwords and `$6$` hashes are **never** written into Incus instance config, queue job payloads (`ProvisionVmJob`, `ReinstallVmJob`, `AccessProvisionJob` carry scalar IDs only), or logs.
 3. Once the instance starts, `AccessProvisionJob` (on the `high` queue) waits up to `180` seconds for `isAgentReady()` (`state.status === 'Running' && state.processes > 0` + `exec ['/bin/true']`, tolerating early first-boot reboots).
 4. If the profile sets `has_cloud_init = true`, `GuestAccessService::waitCloudInit()` waits for `cloud-init status --wait` (treating exit `0`, or exit `2` when `status: done` and `getent passwd <default_user>` succeeds, as completion).
@@ -27,7 +27,7 @@ Every catalog image declares separate capability profiles for `container` and `v
    - **Password (`setPassword`):** Uploads `<user>:<$6$hash>` to a mode-`0600` temporary file under `/run/ognivo-pw-*` via the Incus `/files` API, runs `chpasswd -e < /run/... && rm -f /run/...` (Decision `U4`), and immediately scrubs the `hashed_password` in `access_provisions`.
    - **SSH Keys (`syncAuthorizedKeys`):** Ensures `~/.ssh` (`0700`) and updates only the Ognivo-managed block inside `~/.ssh/authorized_keys` (`0600`), unlocking `!` / `!!` shadow entries when keys are present (Decision `SC-7`).
    - **OpenSSH (`ensureSshServer`):** When `ssh_server = install`, checks whether `sshd` is active and installs/enables OpenSSH idempotently within `provisioning.ssh_install_budget_seconds` (default `240` seconds).
-   - **Access Policy (`configureSshPasswordAuth` & `configureSudoPolicy`):** Unless `ssh_server = absent`, writes `/etc/ssh/sshd_config.d/00-ognivo-access.conf` (`PasswordAuthentication yes` when a password is set, `PasswordAuthentication no` when SSH-key-only) so it sorts first in lexical order under OpenSSH first-match-wins evaluation, removes any legacy `99-ognivo-access.conf` best-effort, ensures `/etc/ssh/sshd_config` prepends `Include /etc/ssh/sshd_config.d/*.conf`, validates via `sshd -t`, and reloads `sshd`. For non-root `default_user`, ensures `sudo` is installed and writes `/etc/sudoers.d/99-ognivo-access` (`ALL=(ALL:ALL) ALL` with a password; `ALL=(ALL) NOPASSWD:ALL` when SSH-key-only), validated via `visudo -cf`.
+   - **Access Policy (`configureSshPasswordAuth` & `configureSudoPolicy`):** Unless `ssh_server = absent`, writes `/etc/ssh/sshd_config.d/00-ognivo-access.conf` (`PasswordAuthentication yes` when `ssh_password_auth` is `true`, `PasswordAuthentication no` when `false`) so it sorts first in lexical order under OpenSSH first-match-wins evaluation, removes any legacy `99-ognivo-access.conf` best-effort, ensures `/etc/ssh/sshd_config` prepends `Include /etc/ssh/sshd_config.d/*.conf`, validates via `sshd -t`, and reloads `sshd`. For non-root `default_user`, ensures `sudo` is installed and writes `/etc/sudoers.d/99-ognivo-access` (`ALL=(ALL:ALL) ALL` when a password is set; `ALL=(ALL) NOPASSWD:ALL` when no password is set), validated via `visudo -cf` (with `#includedir /etc/sudoers.d` validated and rolled back on failure).
    - **Effective Policy Verification (`verifySshEffectivePolicy`):** Unless `ssh_server = absent`, runs `sshd -T -C user=<user>,host=localhost,addr=127.0.0.1` (falling back to `sshd -T`), verifies `passwordauthentication` matches the requested policy and `pubkeyauthentication` is `yes` (recording `permitrootlogin` for `root` without failing), and performs a best-effort listening port check via `ss -ltnH` / `netstat -ltn`. Fails with `ssh_policy_not_effective` if verification does not pass; `access_status = applied` is only set after this step succeeds.
 
 ### How `cloud_init` Fallback Works
@@ -35,6 +35,7 @@ When a KVM virtual machine has `has_agent = false` and `has_cloud_init = true`, 
 - `CloudConfigComposer` merges the `$6$` password hash, SSH public keys, and (when `ssh_server = install`) `packages` + `runcmd` into `cloud-init.user-data`.
 - If the tenant supplied non-YAML `user-data` (e.g., a `#!` shell script, `#include`, MIME multipart, or cloud-init template), `CloudConfigComposer` preserves the tenant `user-data` verbatim and places Ognivo's managed directives into `cloud-init.vendor-data` instead.
 - If the profile sets `default_user = null` (permitted only when `!canExec() && has_cloud_init`, Decision `SC-2`), `CloudConfigComposer` emits top-level `cloud-config` keys (`password`, `chpasswd`, `ssh_authorized_keys`, `ssh_pwauth`). When `default_user` is set, it emits `users: [default, { name: <default_user>, ... }]`, setting `sudo: ALL=(ALL:ALL) ALL` + `ssh_pwauth: true` when a password is provided or `sudo: ALL=(ALL) NOPASSWD:ALL` + `ssh_pwauth: false` when SSH-key-only.
+- **Cloud-init material TTL & fail-early:** Before `ProvisionVmJob` or `ReinstallVmJob` builds the instance spec for a `cloud_init` VM with a password (`guest_password_set = true`), `AccessMaterialProvider::extendTtl()` refreshes `expires_at` if the hash is still present so delayed image pulls or queue backlogs do not drop the password. If the hash has already been purged or is missing, the job fails early with `ACCESS_MATERIAL_EXPIRED` without creating the hypervisor instance.
 - Because Ognivo cannot verify completion inside an agentless guest, `AccessProvisionJob` transitions the VM to `access_status = applied_unverified`.
 - **Incus config retention:** For the `cloud_init` access method, the SHA-512 crypt (`$6$rounds=...`) password hash remains in the instance's Incus configuration (`cloud-init.user-data` or `cloud-init.vendor-data`), so it is visible to Incus administrators and included in instance exports. The `exec` access method does not write password hashes to Incus instance config.
 
@@ -146,16 +147,24 @@ When an administrator clicks **Fill from remote** (or calls `POST /api/v1/admin/
 - `root` is suggested only for non-cloud `/default` variants when no `/cloud` sibling exists.
 - `DatabaseSeeder` seeds `ubuntu/24.04` (`ubuntu`), `debian/12` (`debian`), and `alpine/3.21` (`alpine`) as non-root `default_user` entries across both `container` and `virtual-machine` profiles.
 
-### Unified `sudo` & `PasswordAuthentication` Policy
-For any non-root `default_user`, Ognivo creates the user if absent (`GuestAccessService::ensureUserExists()`), adds it to the OS sudo group (`sudo` or `wheel`), ensures `sudo` is installed, and writes `/etc/sudoers.d/99-ognivo-access` (`0440`, validated with `visudo -cf` after ensuring `/etc/sudoers` contains `@includedir /etc/sudoers.d`):
+### Unified `sudo` & Derived `ssh_password_auth` Policy
+SSH password login is **derived** from the initial creation/reinstall choices rather than user-selectable (`ssh_password_auth` is exposed read-only on `VirtualMachineResource`):
 
-| Provisioning Mode | `/etc/sudoers.d/99-ognivo-access` (`sudo` policy) | `/etc/ssh/sshd_config.d/00-ognivo-access.conf` | `cloud_init` fallback equivalent |
-| :--- | :--- | :--- | :--- |
-| **Password set** (`generate` or `custom`) | `<user> ALL=(ALL:ALL) ALL` (requires the user's password for `sudo`) | `PasswordAuthentication yes` | `sudo: ALL=(ALL:ALL) ALL`, `ssh_pwauth: true` |
-| **SSH-key-only** (`password_mode = none` with `ssh_key_ids`) | `<user> ALL=(ALL) NOPASSWD:ALL` (passwordless `sudo`) | `PasswordAuthentication no` | `sudo: ALL=(ALL) NOPASSWD:ALL`, `ssh_pwauth: false` |
+```text
+ssh_password_auth = (password is set AND no SSH keys were selected) AND (image profile ssh_server != absent)
+```
+
+For any non-root `default_user`, Ognivo creates the user if absent (`GuestAccessService::ensureUserExists()`), adds it to the OS sudo group (`sudo` or `wheel`), ensures `sudo` is installed, and writes `/etc/sudoers.d/99-ognivo-access` (`0440`, validated with `visudo -cf` after ensuring `/etc/sudoers` contains `#includedir /etc/sudoers.d` and validating `/etc/sudoers` with `visudo -cf /etc/sudoers`):
+
+| Provisioning Mode | `ssh_password_auth` | `/etc/sudoers.d/99-ognivo-access` (`sudo` policy) | `/etc/ssh/sshd_config.d/00-ognivo-access.conf` | `cloud_init` fallback equivalent |
+| :--- | :--- | :--- | :--- | :--- |
+| **Password set, no SSH keys** (`ssh_server != absent`) | `true` | `<user> ALL=(ALL:ALL) ALL` (requires password for `sudo`) | `PasswordAuthentication yes` | `sudo: ALL=(ALL:ALL) ALL`, `ssh_pwauth: true` |
+| **Password set + SSH keys** | `false` | `<user> ALL=(ALL:ALL) ALL` (requires password for `sudo`) | `PasswordAuthentication no` | `sudo: ALL=(ALL:ALL) ALL`, `ssh_pwauth: false` |
+| **SSH-key-only** (`password_mode = none` with `ssh_key_ids`) | `false` | `<user> ALL=(ALL) NOPASSWD:ALL` (passwordless `sudo`) | `PasswordAuthentication no` | `sudo: ALL=(ALL) NOPASSWD:ALL`, `ssh_pwauth: false` |
+| **Password set, `ssh_server = absent`** | `false` | `<user> ALL=(ALL:ALL) ALL` (requires password for `sudo`) | Not written (no `sshd`) | `sudo: ALL=(ALL:ALL) ALL`, `ssh_pwauth: false` |
 
 - **Precedence:** Because OpenSSH evaluates directives first-match-wins in lexical order, `00-ognivo-access.conf` sorts first in `/etc/ssh/sshd_config.d/` (with `Include /etc/ssh/sshd_config.d/*.conf` prepended at the top of `/etc/ssh/sshd_config`), overriding cloud-image drop-ins such as `50-cloud-init.conf`. Conversely, `sudo` evaluates last-match-wins, so `99-ognivo-access` sorts last in `/etc/sudoers.d/` to override `90-cloud-init-users`.
-- **Automatic transition on `resetPassword()`:** When a tenant sets or resets a password via `POST /api/v1/vms/{vm}/access/password` (`VmAccessService::resetPassword()`), Ognivo acquires the per-VM `GuestAccessLock`, applies the new password, transitions `/etc/sudoers.d/99-ognivo-access` to `<user> ALL=(ALL:ALL) ALL` and `/etc/ssh/sshd_config.d/00-ognivo-access.conf` to `PasswordAuthentication yes` (reloading `sshd`), verifies the effective policy via `verifySshEffectivePolicy()`, and atomically increments `credential_revision`.
+- **Password reset (`resetPassword()`):** When a tenant sets or resets a password via `POST /api/v1/vms/{vm}/access/password` (`VmAccessService::resetPassword()`), Ognivo acquires the per-VM `GuestAccessLock`, applies the new password inside the guest, marks `guest_password_set = true`, and atomically increments `credential_revision`. A password reset only changes the account password: it does **not** modify `/etc/sudoers.d/99-ognivo-access`, `/etc/ssh/sshd_config.d/00-ognivo-access.conf`, or `ssh_password_auth`.
 
 ### Root Password Caveats & `access_warnings`
 `VirtualMachineResource` exposes `access_warnings` (and `VirtualMachineStatusUpdated` broadcasts updates in real time) so tenants are alerted when custom/explicit `root` or `#cloud-config` profiles may behave unexpectedly:
