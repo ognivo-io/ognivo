@@ -26,6 +26,7 @@ import {
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import type { PasswordRevealData } from "./PasswordRevealModal";
+import { getAccessFailureGuidance } from "./accessHelpers";
 
 export interface VmAccessSectionProps {
   vm: VirtualMachine;
@@ -270,8 +271,12 @@ export function VmAccessSection({
       case "ssh_policy_not_effective":
         return t("accessErrorSshPolicyNotEffective");
       case "ACCESS_MATERIAL_EXPIRED":
-      case "access_material_expired":
-        return t("accessErrorMaterialExpired");
+      case "access_material_expired": {
+        const guidance = getAccessFailureGuidance(code, canResetPassword);
+        return guidance.actionHint === "reset"
+          ? t("accessErrorMaterialExpiredResetHint")
+          : t("accessErrorMaterialExpiredReinstallHint");
+      }
       case "access_provision_failed":
         return t("accessErrorProvisionFailed");
       default:
@@ -340,6 +345,8 @@ export function VmAccessSection({
             res.virtual_machine?.default_user ?? vm.default_user ?? null,
           generatedPassword: res.generated_password ?? null,
           passwordAlreadyRevealed: Boolean(res.password_already_revealed),
+          accessStatus:
+            res.virtual_machine?.access_status ?? vm.access_status ?? null,
           warnings: res.virtual_machine?.access_warnings ?? vm.access_warnings ?? [],
         });
       } else {

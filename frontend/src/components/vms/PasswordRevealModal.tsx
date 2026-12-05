@@ -14,12 +14,14 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
+import { shouldShowPendingPasswordNotice } from "./accessHelpers";
 
 export interface PasswordRevealData {
   instanceName: string;
   defaultUser: string | null;
   generatedPassword: string | null;
   passwordAlreadyRevealed?: boolean;
+  accessStatus?: string | null;
   warnings?: string[];
 }
 
@@ -60,6 +62,7 @@ export function PasswordRevealModal({ data, onClose }: PasswordRevealModalProps)
   if (!data) return null;
 
   const password = data.generatedPassword;
+  const showPendingNotice = shouldShowPendingPasswordNotice(data);
   const hasRootCaveat = Boolean(
     password &&
       (data.warnings?.includes("root_ssh_password_may_be_refused") ||
@@ -222,6 +225,17 @@ export function PasswordRevealModal({ data, onClose }: PasswordRevealModalProps)
                 <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
                 <span>{t("passwordRevealPermanentWarning")}</span>
               </div>
+
+              {/* Pending Activation Notice */}
+              {showPendingNotice && (
+                <div
+                  data-testid="password-reveal-pending-notice"
+                  className="p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/25 text-xs text-blue-800 dark:text-blue-200 flex items-start space-x-2.5 leading-relaxed"
+                >
+                  <Info className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
+                  <span>{t("passwordRevealPendingNotice")}</span>
+                </div>
+              )}
 
               {/* Root SSH Caveat */}
               {hasRootCaveat && (
