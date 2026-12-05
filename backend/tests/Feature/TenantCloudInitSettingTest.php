@@ -381,7 +381,7 @@ final class TenantCloudInitSettingTest extends TestCase
 
         $composedUserData = (string) ($spec['config']['cloud-init.user-data'] ?? '');
         $this->assertStringContainsString($sshKey->public_key, $composedUserData);
-        $this->assertStringContainsString('ssh_pwauth: true', $composedUserData);
+        $this->assertStringContainsString('ssh_pwauth: false', $composedUserData);
 
         $vm->update(['status' => Running::class]);
 

@@ -161,12 +161,21 @@ final class Phase1SecretLeakFoundationTest extends TestCase
         $replayResponse = $this->actingAs($this->user)
             ->withHeader('Idempotency-Key', 'phase1-leak-create-001')
             ->postJson('/api/v1/vms', array_merge($basePayload, [
-                'password' => $otherPassword,
-                'password_confirmation' => $otherPassword,
+                'password' => self::CANARY_PASSWORD,
+                'password_confirmation' => self::CANARY_PASSWORD,
             ]));
 
         $replayResponse->assertStatus(202);
         $replayResponse->assertHeader('X-Idempotent-Replay', 'true');
+
+        $conflictResponse = $this->actingAs($this->user)
+            ->withHeader('Idempotency-Key', 'phase1-leak-create-001')
+            ->postJson('/api/v1/vms', array_merge($basePayload, [
+                'password' => $otherPassword,
+                'password_confirmation' => $otherPassword,
+            ]));
+
+        $conflictResponse->assertStatus(422);
 
         $vmId = (int) $firstResponse->json('virtual_machine.id');
         $this->assertGreaterThan(0, $vmId);
