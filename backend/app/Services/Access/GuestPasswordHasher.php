@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Access;
 
+use App\Support\Cast;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -21,6 +22,8 @@ final class GuestPasswordHasher
     private const int MIN_ROUNDS = 1000;
 
     private const int MAX_ROUNDS = 999_999_999;
+
+    private const int DEFAULT_ROUNDS = 100_000;
 
     private const int MIN_HASH_LENGTH = 100;
 
@@ -46,18 +49,24 @@ final class GuestPasswordHasher
     /**
      * Compute a SHA-512 crypt ($6$rounds=...) hash with a 16-character CSPRNG salt.
      */
-    public function hash(string $plaintext, int $rounds = 5000): string
+    public function hash(string $plaintext, ?int $rounds = null): string
     {
         if ($plaintext === '') {
             throw new InvalidArgumentException('Guest password plaintext cannot be empty.');
         }
 
-        if ($rounds < self::MIN_ROUNDS || $rounds > self::MAX_ROUNDS) {
-            throw new InvalidArgumentException('SHA-512 crypt rounds must be between 1000 and 999999999.');
+        if ($rounds === null) {
+            $configured = Cast::int(config('provisioning.password_hash_rounds', self::DEFAULT_ROUNDS), self::DEFAULT_ROUNDS);
+            $effectiveRounds = max(self::MIN_ROUNDS, min(self::MAX_ROUNDS, $configured));
+        } else {
+            if ($rounds < self::MIN_ROUNDS || $rounds > self::MAX_ROUNDS) {
+                throw new InvalidArgumentException('SHA-512 crypt rounds must be between 1000 and 999999999.');
+            }
+            $effectiveRounds = $rounds;
         }
 
         $salt = $this->generateCryptSalt();
-        $saltPrefix = sprintf('$6$rounds=%d$%s$', $rounds, $salt);
+        $saltPrefix = sprintf('$6$rounds=%d$%s$', $effectiveRounds, $salt);
         $hash = crypt($plaintext, $saltPrefix);
 
         if (! str_starts_with($hash, '$6$rounds=') || strlen($hash) < self::MIN_HASH_LENGTH) {

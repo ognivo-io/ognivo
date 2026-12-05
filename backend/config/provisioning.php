@@ -44,4 +44,5 @@ return [
     'access_provision_sweep_seconds' => (int) env('ACCESS_PROVISION_SWEEP_SECONDS', 120),
     'access_lock_ttl_seconds' => (int) env('ACCESS_LOCK_TTL_SECONDS', 660),
     'ssh_install_budget_seconds' => (int) env('SSH_INSTALL_BUDGET_SECONDS', 240),
+    'password_hash_rounds' => (int) env('PASSWORD_HASH_ROUNDS', 100000),
 ];
