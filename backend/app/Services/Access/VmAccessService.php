@@ -19,7 +19,6 @@ use App\Models\ImageTypeProfile;
 use App\Models\SshKey;
 use App\Models\VirtualMachine;
 use App\Services\GuestAccessService;
-use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\States\Vm\Running;
 use App\Support\Cast;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -38,7 +37,6 @@ final class VmAccessService
         private readonly GuestAccessService $guestAccess,
         private readonly GuestPasswordHasher $passwordHasher,
         private readonly AuditLogger $auditLogger,
-        private readonly GuestOsResolver $guestOsResolver,
         private readonly GuestAccessLock $accessLock,
     ) {}
 

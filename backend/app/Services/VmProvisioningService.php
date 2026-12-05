@@ -366,10 +366,10 @@ final class VmProvisioningService
         if ($vpsPlanVersion !== null) {
             $authRequest = new VpsProvisioningAuthorizationRequest(
                 requestId: strtolower((string) Str::ulid()),
-                userId: (int) $user->id,
+                userId: $user->id,
                 toVersionId: (int) $vpsPlanVersion->id,
                 initiator: new VpsAuthorizationInitiator(
-                    id: (int) $user->id,
+                    id: $user->id,
                     isAdmin: $user->hasRole('admin'),
                 ),
                 virtualMachineId: null,

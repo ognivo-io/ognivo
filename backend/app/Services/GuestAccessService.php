@@ -785,7 +785,7 @@ final class GuestAccessService
             ? []
             : [self::MANAGED_KEYS_BEGIN, ...$keys, self::MANAGED_KEYS_END];
 
-        if ($startIdx !== null && $endIdx !== null && $endIdx >= $startIdx) {
+        if ($startIdx !== null && $endIdx >= $startIdx) {
             array_splice($lines, $startIdx, ($endIdx - $startIdx) + 1, $blockLines);
         } elseif ($blockLines !== []) {
             array_push($lines, ...$blockLines);
