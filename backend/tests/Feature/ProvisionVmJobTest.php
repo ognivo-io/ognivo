@@ -558,4 +558,82 @@ final class ProvisionVmJobTest extends TestCase
 
         Queue::assertNotPushed(AccessProvisionJob::class);
     }
+
+    public function test_delayed_cloud_init_provisioning_extends_ttl_and_keeps_password(): void
+    {
+        $hash = '$6$rounds=5000$delayedttlsalt12$DelayedHashValue1234567890';
+        /** @var VirtualMachine $vm */
+        [$vm, $allocation] = $this->createVmWithIp('vm-delayed-ttl');
+        $vm->update([
+            'access_method' => AccessMethod::CloudInit,
+            'access_status' => AccessStatus::Pending,
+            'default_user' => 'ubuntu',
+            'credential_revision' => 1,
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
+        ]);
+
+        $this->driver->setInstanceStatus($vm, 'Unknown');
+
+        AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 1,
+            'hashed_password' => $hash,
+            'expires_at' => now()->subMinute(),
+        ]);
+
+        $capturedSpec = null;
+        $this->driver->setActionCallback('createInstance', function (VirtualMachine $targetVm) use ($allocation, &$capturedSpec): bool {
+            $capturedSpec = app(InstanceSpecBuilder::class)->build($targetVm, $allocation);
+            $this->driver->setInstanceStatus($targetVm, 'Stopped');
+
+            return true;
+        });
+
+        $job = new ProvisionVmJob($vm->id, $allocation->id);
+        $job->handle($this->manager);
+
+        $this->assertNotNull($capturedSpec);
+        $this->assertStringContainsString($hash, (string) ($capturedSpec['config']['cloud-init.user-data'] ?? ''));
+    }
+
+    public function test_cloud_init_provisioning_fails_early_when_material_missing_and_creates_no_instance(): void
+    {
+        /** @var VirtualMachine $vm */
+        [$vm, $allocation] = $this->createVmWithIp('vm-expired-ttl');
+        $vm->update([
+            'access_method' => AccessMethod::CloudInit,
+            'access_status' => AccessStatus::Pending,
+            'default_user' => 'ubuntu',
+            'credential_revision' => 1,
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
+        ]);
+
+        $this->driver->setInstanceStatus($vm, 'Unknown');
+
+        AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 1,
+            'hashed_password' => null,
+            'expires_at' => now()->subMinute(),
+        ]);
+
+        $createCalled = false;
+        $this->driver->setActionCallback('createInstance', function () use (&$createCalled): bool {
+            $createCalled = true;
+
+            return true;
+        });
+
+        $job = new ProvisionVmJob($vm->id, $allocation->id);
+        $job->handle($this->manager);
+
+        $vm->refresh();
+        $this->assertFalse($createCalled);
+        $this->assertTrue($vm->status->equals(Failed::class));
+        $this->assertSame(AccessStatus::Failed, $vm->access_status);
+        $this->assertSame('ACCESS_MATERIAL_EXPIRED', $vm->access_error);
+        $this->assertSame('Unknown', $this->driver->getInstanceStatus($vm));
+    }
 }

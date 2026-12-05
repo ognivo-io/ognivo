@@ -45,15 +45,15 @@ final class GuestPasswordHasherTest extends TestCase
         $this->hasher->generatePlaintext(0);
     }
 
-    public function test_hashes_and_verifies_sha512_crypt_with_5000_rounds(): void
+    public function test_hashes_and_verifies_sha512_crypt_with_configured_and_explicit_rounds(): void
     {
         $plaintext = $this->hasher->generatePlaintext();
         $hashA = $this->hasher->hash($plaintext);
         $hashB = $this->hasher->hash($plaintext);
 
-        $this->assertStringStartsWith('$6$rounds=5000$', $hashA);
+        $this->assertStringStartsWith('$6$rounds=100000$', $hashA);
         $this->assertGreaterThanOrEqual(100, strlen($hashA));
-        $this->assertMatchesRegularExpression('/^\$6\$rounds=5000\$[A-Za-z0-9.\/]{16}\$[A-Za-z0-9.\/]{86}$/', $hashA);
+        $this->assertMatchesRegularExpression('/^\$6\$rounds=100000\$[A-Za-z0-9.\/]{16}\$[A-Za-z0-9.\/]{86}$/', $hashA);
         $this->assertNotSame($hashA, $hashB);
 
         $this->assertTrue($this->hasher->verify($plaintext, $hashA));
@@ -63,6 +63,11 @@ final class GuestPasswordHasherTest extends TestCase
         $this->assertFalse($this->hasher->verify($plaintext, ''));
         $this->assertFalse($this->hasher->verify($plaintext, '*0'));
 
+        config(['provisioning.password_hash_rounds' => 500]);
+        $clampedLow = $this->hasher->hash($plaintext);
+        $this->assertStringStartsWith('$6$rounds=1000$', $clampedLow);
+
+        config(['provisioning.password_hash_rounds' => 100000]);
         $customRoundsHash = $this->hasher->hash($plaintext, 10000);
         $this->assertStringStartsWith('$6$rounds=10000$', $customRoundsHash);
         $this->assertTrue($this->hasher->verify($plaintext, $customRoundsHash));

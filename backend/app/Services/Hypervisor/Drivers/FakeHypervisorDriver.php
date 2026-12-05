@@ -1613,7 +1613,39 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
             return new ExecResult(exitCode: 0, stdout: "status: done\n", stderr: '');
         }
 
+        if ($bin === 'sshd' && ($command[1] ?? '') === '-T') {
+            return $this->simulateSshdTest($key);
+        }
+
+        if (($bin === 'sh' || $bin === 'bash') && ($command[1] ?? '') === '-c' && isset($command[2])) {
+            if (str_contains($command[2], 'sshd -T')) {
+                return $this->simulateSshdTest($key);
+            }
+
+            if (str_contains($command[2], 'ss -ltnH') || str_contains($command[2], 'netstat -ltn')) {
+                return new ExecResult(exitCode: 0, stdout: "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", stderr: '');
+            }
+        }
+
         return new ExecResult(exitCode: 0, stdout: '', stderr: '');
+    }
+
+    private function simulateSshdTest(string $key): ExecResult
+    {
+        $passwordAuth = 'yes';
+        $dropIn = $this->files[$key]['/etc/ssh/sshd_config.d/00-ognivo-access.conf'] ?? null;
+        if ($dropIn !== null && preg_match('/^PasswordAuthentication\s+(yes|no)\b/mi', $dropIn->content, $matches) === 1) {
+            $passwordAuth = strtolower($matches[1]);
+        }
+
+        $stdout = implode("\n", [
+            'port 22',
+            "passwordauthentication {$passwordAuth}",
+            'pubkeyauthentication yes',
+            'permitrootlogin prohibit-password',
+        ])."\n";
+
+        return new ExecResult(exitCode: 0, stdout: $stdout, stderr: '');
     }
 
     private function applySimulatedChpasswd(string $key, string $script): void

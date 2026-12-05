@@ -47,6 +47,22 @@ final class AccessMaterialProvider
     }
 
     /**
+     * Extend the expiration of unconsumed password material for a VM revision when a hash is still present.
+     */
+    public function extendTtl(int $vmId, int $revision): void
+    {
+        $ttlMinutes = Cast::int(config('provisioning.access_material_ttl_minutes', 30), 30);
+
+        AccessProvision::query()
+            ->where('vm_id', $vmId)
+            ->where('credential_revision', $revision)
+            ->whereNotNull('hashed_password')
+            ->update([
+                'expires_at' => now()->addMinutes($ttlMinutes),
+            ]);
+    }
+
+    /**
      * Scrub hashed_password and record consumed_at on matching non-consumed rows for a VM.
      */
     public function consumeForVm(int $vmId, ?int $credentialRevision = null): void

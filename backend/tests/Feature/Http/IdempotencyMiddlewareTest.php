@@ -451,7 +451,7 @@ it('uses HMAC request_hash excluding password fields while rejecting other paylo
         ->where('key', 'hmac-pw-key-001')
         ->first();
 
-    $expectedNormalized = json_encode(['name' => 'vm-secure'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $expectedNormalized = json_encode(['name' => 'vm-secure', 'password' => 'first-secret'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     $expectedHmac = hash_hmac('sha256', 'POST|_test/idempotent|'.$expectedNormalized, (string) config('app.key'));
 
     expect($record?->request_hash)->toBe($expectedHmac);
@@ -459,7 +459,7 @@ it('uses HMAC request_hash excluding password fields while rejecting other paylo
     $replay = $this->actingAs($user)
         ->withHeader('Idempotency-Key', 'hmac-pw-key-001')
         ->postJson('/_test/idempotent', [
-            'password' => 'different-secret',
+            'password' => 'first-secret',
             'password_confirmation' => 'different-secret',
             'generated_password' => 'gen-two',
             'name' => 'vm-secure',
@@ -541,4 +541,43 @@ it('registers the idempotency middleware alias and attaches redaction middleware
 
     expect($storeRoute)->not->toBeNull()
         ->and($storeRoute?->gatherMiddleware())->toContain('idempotency:redact=generated_password');
+});
+
+it('replays same idempotency key with same password and conflicts on different password', function (): void {
+    $user = User::factory()->create();
+
+    Route::middleware('idempotency')
+        ->post('/_test/idempotent-password', fn (Request $request) => response()->json([
+            'ok' => true,
+            'mode' => $request->input('password_mode'),
+        ], 201));
+
+    $this->actingAs($user)
+        ->withHeader('Idempotency-Key', 'pw-fp-key-001')
+        ->postJson('/_test/idempotent-password', [
+            'password_mode' => 'custom',
+            'password' => 'FirstSecretPassword123',
+            'password_confirmation' => 'FirstSecretPassword123',
+        ])
+        ->assertStatus(201)
+        ->assertHeaderMissing('X-Idempotent-Replay');
+
+    // Same key + same password (even if confirmation differs/omitted) replays
+    $this->actingAs($user)
+        ->withHeader('Idempotency-Key', 'pw-fp-key-001')
+        ->postJson('/_test/idempotent-password', [
+            'password_mode' => 'custom',
+            'password' => 'FirstSecretPassword123',
+        ])
+        ->assertStatus(201)
+        ->assertHeader('X-Idempotent-Replay', 'true');
+
+    // Same key + different password conflicts (422)
+    $this->actingAs($user)
+        ->withHeader('Idempotency-Key', 'pw-fp-key-001')
+        ->postJson('/_test/idempotent-password', [
+            'password_mode' => 'custom',
+            'password' => 'DifferentSecretPassword456',
+        ])
+        ->assertStatus(422);
 });

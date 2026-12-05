@@ -26,6 +26,7 @@ import {
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import type { PasswordRevealData } from "./PasswordRevealModal";
+import { getAccessFailureGuidance } from "./accessHelpers";
 
 export interface VmAccessSectionProps {
   vm: VirtualMachine;
@@ -251,6 +252,38 @@ export function VmAccessSection({
     }
   };
 
+  const translateAccessError = (code: string | null | undefined): string => {
+    if (!code) {
+      return t("accessFailureDefaultMessage");
+    }
+
+    switch (code) {
+      case "agent_unavailable":
+        return t("accessErrorAgentUnavailable");
+      case "chpasswd_unavailable":
+        return t("accessErrorChpasswdUnavailable");
+      case "ssh_install_failed":
+        return t("accessErrorSshInstallFailed");
+      case "cloud_init_failed":
+        return t("accessErrorCloudInitFailed");
+      case "authorized_keys_failed":
+        return t("accessErrorAuthorizedKeysFailed");
+      case "ssh_policy_not_effective":
+        return t("accessErrorSshPolicyNotEffective");
+      case "ACCESS_MATERIAL_EXPIRED":
+      case "access_material_expired": {
+        const guidance = getAccessFailureGuidance(code, canResetPassword);
+        return guidance.actionHint === "reset"
+          ? t("accessErrorMaterialExpiredResetHint")
+          : t("accessErrorMaterialExpiredReinstallHint");
+      }
+      case "access_provision_failed":
+        return t("accessErrorProvisionFailed");
+      default:
+        return code;
+    }
+  };
+
   const translateWarning = (code: string): string => {
     switch (code) {
       case "root_ssh_password_may_be_refused":
@@ -312,6 +345,8 @@ export function VmAccessSection({
             res.virtual_machine?.default_user ?? vm.default_user ?? null,
           generatedPassword: res.generated_password ?? null,
           passwordAlreadyRevealed: Boolean(res.password_already_revealed),
+          accessStatus:
+            res.virtual_machine?.access_status ?? vm.access_status ?? null,
           warnings: res.virtual_machine?.access_warnings ?? vm.access_warnings ?? [],
         });
       } else {
@@ -430,7 +465,7 @@ export function VmAccessSection({
                   {t("accessFailureTitle")}
                 </div>
                 <div className="text-[11px] break-words leading-relaxed">
-                  {vm.access_error || t("accessFailureDefaultMessage")}
+                  {translateAccessError(vm.access_error)}
                 </div>
               </div>
             </div>

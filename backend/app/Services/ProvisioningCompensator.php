@@ -145,6 +145,12 @@ final class ProvisioningCompensator
      */
     public static function sanitizeFailureReason(string $reason): string
     {
+        if ($reason === 'ACCESS_MATERIAL_EXPIRED') {
+            $translated = __('messages.vm.access_material_expired');
+
+            return is_string($translated) ? $translated : 'The initial access password material has expired or was already cleared.';
+        }
+
         $lower = strtolower($reason);
 
         if (str_contains($lower, 'timeout') || str_contains($lower, 'timed out')) {

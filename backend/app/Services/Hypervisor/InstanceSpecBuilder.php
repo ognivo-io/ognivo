@@ -186,6 +186,7 @@ class InstanceSpecBuilder
             isRoutedMode: ! $isManual && $effectiveMode === 'routed',
             ipv6Address: $ipv6,
             dnsServers: $dnsServers,
+            sshPasswordAuth: (bool) $vm->ssh_password_auth,
         );
 
         if ($composed->userData !== null && $composed->userData !== '') {

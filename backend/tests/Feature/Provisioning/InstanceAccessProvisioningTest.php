@@ -514,6 +514,14 @@ final class InstanceAccessProvisioningTest extends TestCase
                 return new ExecResult(100, '', 'Temporary network error installing sshd');
             }
 
+            if (str_contains($command[2] ?? '', 'sshd -T')) {
+                return new ExecResult(0, "port 22\npasswordauthentication no\npubkeyauthentication yes\n", '');
+            }
+
+            if (str_contains($command[2] ?? '', 'ss -ltnH')) {
+                return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+            }
+
             return new ExecResult(0, '', '');
         });
 
@@ -566,6 +574,14 @@ final class InstanceAccessProvisioningTest extends TestCase
                 return new ExecResult(0, "1000\n", '');
             }
 
+            if (str_contains($command[2] ?? '', 'sshd -T')) {
+                return new ExecResult(0, "port 22\npasswordauthentication no\npubkeyauthentication yes\n", '');
+            }
+
+            if (str_contains($command[2] ?? '', 'ss -ltnH')) {
+                return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+            }
+
             return new ExecResult(0, '', '');
         });
 
@@ -578,7 +594,7 @@ final class InstanceAccessProvisioningTest extends TestCase
         $this->assertNotNull($sudoersDropIn);
         $this->assertSame("ubuntu ALL=(ALL) NOPASSWD:ALL\n", $sudoersDropIn->content);
 
-        $sshdDropIn = $this->driver->readFile($vm, '/etc/ssh/sshd_config.d/99-ognivo-access.conf');
+        $sshdDropIn = $this->driver->readFile($vm, '/etc/ssh/sshd_config.d/00-ognivo-access.conf');
         $this->assertNotNull($sshdDropIn);
         $this->assertSame("PasswordAuthentication no\n", $sshdDropIn->content);
 
@@ -632,5 +648,67 @@ final class InstanceAccessProvisioningTest extends TestCase
         ]);
 
         return $image;
+    }
+
+    public function test_ssh_password_auth_derivation_matrix_on_create(): void
+    {
+        $plan = $this->createPublishedVmPlan();
+        $sshKey = SshKey::factory()->create(['user_id' => $this->customer->id]);
+        $sshImage = $this->createImageWithVmProfile('ubuntu/matrix-ssh', hasAgent: true, hasCloudInit: true, sshServer: SshServerMode::Present, defaultUser: 'ubuntu');
+        $absentImage = $this->createImageWithVmProfile('alpine/matrix-absent', hasAgent: true, hasCloudInit: true, sshServer: SshServerMode::Absent, defaultUser: 'root');
+
+        // 1. Password + no keys + ssh_server != absent -> true
+        $r1 = $this->actingAs($this->customer)->postJson('/api/v1/vms', [
+            'name' => 'matrix-pw-nokeys',
+            'vps_plan_id' => $plan->id,
+            'os_image' => $sshImage->name,
+            'host_id' => $this->host->id,
+            'password_mode' => 'generate',
+        ])->assertStatus(202);
+        $r1->assertJsonPath('virtual_machine.ssh_password_auth', true);
+        $vm1 = VirtualMachine::query()->findOrFail((int) $r1->json('virtual_machine.id'));
+        $this->assertTrue($vm1->guest_password_set);
+        $this->assertTrue($vm1->ssh_password_auth);
+
+        // 2. Password + keys -> false
+        $r2 = $this->actingAs($this->customer)->postJson('/api/v1/vms', [
+            'name' => 'matrix-pw-keys',
+            'vps_plan_id' => $plan->id,
+            'os_image' => $sshImage->name,
+            'host_id' => $this->host->id,
+            'password_mode' => 'generate',
+            'ssh_key_ids' => [$sshKey->id],
+        ])->assertStatus(202);
+        $r2->assertJsonPath('virtual_machine.ssh_password_auth', false);
+        $vm2 = VirtualMachine::query()->findOrFail((int) $r2->json('virtual_machine.id'));
+        $this->assertTrue($vm2->guest_password_set);
+        $this->assertFalse($vm2->ssh_password_auth);
+
+        // 3. No password + keys -> false
+        $r3 = $this->actingAs($this->customer)->postJson('/api/v1/vms', [
+            'name' => 'matrix-nopw-keys',
+            'vps_plan_id' => $plan->id,
+            'os_image' => $sshImage->name,
+            'host_id' => $this->host->id,
+            'password_mode' => 'none',
+            'ssh_key_ids' => [$sshKey->id],
+        ])->assertStatus(202);
+        $r3->assertJsonPath('virtual_machine.ssh_password_auth', false);
+        $vm3 = VirtualMachine::query()->findOrFail((int) $r3->json('virtual_machine.id'));
+        $this->assertFalse($vm3->guest_password_set);
+        $this->assertFalse($vm3->ssh_password_auth);
+
+        // 4. Password + no keys + ssh_server == absent -> false
+        $r4 = $this->actingAs($this->customer)->postJson('/api/v1/vms', [
+            'name' => 'matrix-pw-absent',
+            'vps_plan_id' => $plan->id,
+            'os_image' => $absentImage->name,
+            'host_id' => $this->host->id,
+            'password_mode' => 'generate',
+        ])->assertStatus(202);
+        $r4->assertJsonPath('virtual_machine.ssh_password_auth', false);
+        $vm4 = VirtualMachine::query()->findOrFail((int) $r4->json('virtual_machine.id'));
+        $this->assertTrue($vm4->guest_password_set);
+        $this->assertFalse($vm4->ssh_password_auth);
     }
 }

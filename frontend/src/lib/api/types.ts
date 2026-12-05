@@ -314,6 +314,7 @@ export interface VirtualMachine {
   access_applied_at?: string | null;
   default_user?: string | null;
   credential_revision?: number;
+  ssh_password_auth?: boolean;
   ssh_keys?: VmAttachedSshKey[];
   capabilities?: VmAccessCapabilities;
   ipv4_address: string | null;

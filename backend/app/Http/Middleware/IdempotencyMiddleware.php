@@ -22,12 +22,11 @@ use Throwable;
 final class IdempotencyMiddleware
 {
     /**
-     * Request JSON keys excluded from request fingerprinting so password changes or redactions do not alter hashes.
+     * Request JSON keys excluded from request fingerprinting (password is included in the HMAC fingerprint).
      *
      * @var list<string>
      */
     private const array REDACTED_REQUEST_FIELDS = [
-        'password',
         'password_confirmation',
         'generated_password',
     ];

@@ -320,6 +320,7 @@ export function ReinstallVmModal({
             res.virtual_machine?.default_user ?? effectiveDefaultUser ?? null,
           generatedPassword: res.generated_password ?? null,
           passwordAlreadyRevealed: Boolean(res.password_already_revealed),
+          accessStatus: res.virtual_machine?.access_status ?? null,
           warnings: res.virtual_machine?.access_warnings ?? [],
         });
       }

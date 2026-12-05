@@ -616,7 +616,7 @@ final class GuestAccessServiceTest extends TestCase
 
         $sudoersFile = $this->driver->files[$key]['/etc/sudoers'] ?? null;
         $this->assertNotNull($sudoersFile);
-        $this->assertStringContainsString("\n@includedir /etc/sudoers.d\n", $sudoersFile->content);
+        $this->assertStringContainsString("\n#includedir /etc/sudoers.d\n", $sudoersFile->content);
 
         $dropIn = $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access'] ?? null;
         $this->assertNotNull($dropIn);
@@ -626,10 +626,10 @@ final class GuestAccessServiceTest extends TestCase
         $this->assertSame('0440', $dropIn->mode);
         $this->assertContains(['visudo', '-cf', '/etc/sudoers.d/99-ognivo-access'], $executed);
 
-        // Key-only (requirePassword: false) writes NOPASSWD:ALL and does not duplicate @includedir
+        // Key-only (requirePassword: false) writes NOPASSWD:ALL and does not duplicate #includedir
         $this->service->configureSudoPolicy($this->vm, 'debian', false, $debian);
         $this->assertSame("debian ALL=(ALL) NOPASSWD:ALL\n", $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content);
-        $this->assertSame(1, substr_count($this->driver->files[$key]['/etc/sudoers']->content, '@includedir /etc/sudoers.d'));
+        $this->assertSame(1, substr_count($this->driver->files[$key]['/etc/sudoers']->content, '#includedir /etc/sudoers.d'));
 
         // visudo failure deletes drop-in and throws ssh_install_failed
         $commandsOnFail = [];
@@ -674,12 +674,13 @@ final class GuestAccessServiceTest extends TestCase
         $this->service->configureSshPasswordAuth($this->vm, false);
 
         $this->assertTrue($this->driver->dirs[$key]['/etc/ssh/sshd_config.d'] ?? false);
-        $dropIn = $this->driver->files[$key]['/etc/ssh/sshd_config.d/99-ognivo-access.conf'] ?? null;
+        $dropIn = $this->driver->files[$key]['/etc/ssh/sshd_config.d/00-ognivo-access.conf'] ?? null;
         $this->assertNotNull($dropIn);
         $this->assertSame("PasswordAuthentication no\n", $dropIn->content);
         $this->assertSame(0, $dropIn->uid);
         $this->assertSame(0, $dropIn->gid);
         $this->assertSame('0644', $dropIn->mode);
+        $this->assertContains(['rm', '-f', '/etc/ssh/sshd_config.d/99-ognivo-access.conf'], $executed);
 
         $sshdConfig = $this->driver->files[$key]['/etc/ssh/sshd_config'] ?? null;
         $this->assertNotNull($sshdConfig);
@@ -694,11 +695,18 @@ final class GuestAccessServiceTest extends TestCase
             'systemctl reload ssh || systemctl reload sshd || rc-service sshd reload || pkill -HUP sshd || true',
         ], $executed);
 
-        // Switching to password allowed updates drop-in without duplicating Include
+        // Switching to password allowed updates drop-in without duplicating Include, even if legacy rm -f fails
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
+            if ($command === ['rm', '-f', '/etc/ssh/sshd_config.d/99-ognivo-access.conf']) {
+                return new ExecResult(1, '', 'permission denied');
+            }
+
+            return new ExecResult(0, '', '');
+        });
         $this->service->configureSshPasswordAuth($this->vm, true);
         $this->assertSame(
             "PasswordAuthentication yes\n",
-            $this->driver->files[$key]['/etc/ssh/sshd_config.d/99-ognivo-access.conf']->content,
+            $this->driver->files[$key]['/etc/ssh/sshd_config.d/00-ognivo-access.conf']->content,
         );
         $this->assertSame(
             1,
@@ -720,5 +728,241 @@ final class GuestAccessServiceTest extends TestCase
         } catch (GuestAccessException $e) {
             $this->assertSame(GuestAccessException::ERROR_SSH_INSTALL_FAILED, $e->errorCode);
         }
+    }
+
+    public function test_verify_ssh_effective_policy_validates_directives_fallback_and_listening_ports(): void
+    {
+        // Case 1: matching policy passes via -C with positional user arg; non-root ignores permitrootlogin
+        $capturedCommands = [];
+        $this->driver->setExecHandler($this->vm, function (VirtualMachine $vm, array $command) use (&$capturedCommands): ExecResult {
+            $capturedCommands[] = $command;
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'sshd -T -C')) {
+                return new ExecResult(
+                    0,
+                    "port 22\npasswordauthentication yes\npubkeyauthentication yes\npermitrootlogin no\n",
+                    '',
+                );
+            }
+
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'ss -ltnH')) {
+                return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+            }
+
+            return new ExecResult(1, '', '');
+        });
+
+        $this->service->verifySshEffectivePolicy($this->vm, 'ubuntu', true);
+        $this->assertSame(
+            ['/bin/sh', '-c', 'sshd -T -C "user=$1,host=localhost,addr=127.0.0.1"', 'sh', 'ubuntu'],
+            $capturedCommands[0],
+        );
+
+        // Root user records permitrootlogin without failing even when prohibit-password
+        $this->service->verifySshEffectivePolicy($this->vm, 'root', true);
+
+        // Case 2: -C fails -> falls back to plain sshd -T and skips listening check when neither ss nor netstat exists
+        $fallbackCommands = [];
+        $this->driver->setExecHandler($this->vm, function (VirtualMachine $vm, array $command) use (&$fallbackCommands): ExecResult {
+            $fallbackCommands[] = $command;
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'sshd -T -C')) {
+                return new ExecResult(255, '', 'unsupported -C option');
+            }
+
+            if ($command === ['sshd', '-T']) {
+                return new ExecResult(
+                    0,
+                    "port 2222\npasswordauthentication no\npubkeyauthentication yes\n",
+                    '',
+                );
+            }
+
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'ss -ltnH')) {
+                return new ExecResult(127, '', '');
+            }
+
+            return new ExecResult(1, '', '');
+        });
+
+        $this->service->verifySshEffectivePolicy($this->vm, 'ubuntu', false);
+        $this->assertContains(['sshd', '-T'], $fallbackCommands);
+
+        // Case 3: mismatching passwordauthentication throws ssh_policy_not_effective
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'sshd -T -C')) {
+                return new ExecResult(
+                    0,
+                    "port 22\npasswordauthentication no\npubkeyauthentication yes\n",
+                    '',
+                );
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        try {
+            $this->service->verifySshEffectivePolicy($this->vm, 'ubuntu', true);
+            $this->fail('Expected GuestAccessException on passwordauthentication mismatch.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_SSH_POLICY_NOT_EFFECTIVE, $e->errorCode);
+        }
+
+        // Case 4: listening tool exists and configured port is closed -> throws ssh_policy_not_effective
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'sshd -T -C')) {
+                return new ExecResult(
+                    0,
+                    "port 2222\npasswordauthentication yes\npubkeyauthentication yes\n",
+                    '',
+                );
+            }
+
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'ss -ltnH')) {
+                return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+            }
+
+            return new ExecResult(1, '', '');
+        });
+
+        try {
+            $this->service->verifySshEffectivePolicy($this->vm, 'ubuntu', true);
+            $this->fail('Expected GuestAccessException when configured sshd port is not listening.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_SSH_POLICY_NOT_EFFECTIVE, $e->errorCode);
+        }
+    }
+
+    public function test_ensure_ssh_server_caps_timeouts_to_remaining_budget_and_gives_up_when_exhausted(): void
+    {
+        config(['provisioning.ssh_install_budget_seconds' => 10]);
+
+        $spec = new SshInstallSpec(
+            packages: ['openssh-server'],
+            installCommands: ['apt-get update'],
+            enableStartCommands: ['systemctl enable --now ssh'],
+            verifyCommand: 'systemctl is-active --quiet ssh',
+            cloudInitRuncmd: ['systemctl enable --now ssh'],
+        );
+
+        $now = 1_000;
+        $recordedTimeouts = [];
+        $installAttempts = 0;
+
+        $service = new GuestAccessService(
+            gateway: app(HypervisorGateway::class),
+            backoffBaseSeconds: 1,
+            sleeper: static function (int $seconds) use (&$now): void {
+                $now += $seconds;
+            },
+            clock: static function () use (&$now): int {
+                return $now;
+            },
+        );
+
+        $this->driver->setExecHandler($this->vm, function (VirtualMachine $vm, array $command, int $timeoutSeconds) use (&$now, &$recordedTimeouts, &$installAttempts): ExecResult {
+            $script = $command[2] ?? '';
+            if ($script === 'apt-get update') {
+                $installAttempts++;
+                $recordedTimeouts[] = $timeoutSeconds;
+                $now += 6;
+
+                return new ExecResult(100, '', 'slow failure');
+            }
+
+            return new ExecResult(3, '', '');
+        });
+
+        try {
+            $service->ensureSshServer($this->vm, $spec);
+            $this->fail('Expected GuestAccessException when ssh install budget is exhausted.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_SSH_INSTALL_FAILED, $e->errorCode);
+        }
+
+        // Attempt 1 starts with 10s remaining, consumes 6s, sleeps 1s (now=1007).
+        // Attempt 2 starts with 3s remaining, consumes 6s (now=1013 >= 1010) and stops without attempt 3.
+        $this->assertSame(2, $installAttempts);
+        $this->assertSame([10, 3], $recordedTimeouts);
+    }
+
+    public function test_unlock_shadow_only_unlocks_bare_lock_markers_and_preserves_locked_hashes(): void
+    {
+        $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIShadowTestKey1234567890123456789012345678 shadow@test';
+
+        // 1. Locked-with-hash (!$6$...) must NOT trigger chpasswd -e unlock
+        $this->driver->seedFile($this->vm, '/etc/shadow', "ubuntu:!\$6\$rounds=5000\$salt\$hash:19000:0:99999:7:::\n", 0, 0, '0640');
+        $chpasswdCalls = 0;
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command) use (&$chpasswdCalls): ExecResult {
+            if (($command[0] ?? '') === 'getent') {
+                return new ExecResult(0, "ubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n", '');
+            }
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'chpasswd')) {
+                $chpasswdCalls++;
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        $this->service->syncAuthorizedKeys($this->vm, [$key], 'ubuntu');
+        $this->assertSame(0, $chpasswdCalls);
+
+        // 2. Bare '!', '!!', '!*' markers DO trigger unlock
+        foreach (['!', '!!', '!*'] as $marker) {
+            $this->driver->seedFile($this->vm, '/etc/shadow', "ubuntu:{$marker}:19000:0:99999:7:::\n", 0, 0, '0640');
+            $chpasswdCalls = 0;
+            $this->service->syncAuthorizedKeys($this->vm, [$key], 'ubuntu');
+            $this->assertSame(1, $chpasswdCalls, "Expected unlock for marker {$marker}");
+        }
+    }
+
+    public function test_configure_sudo_policy_uses_hash_includedir_and_restores_sudoers_on_visudo_failure(): void
+    {
+        $debian = new DebianOsAdapter;
+        $originalSudoers = "root ALL=(ALL:ALL) ALL\n";
+        $this->driver->seedFile($this->vm, '/etc/sudoers', $originalSudoers, 0, 0, '0440');
+
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
+            if (($command[0] ?? '') === 'visudo' && ($command[2] ?? '') === '/etc/sudoers') {
+                return new ExecResult(1, '', 'syntax error');
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        try {
+            $this->service->configureSudoPolicy($this->vm, 'debian', true, $debian);
+            $this->fail('Expected GuestAccessException when visudo -cf /etc/sudoers fails.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_SSH_INSTALL_FAILED, $e->errorCode);
+        }
+
+        $restored = $this->driver->readFile($this->vm, '/etc/sudoers');
+        $this->assertNotNull($restored);
+        $this->assertSame($originalSudoers, $restored->content);
+    }
+
+    public function test_sync_authorized_keys_throws_and_leaves_file_untouched_when_begin_marker_lacks_end(): void
+    {
+        $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMalformedBlockKey12345678901234567890 malformed@test';
+        $corruptedContent = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIManualKey123456789012345678901234567890 manual@test\n# BEGIN OGNIVO MANAGED KEYS\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldKey12345678901234567890123456789012 old@test\n";
+
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
+            if (($command[0] ?? '') === 'getent') {
+                return new ExecResult(0, "ubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n", '');
+            }
+
+            return new ExecResult(0, '', '');
+        });
+        $this->driver->seedFile($this->vm, '/home/ubuntu/.ssh/authorized_keys', $corruptedContent, 1000, 1000, '0600');
+
+        try {
+            $this->service->syncAuthorizedKeys($this->vm, [$key], 'ubuntu');
+            $this->fail('Expected GuestAccessException for unclosed managed keys block.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_AUTHORIZED_KEYS_FAILED, $e->errorCode);
+        }
+
+        $after = $this->driver->readFile($this->vm, '/home/ubuntu/.ssh/authorized_keys');
+        $this->assertNotNull($after);
+        $this->assertSame($corruptedContent, $after->content);
     }
 }

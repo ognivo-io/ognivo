@@ -10,8 +10,10 @@ use App\Models\Image;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Services\Hypervisor\HypervisorGateway;
+use App\Support\Cast;
 use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Closure;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -35,15 +37,21 @@ final class GuestAccessService
     /** @var (Closure(int): void)|null */
     private readonly ?Closure $sleeper;
 
+    /** @var (Closure(): int)|null */
+    private readonly ?Closure $clock;
+
     /**
      * @param  (callable(int): void)|null  $sleeper
+     * @param  (callable(): int)|null  $clock
      */
     public function __construct(
         private readonly HypervisorGateway $gateway,
         private readonly int $backoffBaseSeconds = 1,
         ?callable $sleeper = null,
+        ?callable $clock = null,
     ) {
         $this->sleeper = $sleeper !== null ? $sleeper(...) : null;
+        $this->clock = $clock !== null ? $clock(...) : null;
     }
 
     /**
@@ -215,18 +223,37 @@ final class GuestAccessService
             // Fall through to bounded install attempts.
         }
 
+        $budgetSeconds = max(1, Cast::int(config('provisioning.ssh_install_budget_seconds', 240)));
+        $deadline = $this->nowEpochSeconds() + $budgetSeconds;
+
         for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
+            $remaining = $deadline - $this->nowEpochSeconds();
+            if ($remaining <= 0) {
+                break;
+            }
+
             try {
-                $succeeded = $this->runSshInstallSequence($vm, $spec);
+                $succeeded = $this->runSshInstallSequence($vm, $spec, $deadline);
                 if ($succeeded) {
                     return true;
                 }
             } catch (Throwable) {
-                // Retry up to MAX_ATTEMPTS.
+                // Retry up to MAX_ATTEMPTS while budget remains.
+            }
+
+            $remaining = $deadline - $this->nowEpochSeconds();
+            if ($remaining <= 0) {
+                break;
             }
 
             if ($attempt < self::MAX_ATTEMPTS) {
-                $this->sleepForAttempt($attempt);
+                $delay = $this->backoffDelaySeconds($attempt);
+                if ($delay > 0) {
+                    if ($delay >= $remaining) {
+                        break;
+                    }
+                    $this->sleepSeconds($delay);
+                }
             }
         }
 
@@ -421,11 +448,38 @@ final class GuestAccessService
                 $this->gateway->writeFile(
                     $vm,
                     '/etc/sudoers',
-                    $sudoers->content."\n@includedir /etc/sudoers.d\n",
+                    $sudoers->content."\n#includedir /etc/sudoers.d\n",
                     $sudoers->uid,
                     $sudoers->gid,
                     $mode,
                 );
+
+                $visudoMainCheck = $this->gateway->execInstance(
+                    $vm,
+                    ['/bin/sh', '-c', 'command -v visudo >/dev/null 2>&1'],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+
+                if (! $visudoMainCheck->timedOut && $visudoMainCheck->exitCode === 0) {
+                    $visudoMainResult = $this->gateway->execInstance(
+                        $vm,
+                        ['visudo', '-cf', '/etc/sudoers'],
+                        self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                    );
+
+                    if ($visudoMainResult->timedOut || $visudoMainResult->exitCode !== 0) {
+                        $this->gateway->writeFile(
+                            $vm,
+                            '/etc/sudoers',
+                            $sudoers->content,
+                            $sudoers->uid,
+                            $sudoers->gid,
+                            $mode,
+                        );
+
+                        throw GuestAccessException::sshInstallFailed();
+                    }
+                }
             }
 
             $sudoersDropInPath = '/etc/sudoers.d/99-ognivo-access';
@@ -479,19 +533,32 @@ final class GuestAccessService
             $this->gateway->ensureDirectory($vm, '/etc/ssh/sshd_config.d', 0, 0, '0755');
 
             $dropInContent = 'PasswordAuthentication '.($allowPassword ? 'yes' : 'no')."\n";
+            // OpenSSH evaluates directives first-match-wins and reads sshd_config.d/*.conf in lexical order,
+            // so 00-ognivo-access.conf is evaluated before cloud-image drop-ins (e.g. 50-cloud-init.conf).
             $this->gateway->writeFile(
                 $vm,
-                '/etc/ssh/sshd_config.d/99-ognivo-access.conf',
+                '/etc/ssh/sshd_config.d/00-ognivo-access.conf',
                 $dropInContent,
                 0,
                 0,
                 '0644',
             );
 
+            // Best-effort removal of the legacy 99-ognivo-access.conf drop-in; ignore any failure.
+            try {
+                $this->gateway->execInstance(
+                    $vm,
+                    ['rm', '-f', '/etc/ssh/sshd_config.d/99-ognivo-access.conf'],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+            } catch (Throwable) {
+                // Ignore best-effort cleanup failures.
+            }
+
             $sshdConfig = $this->gateway->readFile($vm, '/etc/ssh/sshd_config');
             if ($sshdConfig !== null && preg_match('/^\s*Include\s+\/etc\/ssh\/sshd_config\.d\/\*\.conf(?=\s|$)/im', $sshdConfig->content) !== 1) {
                 $mode = $sshdConfig->mode !== '' ? $sshdConfig->mode : '0644';
-                // OpenSSH evaluates directives first-match-wins, so prepend Include at the top.
+                // OpenSSH evaluates directives first-match-wins, so prepend Include at the top before main directives.
                 $this->gateway->writeFile(
                     $vm,
                     '/etc/ssh/sshd_config',
@@ -523,6 +590,71 @@ final class GuestAccessService
             throw GuestAccessException::agentUnavailable($e);
         } catch (Throwable $e) {
             throw GuestAccessException::sshInstallFailed($e);
+        }
+    }
+
+    /**
+     * Verify effective sshd policy via `sshd -T` (with `-C` context and plain fallback) and best-effort listening port check.
+     *
+     * @throws GuestAccessException
+     */
+    public function verifySshEffectivePolicy(VirtualMachine $vm, string $user, bool $expectPasswordAuth): void
+    {
+        $trimmedUser = trim($user);
+        if (
+            $trimmedUser === ''
+            || str_contains($trimmedUser, ':')
+            || str_contains($trimmedUser, "\n")
+            || str_contains($trimmedUser, "\r")
+            || str_contains($trimmedUser, ',')
+        ) {
+            throw GuestAccessException::sshPolicyNotEffective();
+        }
+
+        try {
+            $result = $this->gateway->execInstance(
+                $vm,
+                ['/bin/sh', '-c', 'sshd -T -C "user=$1,host=localhost,addr=127.0.0.1"', 'sh', $trimmedUser],
+                self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+            );
+
+            if ($result->timedOut || $result->exitCode !== 0) {
+                $result = $this->gateway->execInstance(
+                    $vm,
+                    ['sshd', '-T'],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+            }
+
+            if ($result->timedOut || $result->exitCode !== 0) {
+                throw GuestAccessException::sshPolicyNotEffective();
+            }
+
+            ['settings' => $settings, 'ports' => $ports] = $this->parseSshdTestOutput($result->stdout);
+
+            $expectedPasswordAuth = $expectPasswordAuth ? 'yes' : 'no';
+            if (($settings['passwordauthentication'] ?? null) !== $expectedPasswordAuth) {
+                throw GuestAccessException::sshPolicyNotEffective();
+            }
+
+            if (($settings['pubkeyauthentication'] ?? null) !== 'yes') {
+                throw GuestAccessException::sshPolicyNotEffective();
+            }
+
+            if ($trimmedUser === 'root' && isset($settings['permitrootlogin'])) {
+                Log::info('Verified root sshd effective policy', [
+                    'vm_id' => $vm->id,
+                    'permitrootlogin' => $settings['permitrootlogin'],
+                ]);
+            }
+
+            $this->verifySshListeningPorts($vm, $ports);
+        } catch (GuestAccessException $e) {
+            throw $e;
+        } catch (DriverUnavailableException $e) {
+            throw GuestAccessException::agentUnavailable($e);
+        } catch (Throwable $e) {
+            throw GuestAccessException::sshPolicyNotEffective($e);
         }
     }
 
@@ -645,11 +777,15 @@ final class GuestAccessService
             }
         }
 
+        if ($startIdx !== null && $endIdx === null) {
+            throw GuestAccessException::authorizedKeysFailed();
+        }
+
         $blockLines = $keys === []
             ? []
             : [self::MANAGED_KEYS_BEGIN, ...$keys, self::MANAGED_KEYS_END];
 
-        if ($startIdx !== null && $endIdx !== null && $endIdx >= $startIdx) {
+        if ($startIdx !== null && $endIdx >= $startIdx) {
             array_splice($lines, $startIdx, ($endIdx - $startIdx) + 1, $blockLines);
         } elseif ($blockLines !== []) {
             array_push($lines, ...$blockLines);
@@ -681,7 +817,7 @@ final class GuestAccessService
             }
 
             $parts = explode(':', $line);
-            if (isset($parts[1]) && str_starts_with($parts[1], '!')) {
+            if (isset($parts[1]) && in_array($parts[1], ['!', '!!', '!*'], true)) {
                 $needsUnlock = true;
             }
             break;
@@ -727,13 +863,18 @@ final class GuestAccessService
         }
     }
 
-    private function runSshInstallSequence(VirtualMachine $vm, SshInstallSpec $spec): bool
+    private function runSshInstallSequence(VirtualMachine $vm, SshInstallSpec $spec, int $deadline): bool
     {
         foreach ([...$spec->installCommands, ...$spec->enableStartCommands] as $command) {
+            $remaining = $deadline - $this->nowEpochSeconds();
+            if ($remaining <= 0) {
+                return false;
+            }
+
             $result = $this->gateway->execInstance(
                 $vm,
                 ['/bin/sh', '-c', $command],
-                self::INSTALL_COMMAND_TIMEOUT_SECONDS,
+                min(self::INSTALL_COMMAND_TIMEOUT_SECONDS, $remaining),
             );
 
             if ($result->timedOut || $result->exitCode !== 0) {
@@ -741,13 +882,110 @@ final class GuestAccessService
             }
         }
 
+        $remaining = $deadline - $this->nowEpochSeconds();
+        if ($remaining <= 0) {
+            return false;
+        }
+
         $verifyResult = $this->gateway->execInstance(
             $vm,
             ['/bin/sh', '-c', $spec->verifyCommand],
-            self::INSTALL_COMMAND_TIMEOUT_SECONDS,
+            min(self::INSTALL_COMMAND_TIMEOUT_SECONDS, $remaining),
         );
 
         return ! $verifyResult->timedOut && $verifyResult->exitCode === 0;
+    }
+
+    /**
+     * Parse `sshd -T` output into lowercase key/value directives and configured listening ports.
+     *
+     * @return array{settings: array<string, string>, ports: list<int>}
+     */
+    private function parseSshdTestOutput(string $stdout): array
+    {
+        /** @var array<string, string> $settings */
+        $settings = [];
+        /** @var list<int> $ports */
+        $ports = [];
+
+        $lines = preg_split('/\r\n|\r|\n/', $stdout);
+        if (! is_array($lines)) {
+            return ['settings' => $settings, 'ports' => $ports];
+        }
+
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            $parts = preg_split('/\s+/', $trimmed, 2);
+            if (! is_array($parts) || count($parts) !== 2) {
+                continue;
+            }
+
+            $key = strtolower($parts[0]);
+            $value = strtolower(trim($parts[1]));
+            $settings[$key] = $value;
+
+            if ($key === 'port' && ctype_digit($value)) {
+                $port = (int) $value;
+                if ($port > 0 && $port <= 65535 && ! in_array($port, $ports, true)) {
+                    $ports[] = $port;
+                }
+            }
+        }
+
+        return ['settings' => $settings, 'ports' => $ports];
+    }
+
+    /**
+     * Best-effort check that sshd is listening on at least one configured port when ss or netstat is available.
+     *
+     * @param  list<int>  $ports
+     *
+     * @throws GuestAccessException
+     */
+    private function verifySshListeningPorts(VirtualMachine $vm, array $ports): void
+    {
+        if ($ports === []) {
+            return;
+        }
+
+        $listenResult = $this->gateway->execInstance(
+            $vm,
+            ['/bin/sh', '-c', 'if command -v ss >/dev/null 2>&1; then ss -ltnH; elif command -v netstat >/dev/null 2>&1; then netstat -ltn; else exit 127; fi'],
+            self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        );
+
+        // Neither ss nor netstat is installed: skip the listening check cleanly.
+        if ($listenResult->exitCode === 127) {
+            return;
+        }
+
+        if ($listenResult->timedOut || $listenResult->exitCode !== 0) {
+            throw GuestAccessException::sshPolicyNotEffective();
+        }
+
+        $lines = preg_split('/\r\n|\r|\n/', $listenResult->stdout);
+        if (! is_array($lines)) {
+            throw GuestAccessException::sshPolicyNotEffective();
+        }
+
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            foreach ($ports as $port) {
+                if (preg_match('/:'.$port.'(?=\s|$)/', $trimmed) === 1) {
+                    return;
+                }
+            }
+        }
+
+        throw GuestAccessException::sshPolicyNotEffective();
     }
 
     private function isUnreachableError(Throwable $e): bool
@@ -765,13 +1003,27 @@ final class GuestAccessService
 
     private function sleepForAttempt(int $attempt): void
     {
-        if ($this->backoffBaseSeconds <= 0) {
+        $delay = $this->backoffDelaySeconds($attempt);
+        if ($delay <= 0) {
             return;
         }
 
-        $shift = max(0, min(10, $attempt - 1));
-        $delay = max(0, $this->backoffBaseSeconds * (1 << $shift));
+        $this->sleepSeconds($delay);
+    }
 
+    private function backoffDelaySeconds(int $attempt): int
+    {
+        if ($this->backoffBaseSeconds <= 0) {
+            return 0;
+        }
+
+        $shift = max(0, min(10, $attempt - 1));
+
+        return max(0, $this->backoffBaseSeconds * (1 << $shift));
+    }
+
+    private function sleepSeconds(int $delay): void
+    {
         if ($this->sleeper !== null) {
             ($this->sleeper)($delay);
 
@@ -779,5 +1031,10 @@ final class GuestAccessService
         }
 
         sleep($delay);
+    }
+
+    private function nowEpochSeconds(): int
+    {
+        return $this->clock !== null ? ($this->clock)() : time();
     }
 }

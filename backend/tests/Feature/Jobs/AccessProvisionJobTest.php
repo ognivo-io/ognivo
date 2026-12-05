@@ -12,6 +12,7 @@ use App\Enums\Image\SshServerMode;
 use App\Enums\QueueName;
 use App\Enums\Vm\AccessMethod;
 use App\Enums\Vm\AccessStatus;
+use App\Exceptions\GuestAccessException;
 use App\Jobs\AccessProvisionJob;
 use App\Models\AccessProvision;
 use App\Models\Host;
@@ -20,6 +21,7 @@ use App\Models\ImageTypeProfile;
 use App\Models\SshKey;
 use App\Models\User;
 use App\Models\VirtualMachine;
+use App\Services\Access\GuestAccessLock;
 use App\Services\GuestAccessService;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
@@ -27,8 +29,11 @@ use App\Services\Hypervisor\HypervisorGateway;
 use App\Services\Hypervisor\HypervisorManager;
 use App\States\Vm\Running;
 use App\ValueObjects\Hypervisor\ExecResult;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -98,6 +103,7 @@ final class AccessProvisionJobTest extends TestCase
                 'access_status' => AccessStatus::Pending,
                 'default_user' => 'root',
                 'credential_revision' => 2,
+                'guest_password_set' => true,
             ]);
 
             $provision = AccessProvision::query()->create([
@@ -175,6 +181,8 @@ final class AccessProvisionJobTest extends TestCase
                 'access_status' => AccessStatus::Pending,
                 'default_user' => 'debian-custom',
                 'credential_revision' => 3,
+                'guest_password_set' => true,
+                'ssh_password_auth' => true,
             ]);
 
             $provision = AccessProvision::query()->create([
@@ -225,6 +233,10 @@ final class AccessProvisionJobTest extends TestCase
                     return new ExecResult(0, '', '');
                 }
 
+                if (($verify = $this->maybeSimulateSshVerify($command, 'yes')) !== null) {
+                    return $verify;
+                }
+
                 return new ExecResult(0, '', '');
             });
 
@@ -244,13 +256,14 @@ final class AccessProvisionJobTest extends TestCase
                 'keys' => true,
                 'sshd' => true,
                 'access_policy' => true,
+                'verified' => true,
             ], $vm->access_progress);
 
             $sudoersPolicy = $this->driver->files['default/'.$vm->name]['/etc/sudoers.d/99-ognivo-access'] ?? null;
             $this->assertNotNull($sudoersPolicy);
             $this->assertSame("debian-custom ALL=(ALL:ALL) ALL\n", $sudoersPolicy->content);
 
-            $sshAuthDropIn = $this->driver->files['default/'.$vm->name]['/etc/ssh/sshd_config.d/99-ognivo-access.conf'] ?? null;
+            $sshAuthDropIn = $this->driver->files['default/'.$vm->name]['/etc/ssh/sshd_config.d/00-ognivo-access.conf'] ?? null;
             $this->assertNotNull($sshAuthDropIn);
             $this->assertSame("PasswordAuthentication yes\n", $sshAuthDropIn->content);
 
@@ -309,6 +322,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_method' => AccessMethod::Exec,
             'access_status' => AccessStatus::Pending,
             'default_user' => 'ubuntu',
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
         ]);
 
         $provision = AccessProvision::query()->create([
@@ -376,6 +391,10 @@ final class AccessProvisionJobTest extends TestCase
                 return new ExecResult(0, '', '');
             }
 
+            if (($verify = $this->maybeSimulateSshVerify($command, 'yes')) !== null) {
+                return $verify;
+            }
+
             return new ExecResult(0, '', '');
         });
 
@@ -419,6 +438,7 @@ final class AccessProvisionJobTest extends TestCase
             'keys' => true,
             'sshd' => true,
             'access_policy' => true,
+            'verified' => true,
         ], $vm->access_progress);
         $this->assertSame(1, $userCheckCalls);
         $this->assertSame(1, $passwordCalls);
@@ -526,6 +546,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_method' => AccessMethod::Exec,
             'access_status' => AccessStatus::Pending,
             'default_user' => 'ubuntu',
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
         ]);
 
         $provision = AccessProvision::query()->create([
@@ -572,6 +594,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_status' => AccessStatus::Pending,
             'default_user' => 'root',
             'access_warnings' => ['root_ssh_password_may_be_refused'],
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
         ]);
 
         $provisionWarn = AccessProvision::query()->create([
@@ -583,7 +607,7 @@ final class AccessProvisionJobTest extends TestCase
 
         $this->driver->setInstanceStatus($vmWarn, 'Running');
         $this->driver->setAgentReady($vmWarn, true);
-        $this->driver->setExecHandler($vmWarn, static fn (): ExecResult => new ExecResult(0, '', ''));
+        $this->driver->setExecHandler($vmWarn, fn (VirtualMachine $targetVm, array $command): ExecResult => $this->maybeSimulateSshVerify($command, 'yes') ?? new ExecResult(0, '', ''));
 
         $this->runJob(new AccessProvisionJob($vmWarn->id, $provisionWarn->id, 1));
 
@@ -782,6 +806,10 @@ final class AccessProvisionJobTest extends TestCase
                 return new ExecResult(0, '', '');
             }
 
+            if (($verify = $this->maybeSimulateSshVerify($command, 'no')) !== null) {
+                return $verify;
+            }
+
             return new ExecResult(0, '', '');
         });
 
@@ -797,6 +825,7 @@ final class AccessProvisionJobTest extends TestCase
             'keys' => true,
             'sshd' => true,
             'access_policy' => true,
+            'verified' => true,
         ], $vm->access_progress);
 
         $key = 'default/'.$vm->name;
@@ -805,12 +834,12 @@ final class AccessProvisionJobTest extends TestCase
             $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content ?? null,
         );
         $this->assertStringContainsString(
-            '@includedir /etc/sudoers.d',
+            '#includedir /etc/sudoers.d',
             $this->driver->files[$key]['/etc/sudoers']->content ?? '',
         );
         $this->assertSame(
             "PasswordAuthentication no\n",
-            $this->driver->files[$key]['/etc/ssh/sshd_config.d/99-ognivo-access.conf']->content ?? null,
+            $this->driver->files[$key]['/etc/ssh/sshd_config.d/00-ognivo-access.conf']->content ?? null,
         );
         $this->assertStringStartsWith(
             "Include /etc/ssh/sshd_config.d/*.conf\n",
@@ -835,6 +864,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_method' => AccessMethod::Exec,
             'access_status' => AccessStatus::Pending,
             'default_user' => 'debian',
+            'guest_password_set' => true,
+            'ssh_password_auth' => false,
         ]);
 
         $provision = AccessProvision::query()->create([
@@ -854,7 +885,7 @@ final class AccessProvisionJobTest extends TestCase
         $this->assertSame(AccessStatus::Applied, $vm->access_status);
 
         $key = 'default/'.$vm->name;
-        $this->assertArrayNotHasKey('/etc/ssh/sshd_config.d/99-ognivo-access.conf', $this->driver->files[$key] ?? []);
+        $this->assertArrayNotHasKey('/etc/ssh/sshd_config.d/00-ognivo-access.conf', $this->driver->files[$key] ?? []);
         $this->assertSame(
             "debian ALL=(ALL:ALL) ALL\n",
             $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content ?? null,
@@ -878,6 +909,8 @@ final class AccessProvisionJobTest extends TestCase
             'access_method' => AccessMethod::Exec,
             'access_status' => AccessStatus::Pending,
             'default_user' => 'debian',
+            'guest_password_set' => false,
+            'ssh_password_auth' => false,
         ]);
 
         $sshKey = SshKey::factory()->create([
@@ -953,6 +986,10 @@ final class AccessProvisionJobTest extends TestCase
                 return new ExecResult(0, '', '');
             }
 
+            if (($verify = $this->maybeSimulateSshVerify($command, 'no')) !== null) {
+                return $verify;
+            }
+
             return new ExecResult(0, '', '');
         });
 
@@ -973,6 +1010,128 @@ final class AccessProvisionJobTest extends TestCase
         );
     }
 
+    public function test_verification_failure_marks_failed_and_resume_skips_completed_steps(): void
+    {
+        $image = $this->createImageWithProfile(
+            name: 'ubuntu/24.04-verify',
+            instanceType: 'container',
+            hasCloudInit: false,
+            hasAgent: false,
+            sshServer: SshServerMode::Present,
+            defaultUser: 'ubuntu',
+        );
+
+        $vm = $this->createVm([
+            'instance_type' => 'container',
+            'os_image' => $image->name,
+            'access_method' => AccessMethod::Exec,
+            'access_status' => AccessStatus::Pending,
+            'default_user' => 'ubuntu',
+            'credential_revision' => 1,
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
+        ]);
+
+        $provision = AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 1,
+            'hashed_password' => '$6$rounds=5000$verifysalt123456$VerifyHash12345678901234567890',
+            'expires_at' => now()->addMinutes(15),
+        ]);
+
+        $this->driver->setInstanceStatus($vm, 'Running');
+        $this->driver->setAgentReady($vm, true);
+
+        $policyEffective = false;
+        $passwordCalls = 0;
+        $this->driver->setExecHandler($vm, function (VirtualMachine $targetVm, array $command) use (&$policyEffective, &$passwordCalls): ExecResult {
+            $cmd0 = $command[0] ?? '';
+            $script = $command[2] ?? '';
+
+            if ($cmd0 === 'getent') {
+                return new ExecResult(0, "ubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n", '');
+            }
+
+            if ($cmd0 === 'id') {
+                return new ExecResult(0, "1000\n", '');
+            }
+
+            if (str_starts_with($script, 'chpasswd -e < "$1"')) {
+                $passwordCalls++;
+
+                return new ExecResult(0, '', '');
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'sshd -T')) {
+                return new ExecResult(
+                    0,
+                    'port 22'."\n".'passwordauthentication '.($policyEffective ? 'yes' : 'no')."\n".'pubkeyauthentication yes'."\n",
+                    '',
+                );
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'ss -ltnH')) {
+                return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        // First attempt: verification fails -> Failed with ssh_policy_not_effective, never Applied
+        $this->runJob(new AccessProvisionJob($vm->id, $provision->id, 1));
+
+        $vm->refresh();
+        $this->assertSame(AccessStatus::Failed, $vm->access_status);
+        $this->assertSame(GuestAccessException::ERROR_SSH_POLICY_NOT_EFFECTIVE, $vm->access_error);
+        $this->assertSame(1, $passwordCalls);
+        $this->assertTrue((bool) ($vm->access_progress['access_policy'] ?? false));
+        $this->assertFalse((bool) ($vm->access_progress['verified'] ?? true));
+
+        // Second attempt: resume skips completed steps and only runs verification
+        $vm->access_status = AccessStatus::Pending;
+        $vm->access_error = null;
+        $vm->save();
+        $policyEffective = true;
+
+        $this->runJob(new AccessProvisionJob($vm->id, $provision->id, 1));
+
+        $vm->refresh();
+        $this->assertSame(AccessStatus::Applied, $vm->access_status);
+        $this->assertNull($vm->access_error);
+        $this->assertSame(1, $passwordCalls);
+        $this->assertTrue((bool) ($vm->access_progress['verified'] ?? false));
+    }
+
+    public function test_job_timeout_and_without_overlapping_are_600_and_lock_timeout_releases_with_delay_5(): void
+    {
+        $vm = $this->createVm([
+            'access_method' => AccessMethod::Exec,
+            'access_status' => AccessStatus::Pending,
+        ]);
+
+        $job = new AccessProvisionJob($vm->id, null, 1);
+        $this->assertSame(600, $job->timeout);
+
+        $middleware = $job->middleware();
+        $this->assertCount(1, $middleware);
+        $this->assertSame(600, $middleware[0]->expiresAfter);
+
+        $lock = \Mockery::mock(Lock::class);
+        $lock->shouldReceive('block')
+            ->once()
+            ->with(10, \Mockery::type('callable'))
+            ->andThrow(new LockTimeoutException);
+
+        Cache::shouldReceive('lock')
+            ->once()
+            ->with("access:{$vm->id}", 660)
+            ->andReturn($lock);
+
+        $job->withFakeQueueInteractions();
+        $this->runJob($job);
+        $job->assertReleased(delay: 5);
+    }
+
     private function runJob(AccessProvisionJob $job): void
     {
         $job->handle(
@@ -980,7 +1139,31 @@ final class AccessProvisionJobTest extends TestCase
             app(GuestAccessService::class),
             app(GuestOsResolver::class),
             app(AuditLogger::class),
+            app(GuestAccessLock::class),
         );
+    }
+
+    /**
+     * @param  list<string>  $command
+     */
+    private function maybeSimulateSshVerify(array $command, string $passwordAuth): ?ExecResult
+    {
+        $cmd0 = $command[0] ?? '';
+        $script = $command[2] ?? '';
+
+        if (($cmd0 === 'sshd' && ($command[1] ?? '') === '-T') || ($cmd0 === '/bin/sh' && str_contains($script, 'sshd -T'))) {
+            return new ExecResult(
+                0,
+                "port 22\npasswordauthentication {$passwordAuth}\npubkeyauthentication yes\npermitrootlogin prohibit-password\n",
+                '',
+            );
+        }
+
+        if ($cmd0 === '/bin/sh' && str_contains($script, 'ss -ltnH')) {
+            return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+        }
+
+        return null;
     }
 
     /**

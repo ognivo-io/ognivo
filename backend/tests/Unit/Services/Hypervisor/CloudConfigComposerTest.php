@@ -826,4 +826,36 @@ YAML;
             ],
         ], $vendor['users']);
     }
+
+    public function test_ssh_pwauth_follows_explicit_ssh_password_auth_parameter(): void
+    {
+        $hash = '$6$rounds=5000$abcdefghijklmnop$ExampleHashedPassword1234567890';
+        $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExplicitPwauthTest12345678901234567890 explicit@test';
+
+        $disabled = $this->composer->compose(
+            tenantUserData: null,
+            accessMethod: 'cloud_init',
+            defaultUser: 'ubuntu',
+            hashedPassword: $hash,
+            sshPublicKeys: [$key],
+            osAdapter: new UbuntuOsAdapter,
+            sshPasswordAuth: false,
+        );
+        $this->assertNotNull($disabled->userData);
+        $parsedDisabled = $this->parseCloudConfig($disabled->userData);
+        $this->assertFalse($parsedDisabled['ssh_pwauth']);
+
+        $enabled = $this->composer->compose(
+            tenantUserData: null,
+            accessMethod: 'cloud_init',
+            defaultUser: 'ubuntu',
+            hashedPassword: null,
+            sshPublicKeys: [$key],
+            osAdapter: new UbuntuOsAdapter,
+            sshPasswordAuth: true,
+        );
+        $this->assertNotNull($enabled->userData);
+        $parsedEnabled = $this->parseCloudConfig($enabled->userData);
+        $this->assertTrue($parsedEnabled['ssh_pwauth']);
+    }
 }

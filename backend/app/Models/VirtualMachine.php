@@ -59,6 +59,8 @@ use Spatie\ModelStates\HasStates;
  * @property string|null $default_user
  * @property int $credential_revision
  * @property array<array-key, mixed>|null $access_warnings
+ * @property bool $guest_password_set
+ * @property bool $ssh_password_auth
  * @property array<string, mixed>|null $metadata
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -103,6 +105,8 @@ final class VirtualMachine extends Model
         'default_user',
         'credential_revision',
         'access_warnings',
+        'guest_password_set',
+        'ssh_password_auth',
         'metadata',
     ];
 
@@ -132,6 +136,8 @@ final class VirtualMachine extends Model
             'default_user' => 'string',
             'credential_revision' => 'integer',
             'access_warnings' => 'array',
+            'guest_password_set' => 'boolean',
+            'ssh_password_auth' => 'boolean',
             'metadata' => 'array',
             'status' => VmState::class,
             'network_status' => NetworkStatus::class,

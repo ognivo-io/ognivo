@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\QueueName;
+use App\Enums\Vm\AccessMethod;
 use App\Enums\Vm\AccessStatus;
 use App\Jobs\Concerns\InteractsWithHypervisorNetwork;
 use App\Models\VirtualMachine;
+use App\Services\Access\AccessMaterialProvider;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\ProvisioningCompensator;
 use App\States\Vm\Deleted;
@@ -134,6 +136,21 @@ final class ProvisionVmJob implements ShouldQueue
             $status = $driver->getInstanceStatus($vm);
             $justCreated = false;
             if ($status === 'Unknown') {
+                if ($vm->access_method === AccessMethod::CloudInit && $vm->guest_password_set) {
+                    $materialProvider = app(AccessMaterialProvider::class);
+                    $revision = (int) $vm->credential_revision;
+                    $materialProvider->extendTtl($vm->id, $revision);
+
+                    if ($materialProvider->getHashedPassword($vm->id, $revision) === null) {
+                        $vm->access_status = AccessStatus::Failed;
+                        $vm->access_error = 'ACCESS_MATERIAL_EXPIRED';
+                        $vm->save();
+                        ProvisioningCompensator::compensate($vm, 'ACCESS_MATERIAL_EXPIRED');
+
+                        return;
+                    }
+                }
+
                 try {
                     $created = $driver->createInstance($vm);
                     if (! $created) {

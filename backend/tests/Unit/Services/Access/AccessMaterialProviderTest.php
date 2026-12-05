@@ -325,6 +325,7 @@ final class AccessMaterialProviderTest extends TestCase
             'access_method' => AccessMethod::CloudInit,
             'default_user' => 'alpine',
             'credential_revision' => 1,
+            'ssh_password_auth' => true,
         ]);
 
         $ciAlloc = IpAllocation::create([
@@ -426,5 +427,36 @@ final class AccessMaterialProviderTest extends TestCase
         } finally {
             $harness->cleanup();
         }
+    }
+
+    public function test_extend_ttl_updates_only_rows_with_hash(): void
+    {
+        $user = User::factory()->create();
+        $vm = VirtualMachine::factory()->create(['user_id' => $user->id]);
+
+        $withHash = AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 1,
+            'hashed_password' => '$6$rounds=5000$abcdefghijklmnop$HashedSecret1234567890',
+            'expires_at' => Carbon::now()->subMinute(),
+        ]);
+
+        $withoutHash = AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 2,
+            'hashed_password' => null,
+            'expires_at' => Carbon::now()->subMinute(),
+            'consumed_at' => Carbon::now()->subMinute(),
+        ]);
+
+        $provider = new AccessMaterialProvider;
+        $provider->extendTtl($vm->id, 1);
+        $provider->extendTtl($vm->id, 2);
+
+        $withHash->refresh();
+        $withoutHash->refresh();
+
+        $this->assertTrue($withHash->expires_at->isFuture());
+        $this->assertTrue($withoutHash->expires_at->isPast());
     }
 }

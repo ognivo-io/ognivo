@@ -26,6 +26,7 @@ use App\Models\VirtualMachine;
 use App\Services\Access\GuestPasswordHasher;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\InstanceSpecBuilder;
 use App\States\Vm\Deleted;
 use App\States\Vm\Deleting;
 use App\States\Vm\Failed;
@@ -1306,5 +1307,138 @@ final class VmReinstallTest extends TestCase
             ->assertHeader('X-Idempotent-Replay', 'true');
 
         $this->harness->assertNoSecretLeaks([$customSecret, (string) $provision->hashed_password]);
+    }
+
+    public function test_ssh_password_auth_derivation_matrix_on_reinstall(): void
+    {
+        $sshKey = SshKey::factory()->create(['user_id' => $this->tenant->id]);
+        $absentImage = Image::create([
+            'name' => 'alpine/3.20-no-ssh-reinstall',
+            'source' => 'https://images.linuxcontainers.org',
+            'protocol' => 'simplestreams',
+            'os_type' => 'linux',
+            'enabled' => true,
+        ]);
+        $absentImage->hosts()->syncWithoutDetaching([$this->host->id]);
+        ImageTypeProfile::factory()->forVirtualMachine(hasAgent: true, hasCloudInit: false)->create([
+            'image_id' => $absentImage->id,
+            'ssh_server' => SshServerMode::Absent,
+            'default_user' => 'root',
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
+
+        // 1. Password + no keys + ssh_server != absent -> true
+        $vm = $this->createVm(['status' => Stopped::class]);
+        $r1 = $this->actingAs($this->tenant)->postJson("/api/v1/vms/{$vm->id}/action", [
+            'action' => 'reinstall',
+            'password_mode' => 'generate',
+        ])->assertStatus(200);
+        $r1->assertJsonPath('virtual_machine.ssh_password_auth', true);
+        $vm->refresh();
+        $this->assertTrue($vm->guest_password_set);
+        $this->assertTrue($vm->ssh_password_auth);
+
+        // 2. Password + keys -> false
+        $vm2 = $this->createVm(['status' => Stopped::class]);
+        $r2 = $this->actingAs($this->tenant)->postJson("/api/v1/vms/{$vm2->id}/action", [
+            'action' => 'reinstall',
+            'password_mode' => 'generate',
+            'ssh_key_ids' => [$sshKey->id],
+        ])->assertStatus(200);
+        $r2->assertJsonPath('virtual_machine.ssh_password_auth', false);
+        $vm2->refresh();
+        $this->assertTrue($vm2->guest_password_set);
+        $this->assertFalse($vm2->ssh_password_auth);
+
+        // 3. No password + keys -> false
+        $vm3 = $this->createVm(['status' => Stopped::class]);
+        $r3 = $this->actingAs($this->tenant)->postJson("/api/v1/vms/{$vm3->id}/action", [
+            'action' => 'reinstall',
+            'password_mode' => 'none',
+            'ssh_key_ids' => [$sshKey->id],
+        ])->assertStatus(200);
+        $r3->assertJsonPath('virtual_machine.ssh_password_auth', false);
+        $vm3->refresh();
+        $this->assertFalse($vm3->guest_password_set);
+        $this->assertFalse($vm3->ssh_password_auth);
+
+        // 4. Password + no keys + ssh_server == absent -> false
+        $vm4 = $this->createVm(['status' => Stopped::class]);
+        $r4 = $this->actingAs($this->tenant)->postJson("/api/v1/vms/{$vm4->id}/action", [
+            'action' => 'reinstall',
+            'os_image' => $absentImage->name,
+            'password_mode' => 'generate',
+        ])->assertStatus(200);
+        $r4->assertJsonPath('virtual_machine.ssh_password_auth', false);
+        $vm4->refresh();
+        $this->assertTrue($vm4->guest_password_set);
+        $this->assertFalse($vm4->ssh_password_auth);
+    }
+
+    public function test_delayed_cloud_init_reinstall_extends_ttl_and_keeps_password(): void
+    {
+        $hash = '$6$rounds=5000$reinstallttlsalt$DelayedReinstallHash12345';
+        $vm = $this->createVm([
+            'status' => Provisioning::class,
+            'access_method' => AccessMethod::CloudInit,
+            'access_status' => AccessStatus::Pending,
+            'default_user' => 'ubuntu',
+            'credential_revision' => 2,
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
+        ]);
+        $allocation = $this->assignIp($vm, '10.60.0.88');
+        $allocation->update(['mac_address' => '02:54:cb:00:60:88']);
+        $this->driver->setInstanceStatus($vm, 'Unknown');
+
+        AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 2,
+            'hashed_password' => $hash,
+            'expires_at' => now()->subMinute(),
+        ]);
+
+        $capturedSpec = null;
+        $this->driver->setActionCallback('createInstance', function (VirtualMachine $createdVm) use ($allocation, &$capturedSpec): bool {
+            $capturedSpec = app(InstanceSpecBuilder::class)->build($createdVm, $allocation);
+            $this->driver->setInstanceStatus($createdVm, 'Stopped');
+
+            return true;
+        });
+
+        (new ReinstallVmJob($vm->id))->handle(app(HypervisorManager::class));
+
+        $this->assertNotNull($capturedSpec);
+        $this->assertStringContainsString($hash, (string) ($capturedSpec['config']['cloud-init.user-data'] ?? ''));
+    }
+
+    public function test_cloud_init_reinstall_fails_early_when_material_missing_and_creates_no_instance(): void
+    {
+        $vm = $this->createVm([
+            'status' => Provisioning::class,
+            'access_method' => AccessMethod::CloudInit,
+            'access_status' => AccessStatus::Pending,
+            'default_user' => 'ubuntu',
+            'credential_revision' => 2,
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
+        ]);
+        $this->assignIp($vm, '10.60.0.89');
+        $this->driver->setInstanceStatus($vm, 'Unknown');
+
+        AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 2,
+            'hashed_password' => null,
+            'expires_at' => now()->subMinute(),
+        ]);
+
+        (new ReinstallVmJob($vm->id))->handle(app(HypervisorManager::class));
+
+        $vm->refresh();
+        $this->assertTrue($vm->status->equals(Failed::class));
+        $this->assertSame(AccessStatus::Failed, $vm->access_status);
+        $this->assertSame('ACCESS_MATERIAL_EXPIRED', $vm->access_error);
+        $this->assertSame('Unknown', $this->driver->getInstanceStatus($vm));
     }
 }
