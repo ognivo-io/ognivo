@@ -7,6 +7,7 @@ namespace Tests\Integration;
 use App\Enums\IpAllocationStatus;
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\ImageTypeProfile;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
@@ -44,6 +45,10 @@ test('dual-stack provisioning on MySQL 8.4 allocates 4-byte IPv4 and 16-byte IPv
         ]
     );
     $imageWasCreated = $image->wasRecentlyCreated;
+    ImageTypeProfile::firstOrCreate(
+        ['image_id' => $image->id, 'instance_type' => 'virtual-machine'],
+        ImageTypeProfile::factory()->forVirtualMachine(hasAgent: true, hasCloudInit: true)->raw(['image_id' => $image->id]),
+    );
 
     $host = Host::create([
         'name' => 'ds-int-host-'.$suffix,

@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\ImageTypeProfile;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\UserQuota;
@@ -20,12 +21,16 @@ test('two concurrent provisioning requests from different users where only one f
         'provisioning.host_disk_reserve_gb' => 0,
     ]);
 
-    Image::firstOrCreate(
+    $image = Image::firstOrCreate(
         ['name' => 'ubuntu:24.04'],
         [
             'source' => 'images:ubuntu/24.04',
             'enabled' => true,
         ]
+    );
+    ImageTypeProfile::firstOrCreate(
+        ['image_id' => $image->id, 'instance_type' => 'virtual-machine'],
+        ImageTypeProfile::factory()->forVirtualMachine(hasAgent: true, hasCloudInit: true)->raw(['image_id' => $image->id]),
     );
 
     // Host that can only fit ONE 4-core / 4096MB VM
