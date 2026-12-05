@@ -12,6 +12,7 @@ use App\Enums\Image\SshServerMode;
 use App\Enums\QueueName;
 use App\Enums\Vm\AccessMethod;
 use App\Enums\Vm\AccessStatus;
+use App\Exceptions\GuestAccessException;
 use App\Jobs\AccessProvisionJob;
 use App\Models\AccessProvision;
 use App\Models\Host;
@@ -225,6 +226,10 @@ final class AccessProvisionJobTest extends TestCase
                     return new ExecResult(0, '', '');
                 }
 
+                if (($verify = $this->maybeSimulateSshVerify($command, 'yes')) !== null) {
+                    return $verify;
+                }
+
                 return new ExecResult(0, '', '');
             });
 
@@ -244,6 +249,7 @@ final class AccessProvisionJobTest extends TestCase
                 'keys' => true,
                 'sshd' => true,
                 'access_policy' => true,
+                'verified' => true,
             ], $vm->access_progress);
 
             $sudoersPolicy = $this->driver->files['default/'.$vm->name]['/etc/sudoers.d/99-ognivo-access'] ?? null;
@@ -376,6 +382,10 @@ final class AccessProvisionJobTest extends TestCase
                 return new ExecResult(0, '', '');
             }
 
+            if (($verify = $this->maybeSimulateSshVerify($command, 'yes')) !== null) {
+                return $verify;
+            }
+
             return new ExecResult(0, '', '');
         });
 
@@ -419,6 +429,7 @@ final class AccessProvisionJobTest extends TestCase
             'keys' => true,
             'sshd' => true,
             'access_policy' => true,
+            'verified' => true,
         ], $vm->access_progress);
         $this->assertSame(1, $userCheckCalls);
         $this->assertSame(1, $passwordCalls);
@@ -583,7 +594,7 @@ final class AccessProvisionJobTest extends TestCase
 
         $this->driver->setInstanceStatus($vmWarn, 'Running');
         $this->driver->setAgentReady($vmWarn, true);
-        $this->driver->setExecHandler($vmWarn, static fn (): ExecResult => new ExecResult(0, '', ''));
+        $this->driver->setExecHandler($vmWarn, fn (VirtualMachine $targetVm, array $command): ExecResult => $this->maybeSimulateSshVerify($command, 'yes') ?? new ExecResult(0, '', ''));
 
         $this->runJob(new AccessProvisionJob($vmWarn->id, $provisionWarn->id, 1));
 
@@ -782,6 +793,10 @@ final class AccessProvisionJobTest extends TestCase
                 return new ExecResult(0, '', '');
             }
 
+            if (($verify = $this->maybeSimulateSshVerify($command, 'no')) !== null) {
+                return $verify;
+            }
+
             return new ExecResult(0, '', '');
         });
 
@@ -797,6 +812,7 @@ final class AccessProvisionJobTest extends TestCase
             'keys' => true,
             'sshd' => true,
             'access_policy' => true,
+            'verified' => true,
         ], $vm->access_progress);
 
         $key = 'default/'.$vm->name;
@@ -953,6 +969,10 @@ final class AccessProvisionJobTest extends TestCase
                 return new ExecResult(0, '', '');
             }
 
+            if (($verify = $this->maybeSimulateSshVerify($command, 'no')) !== null) {
+                return $verify;
+            }
+
             return new ExecResult(0, '', '');
         });
 
@@ -973,6 +993,96 @@ final class AccessProvisionJobTest extends TestCase
         );
     }
 
+    public function test_verification_failure_marks_failed_and_resume_skips_completed_steps(): void
+    {
+        $image = $this->createImageWithProfile(
+            name: 'ubuntu/24.04-verify',
+            instanceType: 'container',
+            hasCloudInit: false,
+            hasAgent: false,
+            sshServer: SshServerMode::Present,
+            defaultUser: 'ubuntu',
+        );
+
+        $vm = $this->createVm([
+            'instance_type' => 'container',
+            'os_image' => $image->name,
+            'access_method' => AccessMethod::Exec,
+            'access_status' => AccessStatus::Pending,
+            'default_user' => 'ubuntu',
+            'credential_revision' => 1,
+        ]);
+
+        $provision = AccessProvision::query()->create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 1,
+            'hashed_password' => '$6$rounds=5000$verifysalt123456$VerifyHash12345678901234567890',
+            'expires_at' => now()->addMinutes(15),
+        ]);
+
+        $this->driver->setInstanceStatus($vm, 'Running');
+        $this->driver->setAgentReady($vm, true);
+
+        $policyEffective = false;
+        $passwordCalls = 0;
+        $this->driver->setExecHandler($vm, function (VirtualMachine $targetVm, array $command) use (&$policyEffective, &$passwordCalls): ExecResult {
+            $cmd0 = $command[0] ?? '';
+            $script = $command[2] ?? '';
+
+            if ($cmd0 === 'getent') {
+                return new ExecResult(0, "ubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n", '');
+            }
+
+            if ($cmd0 === 'id') {
+                return new ExecResult(0, "1000\n", '');
+            }
+
+            if (str_starts_with($script, 'chpasswd -e < "$1"')) {
+                $passwordCalls++;
+
+                return new ExecResult(0, '', '');
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'sshd -T')) {
+                return new ExecResult(
+                    0,
+                    'port 22'."\n".'passwordauthentication '.($policyEffective ? 'yes' : 'no')."\n".'pubkeyauthentication yes'."\n",
+                    '',
+                );
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'ss -ltnH')) {
+                return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        // First attempt: verification fails -> Failed with ssh_policy_not_effective, never Applied
+        $this->runJob(new AccessProvisionJob($vm->id, $provision->id, 1));
+
+        $vm->refresh();
+        $this->assertSame(AccessStatus::Failed, $vm->access_status);
+        $this->assertSame(GuestAccessException::ERROR_SSH_POLICY_NOT_EFFECTIVE, $vm->access_error);
+        $this->assertSame(1, $passwordCalls);
+        $this->assertTrue((bool) ($vm->access_progress['access_policy'] ?? false));
+        $this->assertFalse((bool) ($vm->access_progress['verified'] ?? true));
+
+        // Second attempt: resume skips completed steps and only runs verification
+        $vm->access_status = AccessStatus::Pending;
+        $vm->access_error = null;
+        $vm->save();
+        $policyEffective = true;
+
+        $this->runJob(new AccessProvisionJob($vm->id, $provision->id, 1));
+
+        $vm->refresh();
+        $this->assertSame(AccessStatus::Applied, $vm->access_status);
+        $this->assertNull($vm->access_error);
+        $this->assertSame(1, $passwordCalls);
+        $this->assertTrue((bool) ($vm->access_progress['verified'] ?? false));
+    }
+
     private function runJob(AccessProvisionJob $job): void
     {
         $job->handle(
@@ -981,6 +1091,29 @@ final class AccessProvisionJobTest extends TestCase
             app(GuestOsResolver::class),
             app(AuditLogger::class),
         );
+    }
+
+    /**
+     * @param  list<string>  $command
+     */
+    private function maybeSimulateSshVerify(array $command, string $passwordAuth): ?ExecResult
+    {
+        $cmd0 = $command[0] ?? '';
+        $script = $command[2] ?? '';
+
+        if (($cmd0 === 'sshd' && ($command[1] ?? '') === '-T') || ($cmd0 === '/bin/sh' && str_contains($script, 'sshd -T'))) {
+            return new ExecResult(
+                0,
+                "port 22\npasswordauthentication {$passwordAuth}\npubkeyauthentication yes\npermitrootlogin prohibit-password\n",
+                '',
+            );
+        }
+
+        if ($cmd0 === '/bin/sh' && str_contains($script, 'ss -ltnH')) {
+            return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+        }
+
+        return null;
     }
 
     /**

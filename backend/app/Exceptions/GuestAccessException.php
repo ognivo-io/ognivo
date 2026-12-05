@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions;
 
+use App\Support\Cast;
 use RuntimeException;
 use Throwable;
 
@@ -22,8 +23,10 @@ final class GuestAccessException extends RuntimeException
 
     public const string ERROR_AUTHORIZED_KEYS_FAILED = 'authorized_keys_failed';
 
+    public const string ERROR_SSH_POLICY_NOT_EFFECTIVE = 'ssh_policy_not_effective';
+
     /**
-     * @param  'agent_unavailable'|'chpasswd_unavailable'|'ssh_install_failed'|'cloud_init_failed'|'authorized_keys_failed'  $errorCode
+     * @param  'agent_unavailable'|'chpasswd_unavailable'|'ssh_install_failed'|'cloud_init_failed'|'authorized_keys_failed'|'ssh_policy_not_effective'  $errorCode
      */
     public function __construct(
         public readonly string $errorCode,
@@ -77,6 +80,16 @@ final class GuestAccessException extends RuntimeException
         return new self(
             self::ERROR_AUTHORIZED_KEYS_FAILED,
             'Failed to synchronize guest SSH authorized keys.',
+            0,
+            $previous,
+        );
+    }
+
+    public static function sshPolicyNotEffective(?Throwable $previous = null): self
+    {
+        return new self(
+            self::ERROR_SSH_POLICY_NOT_EFFECTIVE,
+            Cast::string(__('messages.vm.ssh_policy_not_effective')),
             0,
             $previous,
         );

@@ -514,6 +514,14 @@ final class InstanceAccessProvisioningTest extends TestCase
                 return new ExecResult(100, '', 'Temporary network error installing sshd');
             }
 
+            if (str_contains($command[2] ?? '', 'sshd -T')) {
+                return new ExecResult(0, "port 22\npasswordauthentication no\npubkeyauthentication yes\n", '');
+            }
+
+            if (str_contains($command[2] ?? '', 'ss -ltnH')) {
+                return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+            }
+
             return new ExecResult(0, '', '');
         });
 
@@ -564,6 +572,14 @@ final class InstanceAccessProvisioningTest extends TestCase
 
             if (($command[0] ?? '') === 'id' && ($command[1] ?? '') === '-u') {
                 return new ExecResult(0, "1000\n", '');
+            }
+
+            if (str_contains($command[2] ?? '', 'sshd -T')) {
+                return new ExecResult(0, "port 22\npasswordauthentication no\npubkeyauthentication yes\n", '');
+            }
+
+            if (str_contains($command[2] ?? '', 'ss -ltnH')) {
+                return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
             }
 
             return new ExecResult(0, '', '');

@@ -251,6 +251,31 @@ export function VmAccessSection({
     }
   };
 
+  const translateAccessError = (code: string | null | undefined): string => {
+    if (!code) {
+      return t("accessFailureDefaultMessage");
+    }
+
+    switch (code) {
+      case "agent_unavailable":
+        return t("accessErrorAgentUnavailable");
+      case "chpasswd_unavailable":
+        return t("accessErrorChpasswdUnavailable");
+      case "ssh_install_failed":
+        return t("accessErrorSshInstallFailed");
+      case "cloud_init_failed":
+        return t("accessErrorCloudInitFailed");
+      case "authorized_keys_failed":
+        return t("accessErrorAuthorizedKeysFailed");
+      case "ssh_policy_not_effective":
+        return t("accessErrorSshPolicyNotEffective");
+      case "access_provision_failed":
+        return t("accessErrorProvisionFailed");
+      default:
+        return code;
+    }
+  };
+
   const translateWarning = (code: string): string => {
     switch (code) {
       case "root_ssh_password_may_be_refused":
@@ -430,7 +455,7 @@ export function VmAccessSection({
                   {t("accessFailureTitle")}
                 </div>
                 <div className="text-[11px] break-words leading-relaxed">
-                  {vm.access_error || t("accessFailureDefaultMessage")}
+                  {translateAccessError(vm.access_error)}
                 </div>
               </div>
             </div>

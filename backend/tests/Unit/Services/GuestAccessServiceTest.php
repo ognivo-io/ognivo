@@ -729,4 +729,105 @@ final class GuestAccessServiceTest extends TestCase
             $this->assertSame(GuestAccessException::ERROR_SSH_INSTALL_FAILED, $e->errorCode);
         }
     }
+
+    public function test_verify_ssh_effective_policy_validates_directives_fallback_and_listening_ports(): void
+    {
+        // Case 1: matching policy passes via -C with positional user arg; non-root ignores permitrootlogin
+        $capturedCommands = [];
+        $this->driver->setExecHandler($this->vm, function (VirtualMachine $vm, array $command) use (&$capturedCommands): ExecResult {
+            $capturedCommands[] = $command;
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'sshd -T -C')) {
+                return new ExecResult(
+                    0,
+                    "port 22\npasswordauthentication yes\npubkeyauthentication yes\npermitrootlogin no\n",
+                    '',
+                );
+            }
+
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'ss -ltnH')) {
+                return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+            }
+
+            return new ExecResult(1, '', '');
+        });
+
+        $this->service->verifySshEffectivePolicy($this->vm, 'ubuntu', true);
+        $this->assertSame(
+            ['/bin/sh', '-c', 'sshd -T -C "user=$1,host=localhost,addr=127.0.0.1"', 'sh', 'ubuntu'],
+            $capturedCommands[0],
+        );
+
+        // Root user records permitrootlogin without failing even when prohibit-password
+        $this->service->verifySshEffectivePolicy($this->vm, 'root', true);
+
+        // Case 2: -C fails -> falls back to plain sshd -T and skips listening check when neither ss nor netstat exists
+        $fallbackCommands = [];
+        $this->driver->setExecHandler($this->vm, function (VirtualMachine $vm, array $command) use (&$fallbackCommands): ExecResult {
+            $fallbackCommands[] = $command;
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'sshd -T -C')) {
+                return new ExecResult(255, '', 'unsupported -C option');
+            }
+
+            if ($command === ['sshd', '-T']) {
+                return new ExecResult(
+                    0,
+                    "port 2222\npasswordauthentication no\npubkeyauthentication yes\n",
+                    '',
+                );
+            }
+
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'ss -ltnH')) {
+                return new ExecResult(127, '', '');
+            }
+
+            return new ExecResult(1, '', '');
+        });
+
+        $this->service->verifySshEffectivePolicy($this->vm, 'ubuntu', false);
+        $this->assertContains(['sshd', '-T'], $fallbackCommands);
+
+        // Case 3: mismatching passwordauthentication throws ssh_policy_not_effective
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'sshd -T -C')) {
+                return new ExecResult(
+                    0,
+                    "port 22\npasswordauthentication no\npubkeyauthentication yes\n",
+                    '',
+                );
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        try {
+            $this->service->verifySshEffectivePolicy($this->vm, 'ubuntu', true);
+            $this->fail('Expected GuestAccessException on passwordauthentication mismatch.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_SSH_POLICY_NOT_EFFECTIVE, $e->errorCode);
+        }
+
+        // Case 4: listening tool exists and configured port is closed -> throws ssh_policy_not_effective
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'sshd -T -C')) {
+                return new ExecResult(
+                    0,
+                    "port 2222\npasswordauthentication yes\npubkeyauthentication yes\n",
+                    '',
+                );
+            }
+
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'ss -ltnH')) {
+                return new ExecResult(0, "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", '');
+            }
+
+            return new ExecResult(1, '', '');
+        });
+
+        try {
+            $this->service->verifySshEffectivePolicy($this->vm, 'ubuntu', true);
+            $this->fail('Expected GuestAccessException when configured sshd port is not listening.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_SSH_POLICY_NOT_EFFECTIVE, $e->errorCode);
+        }
+    }
 }

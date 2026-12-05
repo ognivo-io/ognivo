@@ -54,6 +54,7 @@ return [
         'access_ssh_keys_absent' => 'SSH key management is not supported for this image because OpenSSH server is absent.',
         'access_retry_requires_failed' => 'Access provisioning can only be retried when its access status is failed.',
         'access_material_expired' => 'The initial access password material has expired or was already cleared. Reset the password instead.',
+        'ssh_policy_not_effective' => 'Effective OpenSSH daemon configuration or listening state did not match the requested access policy.',
         'password_reset_succeeded' => 'Instance password reset successfully.',
         'ssh_keys_updated' => 'Instance SSH keys updated successfully.',
         'access_retry_dispatched' => 'Instance access provisioning retry initiated.',

@@ -254,6 +254,16 @@ final class AccessProvisionJob implements ShouldQueue
                     $vm->access_progress = $progress;
                     $vm->save();
                 }
+
+                if (! (bool) ($progress['verified'] ?? false)) {
+                    $progress['verified'] = false;
+                    if ($profile?->ssh_server !== SshServerMode::Absent) {
+                        $guestAccess->verifySshEffectivePolicy($vm, $effectiveUser ?? 'root', $hadPassword);
+                    }
+                    $progress['verified'] = true;
+                    $vm->access_progress = $progress;
+                    $vm->save();
+                }
             } catch (GuestAccessException $e) {
                 $this->markFailed($vm, $e->errorCode, $progress, $auditLogger);
 

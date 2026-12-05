@@ -75,6 +75,9 @@ final class VmAccessService
 
             if ($profile?->ssh_server !== SshServerMode::Absent) {
                 $this->guestAccess->configureSshPasswordAuth($vm, true);
+                $profileUser = $profile?->default_user !== null ? trim($profile->default_user) : '';
+                $verifyUser = $defaultUser !== '' ? $defaultUser : ($profileUser !== '' ? $profileUser : 'root');
+                $this->guestAccess->verifySshEffectivePolicy($vm, $verifyUser, true);
             }
         } catch (GuestAccessException $e) {
             throw $this->validationExceptionWithCode(

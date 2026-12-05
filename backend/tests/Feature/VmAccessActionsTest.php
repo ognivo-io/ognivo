@@ -25,6 +25,7 @@ use App\Services\Hypervisor\HypervisorGateway;
 use App\Services\Hypervisor\HypervisorManager;
 use App\States\Vm\Running;
 use App\States\Vm\Stopped;
+use App\ValueObjects\Hypervisor\ExecResult;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -783,5 +784,42 @@ final class VmAccessActionsTest extends TestCase
         }
 
         return null;
+    }
+
+    public function test_reset_password_returns_422_ssh_policy_not_effective_and_preserves_revision_when_verification_fails(): void
+    {
+        $vm = $this->createVm([
+            'default_user' => 'ubuntu',
+            'credential_revision' => 2,
+        ]);
+
+        $this->driver->setExecHandler($vm, static function (VirtualMachine $targetVm, array $command): ExecResult {
+            $cmd0 = $command[0] ?? '';
+            $script = $command[2] ?? '';
+
+            if ($cmd0 === 'getent') {
+                return new ExecResult(0, "ubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n", '');
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains($script, 'sshd -T')) {
+                return new ExecResult(
+                    0,
+                    "port 22\npasswordauthentication no\npubkeyauthentication yes\n",
+                    '',
+                );
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/vms/{$vm->id}/access/password", [
+                'password_mode' => 'generate',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'SSH_POLICY_NOT_EFFECTIVE');
+
+        $vm->refresh();
+        $this->assertSame(2, $vm->credential_revision);
     }
 }

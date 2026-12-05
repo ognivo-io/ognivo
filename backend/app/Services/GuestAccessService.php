@@ -12,6 +12,7 @@ use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Services\Hypervisor\HypervisorGateway;
 use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Closure;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -540,6 +541,71 @@ final class GuestAccessService
     }
 
     /**
+     * Verify effective sshd policy via `sshd -T` (with `-C` context and plain fallback) and best-effort listening port check.
+     *
+     * @throws GuestAccessException
+     */
+    public function verifySshEffectivePolicy(VirtualMachine $vm, string $user, bool $expectPasswordAuth): void
+    {
+        $trimmedUser = trim($user);
+        if (
+            $trimmedUser === ''
+            || str_contains($trimmedUser, ':')
+            || str_contains($trimmedUser, "\n")
+            || str_contains($trimmedUser, "\r")
+            || str_contains($trimmedUser, ',')
+        ) {
+            throw GuestAccessException::sshPolicyNotEffective();
+        }
+
+        try {
+            $result = $this->gateway->execInstance(
+                $vm,
+                ['/bin/sh', '-c', 'sshd -T -C "user=$1,host=localhost,addr=127.0.0.1"', 'sh', $trimmedUser],
+                self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+            );
+
+            if ($result->timedOut || $result->exitCode !== 0) {
+                $result = $this->gateway->execInstance(
+                    $vm,
+                    ['sshd', '-T'],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+            }
+
+            if ($result->timedOut || $result->exitCode !== 0) {
+                throw GuestAccessException::sshPolicyNotEffective();
+            }
+
+            ['settings' => $settings, 'ports' => $ports] = $this->parseSshdTestOutput($result->stdout);
+
+            $expectedPasswordAuth = $expectPasswordAuth ? 'yes' : 'no';
+            if (($settings['passwordauthentication'] ?? null) !== $expectedPasswordAuth) {
+                throw GuestAccessException::sshPolicyNotEffective();
+            }
+
+            if (($settings['pubkeyauthentication'] ?? null) !== 'yes') {
+                throw GuestAccessException::sshPolicyNotEffective();
+            }
+
+            if ($trimmedUser === 'root' && isset($settings['permitrootlogin'])) {
+                Log::info('Verified root sshd effective policy', [
+                    'vm_id' => $vm->id,
+                    'permitrootlogin' => $settings['permitrootlogin'],
+                ]);
+            }
+
+            $this->verifySshListeningPorts($vm, $ports);
+        } catch (GuestAccessException $e) {
+            throw $e;
+        } catch (DriverUnavailableException $e) {
+            throw GuestAccessException::agentUnavailable($e);
+        } catch (Throwable $e) {
+            throw GuestAccessException::sshPolicyNotEffective($e);
+        }
+    }
+
+    /**
      * Resolve the target guest username from the VM's persisted default user, an explicit override, or the image's type profile.
      */
     private function resolveDefaultUser(VirtualMachine $vm, ?string $explicitUser = null): ?string
@@ -761,6 +827,98 @@ final class GuestAccessService
         );
 
         return ! $verifyResult->timedOut && $verifyResult->exitCode === 0;
+    }
+
+    /**
+     * Parse `sshd -T` output into lowercase key/value directives and configured listening ports.
+     *
+     * @return array{settings: array<string, string>, ports: list<int>}
+     */
+    private function parseSshdTestOutput(string $stdout): array
+    {
+        /** @var array<string, string> $settings */
+        $settings = [];
+        /** @var list<int> $ports */
+        $ports = [];
+
+        $lines = preg_split('/\r\n|\r|\n/', $stdout);
+        if (! is_array($lines)) {
+            return ['settings' => $settings, 'ports' => $ports];
+        }
+
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            $parts = preg_split('/\s+/', $trimmed, 2);
+            if (! is_array($parts) || count($parts) !== 2) {
+                continue;
+            }
+
+            $key = strtolower($parts[0]);
+            $value = strtolower(trim($parts[1]));
+            $settings[$key] = $value;
+
+            if ($key === 'port' && ctype_digit($value)) {
+                $port = (int) $value;
+                if ($port > 0 && $port <= 65535 && ! in_array($port, $ports, true)) {
+                    $ports[] = $port;
+                }
+            }
+        }
+
+        return ['settings' => $settings, 'ports' => $ports];
+    }
+
+    /**
+     * Best-effort check that sshd is listening on at least one configured port when ss or netstat is available.
+     *
+     * @param  list<int>  $ports
+     *
+     * @throws GuestAccessException
+     */
+    private function verifySshListeningPorts(VirtualMachine $vm, array $ports): void
+    {
+        if ($ports === []) {
+            return;
+        }
+
+        $listenResult = $this->gateway->execInstance(
+            $vm,
+            ['/bin/sh', '-c', 'if command -v ss >/dev/null 2>&1; then ss -ltnH; elif command -v netstat >/dev/null 2>&1; then netstat -ltn; else exit 127; fi'],
+            self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        );
+
+        // Neither ss nor netstat is installed: skip the listening check cleanly.
+        if ($listenResult->exitCode === 127) {
+            return;
+        }
+
+        if ($listenResult->timedOut || $listenResult->exitCode !== 0) {
+            throw GuestAccessException::sshPolicyNotEffective();
+        }
+
+        $lines = preg_split('/\r\n|\r|\n/', $listenResult->stdout);
+        if (! is_array($lines)) {
+            throw GuestAccessException::sshPolicyNotEffective();
+        }
+
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            foreach ($ports as $port) {
+                if (preg_match('/:'.$port.'(?=\s|$)/', $trimmed) === 1) {
+                    return;
+                }
+            }
+        }
+
+        throw GuestAccessException::sshPolicyNotEffective();
     }
 
     private function isUnreachableError(Throwable $e): bool
