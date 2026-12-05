@@ -6,7 +6,9 @@ namespace Tests\Unit;
 
 use App\Enums\Image\CapabilitiesSource;
 use App\Enums\Image\SshServerMode;
+use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
+use App\Enums\Vm\AccessMethod;
 use App\Exceptions\ImageCloudInitRequiredException;
 use App\Models\Host;
 use App\Models\Image;
@@ -359,16 +361,16 @@ final class InstanceSpecBuilderTest extends TestCase
             'os_type' => 'linux',
             'enabled' => true,
         ]);
-        \App\Models\ImageTypeProfile::create([
+        ImageTypeProfile::create([
             'image_id' => $debian13->id,
             'instance_type' => 'container',
             'has_cloud_init' => true,
             'cloud_init_alias_override' => 'debian/13/cloud',
             'has_agent' => false,
             'agent_requires_cdrom' => false,
-            'ssh_server' => \App\Enums\Image\SshServerMode::Install,
+            'ssh_server' => SshServerMode::Install,
             'default_user' => 'debian',
-            'capabilities_source' => \App\Enums\Image\CapabilitiesSource::Discovered,
+            'capabilities_source' => CapabilitiesSource::Discovered,
         ]);
         $routedPool = IpPool::create([
             'host_id' => $this->host->id,
@@ -390,7 +392,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'ram_mb' => 512,
             'disk_gb' => 10,
             'os_image' => 'debian/13',
-            'access_method' => \App\Enums\Vm\AccessMethod::Exec,
+            'access_method' => AccessMethod::Exec,
         ]);
         $routedAlloc = IpAllocation::create([
             'pool_id' => $routedPool->id,
@@ -399,7 +401,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'virtual_machine_id' => $debianContainer->id,
             'user_id' => $this->user->id,
             'mac_address' => '02:54:5e:f5:fc:6e',
-            'status' => \App\Enums\IpAllocationStatus::Allocated,
+            'status' => IpAllocationStatus::Allocated,
             'allocated_at' => now(),
         ]);
         $routedContainerSpec = $this->builder->build($debianContainer, $routedAlloc, 'default', ['eth0']);
