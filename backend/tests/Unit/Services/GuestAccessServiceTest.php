@@ -616,7 +616,7 @@ final class GuestAccessServiceTest extends TestCase
 
         $sudoersFile = $this->driver->files[$key]['/etc/sudoers'] ?? null;
         $this->assertNotNull($sudoersFile);
-        $this->assertStringContainsString("\n@includedir /etc/sudoers.d\n", $sudoersFile->content);
+        $this->assertStringContainsString("\n#includedir /etc/sudoers.d\n", $sudoersFile->content);
 
         $dropIn = $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access'] ?? null;
         $this->assertNotNull($dropIn);
@@ -626,10 +626,10 @@ final class GuestAccessServiceTest extends TestCase
         $this->assertSame('0440', $dropIn->mode);
         $this->assertContains(['visudo', '-cf', '/etc/sudoers.d/99-ognivo-access'], $executed);
 
-        // Key-only (requirePassword: false) writes NOPASSWD:ALL and does not duplicate @includedir
+        // Key-only (requirePassword: false) writes NOPASSWD:ALL and does not duplicate #includedir
         $this->service->configureSudoPolicy($this->vm, 'debian', false, $debian);
         $this->assertSame("debian ALL=(ALL) NOPASSWD:ALL\n", $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content);
-        $this->assertSame(1, substr_count($this->driver->files[$key]['/etc/sudoers']->content, '@includedir /etc/sudoers.d'));
+        $this->assertSame(1, substr_count($this->driver->files[$key]['/etc/sudoers']->content, '#includedir /etc/sudoers.d'));
 
         // visudo failure deletes drop-in and throws ssh_install_failed
         $commandsOnFail = [];
@@ -882,5 +882,87 @@ final class GuestAccessServiceTest extends TestCase
         // Attempt 2 starts with 3s remaining, consumes 6s (now=1013 >= 1010) and stops without attempt 3.
         $this->assertSame(2, $installAttempts);
         $this->assertSame([10, 3], $recordedTimeouts);
+    }
+
+    public function test_unlock_shadow_only_unlocks_bare_lock_markers_and_preserves_locked_hashes(): void
+    {
+        $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIShadowTestKey1234567890123456789012345678 shadow@test';
+
+        // 1. Locked-with-hash (!$6$...) must NOT trigger chpasswd -e unlock
+        $this->driver->seedFile($this->vm, '/etc/shadow', "ubuntu:!\$6\$rounds=5000\$salt\$hash:19000:0:99999:7:::\n", 0, 0, '0640');
+        $chpasswdCalls = 0;
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command) use (&$chpasswdCalls): ExecResult {
+            if (($command[0] ?? '') === 'getent') {
+                return new ExecResult(0, "ubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n", '');
+            }
+            if (($command[0] ?? '') === '/bin/sh' && str_contains($command[2] ?? '', 'chpasswd')) {
+                $chpasswdCalls++;
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        $this->service->syncAuthorizedKeys($this->vm, [$key], 'ubuntu');
+        $this->assertSame(0, $chpasswdCalls);
+
+        // 2. Bare '!', '!!', '!*' markers DO trigger unlock
+        foreach (['!', '!!', '!*'] as $marker) {
+            $this->driver->seedFile($this->vm, '/etc/shadow', "ubuntu:{$marker}:19000:0:99999:7:::\n", 0, 0, '0640');
+            $chpasswdCalls = 0;
+            $this->service->syncAuthorizedKeys($this->vm, [$key], 'ubuntu');
+            $this->assertSame(1, $chpasswdCalls, "Expected unlock for marker {$marker}");
+        }
+    }
+
+    public function test_configure_sudo_policy_uses_hash_includedir_and_restores_sudoers_on_visudo_failure(): void
+    {
+        $debian = new DebianOsAdapter;
+        $originalSudoers = "root ALL=(ALL:ALL) ALL\n";
+        $this->driver->seedFile($this->vm, '/etc/sudoers', $originalSudoers, 0, 0, '0440');
+
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
+            if (($command[0] ?? '') === 'visudo' && ($command[2] ?? '') === '/etc/sudoers') {
+                return new ExecResult(1, '', 'syntax error');
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        try {
+            $this->service->configureSudoPolicy($this->vm, 'debian', true, $debian);
+            $this->fail('Expected GuestAccessException when visudo -cf /etc/sudoers fails.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_SSH_INSTALL_FAILED, $e->errorCode);
+        }
+
+        $restored = $this->driver->readFile($this->vm, '/etc/sudoers');
+        $this->assertNotNull($restored);
+        $this->assertSame($originalSudoers, $restored->content);
+    }
+
+    public function test_sync_authorized_keys_throws_and_leaves_file_untouched_when_begin_marker_lacks_end(): void
+    {
+        $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMalformedBlockKey12345678901234567890 malformed@test';
+        $corruptedContent = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIManualKey123456789012345678901234567890 manual@test\n# BEGIN OGNIVO MANAGED KEYS\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldKey12345678901234567890123456789012 old@test\n";
+
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
+            if (($command[0] ?? '') === 'getent') {
+                return new ExecResult(0, "ubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n", '');
+            }
+
+            return new ExecResult(0, '', '');
+        });
+        $this->driver->seedFile($this->vm, '/home/ubuntu/.ssh/authorized_keys', $corruptedContent, 1000, 1000, '0600');
+
+        try {
+            $this->service->syncAuthorizedKeys($this->vm, [$key], 'ubuntu');
+            $this->fail('Expected GuestAccessException for unclosed managed keys block.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_AUTHORIZED_KEYS_FAILED, $e->errorCode);
+        }
+
+        $after = $this->driver->readFile($this->vm, '/home/ubuntu/.ssh/authorized_keys');
+        $this->assertNotNull($after);
+        $this->assertSame($corruptedContent, $after->content);
     }
 }

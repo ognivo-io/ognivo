@@ -834,7 +834,7 @@ final class AccessProvisionJobTest extends TestCase
             $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content ?? null,
         );
         $this->assertStringContainsString(
-            '@includedir /etc/sudoers.d',
+            '#includedir /etc/sudoers.d',
             $this->driver->files[$key]['/etc/sudoers']->content ?? '',
         );
         $this->assertSame(

@@ -448,11 +448,38 @@ final class GuestAccessService
                 $this->gateway->writeFile(
                     $vm,
                     '/etc/sudoers',
-                    $sudoers->content."\n@includedir /etc/sudoers.d\n",
+                    $sudoers->content."\n#includedir /etc/sudoers.d\n",
                     $sudoers->uid,
                     $sudoers->gid,
                     $mode,
                 );
+
+                $visudoMainCheck = $this->gateway->execInstance(
+                    $vm,
+                    ['/bin/sh', '-c', 'command -v visudo >/dev/null 2>&1'],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+
+                if (! $visudoMainCheck->timedOut && $visudoMainCheck->exitCode === 0) {
+                    $visudoMainResult = $this->gateway->execInstance(
+                        $vm,
+                        ['visudo', '-cf', '/etc/sudoers'],
+                        self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                    );
+
+                    if ($visudoMainResult->timedOut || $visudoMainResult->exitCode !== 0) {
+                        $this->gateway->writeFile(
+                            $vm,
+                            '/etc/sudoers',
+                            $sudoers->content,
+                            $sudoers->uid,
+                            $sudoers->gid,
+                            $mode,
+                        );
+
+                        throw GuestAccessException::sshInstallFailed();
+                    }
+                }
             }
 
             $sudoersDropInPath = '/etc/sudoers.d/99-ognivo-access';
@@ -750,6 +777,10 @@ final class GuestAccessService
             }
         }
 
+        if ($startIdx !== null && $endIdx === null) {
+            throw GuestAccessException::authorizedKeysFailed();
+        }
+
         $blockLines = $keys === []
             ? []
             : [self::MANAGED_KEYS_BEGIN, ...$keys, self::MANAGED_KEYS_END];
@@ -786,7 +817,7 @@ final class GuestAccessService
             }
 
             $parts = explode(':', $line);
-            if (isset($parts[1]) && str_starts_with($parts[1], '!')) {
+            if (isset($parts[1]) && in_array($parts[1], ['!', '!!', '!*'], true)) {
                 $needsUnlock = true;
             }
             break;
