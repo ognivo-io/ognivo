@@ -674,12 +674,13 @@ final class GuestAccessServiceTest extends TestCase
         $this->service->configureSshPasswordAuth($this->vm, false);
 
         $this->assertTrue($this->driver->dirs[$key]['/etc/ssh/sshd_config.d'] ?? false);
-        $dropIn = $this->driver->files[$key]['/etc/ssh/sshd_config.d/99-ognivo-access.conf'] ?? null;
+        $dropIn = $this->driver->files[$key]['/etc/ssh/sshd_config.d/00-ognivo-access.conf'] ?? null;
         $this->assertNotNull($dropIn);
         $this->assertSame("PasswordAuthentication no\n", $dropIn->content);
         $this->assertSame(0, $dropIn->uid);
         $this->assertSame(0, $dropIn->gid);
         $this->assertSame('0644', $dropIn->mode);
+        $this->assertContains(['rm', '-f', '/etc/ssh/sshd_config.d/99-ognivo-access.conf'], $executed);
 
         $sshdConfig = $this->driver->files[$key]['/etc/ssh/sshd_config'] ?? null;
         $this->assertNotNull($sshdConfig);
@@ -694,11 +695,18 @@ final class GuestAccessServiceTest extends TestCase
             'systemctl reload ssh || systemctl reload sshd || rc-service sshd reload || pkill -HUP sshd || true',
         ], $executed);
 
-        // Switching to password allowed updates drop-in without duplicating Include
+        // Switching to password allowed updates drop-in without duplicating Include, even if legacy rm -f fails
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
+            if ($command === ['rm', '-f', '/etc/ssh/sshd_config.d/99-ognivo-access.conf']) {
+                return new ExecResult(1, '', 'permission denied');
+            }
+
+            return new ExecResult(0, '', '');
+        });
         $this->service->configureSshPasswordAuth($this->vm, true);
         $this->assertSame(
             "PasswordAuthentication yes\n",
-            $this->driver->files[$key]['/etc/ssh/sshd_config.d/99-ognivo-access.conf']->content,
+            $this->driver->files[$key]['/etc/ssh/sshd_config.d/00-ognivo-access.conf']->content,
         );
         $this->assertSame(
             1,

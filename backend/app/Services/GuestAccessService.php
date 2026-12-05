@@ -479,19 +479,32 @@ final class GuestAccessService
             $this->gateway->ensureDirectory($vm, '/etc/ssh/sshd_config.d', 0, 0, '0755');
 
             $dropInContent = 'PasswordAuthentication '.($allowPassword ? 'yes' : 'no')."\n";
+            // OpenSSH evaluates directives first-match-wins and reads sshd_config.d/*.conf in lexical order,
+            // so 00-ognivo-access.conf is evaluated before cloud-image drop-ins (e.g. 50-cloud-init.conf).
             $this->gateway->writeFile(
                 $vm,
-                '/etc/ssh/sshd_config.d/99-ognivo-access.conf',
+                '/etc/ssh/sshd_config.d/00-ognivo-access.conf',
                 $dropInContent,
                 0,
                 0,
                 '0644',
             );
 
+            // Best-effort removal of the legacy 99-ognivo-access.conf drop-in; ignore any failure.
+            try {
+                $this->gateway->execInstance(
+                    $vm,
+                    ['rm', '-f', '/etc/ssh/sshd_config.d/99-ognivo-access.conf'],
+                    self::DEFAULT_COMMAND_TIMEOUT_SECONDS,
+                );
+            } catch (Throwable) {
+                // Ignore best-effort cleanup failures.
+            }
+
             $sshdConfig = $this->gateway->readFile($vm, '/etc/ssh/sshd_config');
             if ($sshdConfig !== null && preg_match('/^\s*Include\s+\/etc\/ssh\/sshd_config\.d\/\*\.conf(?=\s|$)/im', $sshdConfig->content) !== 1) {
                 $mode = $sshdConfig->mode !== '' ? $sshdConfig->mode : '0644';
-                // OpenSSH evaluates directives first-match-wins, so prepend Include at the top.
+                // OpenSSH evaluates directives first-match-wins, so prepend Include at the top before main directives.
                 $this->gateway->writeFile(
                     $vm,
                     '/etc/ssh/sshd_config',

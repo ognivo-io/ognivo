@@ -578,7 +578,7 @@ final class InstanceAccessProvisioningTest extends TestCase
         $this->assertNotNull($sudoersDropIn);
         $this->assertSame("ubuntu ALL=(ALL) NOPASSWD:ALL\n", $sudoersDropIn->content);
 
-        $sshdDropIn = $this->driver->readFile($vm, '/etc/ssh/sshd_config.d/99-ognivo-access.conf');
+        $sshdDropIn = $this->driver->readFile($vm, '/etc/ssh/sshd_config.d/00-ognivo-access.conf');
         $this->assertNotNull($sshdDropIn);
         $this->assertSame("PasswordAuthentication no\n", $sshdDropIn->content);
 

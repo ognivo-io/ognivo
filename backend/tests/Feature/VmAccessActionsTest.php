@@ -370,7 +370,7 @@ final class VmAccessActionsTest extends TestCase
         ]);
 
         $this->driver->seedFile($vm, '/etc/sudoers.d/99-ognivo-access', "ubuntu ALL=(ALL) NOPASSWD:ALL\n", 0, 0, '0440');
-        $this->driver->seedFile($vm, '/etc/ssh/sshd_config.d/99-ognivo-access.conf', "PasswordAuthentication no\n", 0, 0, '0644');
+        $this->driver->seedFile($vm, '/etc/ssh/sshd_config.d/00-ognivo-access.conf', "PasswordAuthentication no\n", 0, 0, '0644');
 
         $response = $this->actingAs($this->owner)
             ->postJson("/api/v1/vms/{$vm->id}/access/password", [
@@ -386,7 +386,7 @@ final class VmAccessActionsTest extends TestCase
         $this->assertSame("ubuntu ALL=(ALL:ALL) ALL\n", $sudoersDropIn->content);
         $this->assertSame('0440', $sudoersDropIn->mode);
 
-        $sshdDropIn = $this->driver->readFile($vm, '/etc/ssh/sshd_config.d/99-ognivo-access.conf');
+        $sshdDropIn = $this->driver->readFile($vm, '/etc/ssh/sshd_config.d/00-ognivo-access.conf');
         $this->assertNotNull($sshdDropIn);
         $this->assertSame("PasswordAuthentication yes\n", $sshdDropIn->content);
         $this->assertSame('0644', $sshdDropIn->mode);

@@ -250,7 +250,7 @@ final class AccessProvisionJobTest extends TestCase
             $this->assertNotNull($sudoersPolicy);
             $this->assertSame("debian-custom ALL=(ALL:ALL) ALL\n", $sudoersPolicy->content);
 
-            $sshAuthDropIn = $this->driver->files['default/'.$vm->name]['/etc/ssh/sshd_config.d/99-ognivo-access.conf'] ?? null;
+            $sshAuthDropIn = $this->driver->files['default/'.$vm->name]['/etc/ssh/sshd_config.d/00-ognivo-access.conf'] ?? null;
             $this->assertNotNull($sshAuthDropIn);
             $this->assertSame("PasswordAuthentication yes\n", $sshAuthDropIn->content);
 
@@ -810,7 +810,7 @@ final class AccessProvisionJobTest extends TestCase
         );
         $this->assertSame(
             "PasswordAuthentication no\n",
-            $this->driver->files[$key]['/etc/ssh/sshd_config.d/99-ognivo-access.conf']->content ?? null,
+            $this->driver->files[$key]['/etc/ssh/sshd_config.d/00-ognivo-access.conf']->content ?? null,
         );
         $this->assertStringStartsWith(
             "Include /etc/ssh/sshd_config.d/*.conf\n",
@@ -854,7 +854,7 @@ final class AccessProvisionJobTest extends TestCase
         $this->assertSame(AccessStatus::Applied, $vm->access_status);
 
         $key = 'default/'.$vm->name;
-        $this->assertArrayNotHasKey('/etc/ssh/sshd_config.d/99-ognivo-access.conf', $this->driver->files[$key] ?? []);
+        $this->assertArrayNotHasKey('/etc/ssh/sshd_config.d/00-ognivo-access.conf', $this->driver->files[$key] ?? []);
         $this->assertSame(
             "debian ALL=(ALL:ALL) ALL\n",
             $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content ?? null,
