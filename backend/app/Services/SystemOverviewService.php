@@ -13,6 +13,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
+use App\Queries\Ipam\GetPoolUtilizationQuery;
 use App\Services\Metrics\VmMetricsConfigService;
 use App\Support\Cast;
 use App\Support\Network\Exceptions\InvalidIpAddressException;
@@ -148,7 +149,7 @@ final class SystemOverviewService
     private function buildIpsByFamily(): array
     {
         $pools = IpPool::query()->get();
-        app(IpManagementService::class)->attachUtilizationToPools($pools);
+        app(GetPoolUtilizationQuery::class)->attachToPools($pools);
 
         $cap = NetworkConstants::JS_SAFE_MAX_INT;
         $empty = [

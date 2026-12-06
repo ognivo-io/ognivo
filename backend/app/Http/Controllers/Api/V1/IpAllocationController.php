@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Actions\Ipam\EmergencyReleaseAction;
+use App\DTO\Network\IpPoolFilterDTO;
+use App\DTO\Network\ListIpAllocationsFilterDTO;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ip\ListIpAllocationsRequest;
 use App\Http\Resources\IpAllocationResource;
@@ -11,7 +14,8 @@ use App\Http\Resources\IpPoolResource;
 use App\Http\Resources\TenantIpPoolResource;
 use App\Models\IpAllocation;
 use App\Models\User;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\ListUserAllocationsQuery;
+use App\Queries\Ipam\PaginatePoolsWithStatsQuery;
 use App\Support\Cast;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,7 +29,9 @@ use Spatie\RouteAttributes\Attributes\Get;
 final class IpAllocationController extends Controller
 {
     public function __construct(
-        private readonly IpManagementService $ipService,
+        private readonly ListUserAllocationsQuery $listUserAllocations,
+        private readonly EmergencyReleaseAction $emergencyReleaseAction,
+        private readonly PaginatePoolsWithStatsQuery $paginatePoolsWithStats,
     ) {}
 
     /**
@@ -40,18 +46,9 @@ final class IpAllocationController extends Controller
         /** @var array<string, mixed> $validated */
         $validated = $request->validated();
 
-        /** @var array{user_id?: int|null, host_id?: int|null, pool_id?: int|null, ip_version?: int|null, status?: string|null, search?: string|null} $filters */
-        $filters = [
-            'user_id' => Cast::intOrNull($validated['user_id'] ?? null),
-            'host_id' => Cast::intOrNull($validated['host_id'] ?? null),
-            'pool_id' => Cast::intOrNull($validated['pool_id'] ?? null),
-            'ip_version' => Cast::intOrNull($validated['ip_version'] ?? null),
-            'status' => Cast::stringOrNull($validated['status'] ?? null),
-            'search' => Cast::stringOrNull($validated['search'] ?? null),
-        ];
-
+        $filter = ListIpAllocationsFilterDTO::fromArray($validated);
         $perPage = Cast::int($validated['per_page'] ?? null, 10);
-        $paginator = $this->ipService->paginateForUser($user, $filters, $perPage);
+        $paginator = $this->listUserAllocations->paginate($user, $filter, $perPage);
 
         return response()->json([
             'data' => IpAllocationResource::collection($paginator->items()),
@@ -73,7 +70,7 @@ final class IpAllocationController extends Controller
     public function emergencyRelease(Request $request, IpAllocation $ipAllocation): JsonResponse
     {
         $forceDelete = $request->boolean('force_delete', false);
-        $this->ipService->emergencyReleaseAllocation($ipAllocation, $forceDelete);
+        $this->emergencyReleaseAction->handle($ipAllocation, $forceDelete);
 
         return response()->json([
             'message' => 'IP allocation released successfully.',
@@ -90,13 +87,11 @@ final class IpAllocationController extends Controller
         $user = $request->user();
         $isAdmin = $user !== null && $user->hasRole('admin');
 
-        /** @var array{host_id?: int|null} $filters */
-        $filters = [
-            'host_id' => $request->filled('host_id') ? $request->integer('host_id') : null,
-        ];
-
-        $perPage = max(1, min(100, $request->integer('per_page', 10)));
-        $paginator = $this->ipService->paginatePoolsWithStats($filters, $perPage);
+        $filter = new IpPoolFilterDTO(
+            hostId: $request->filled('host_id') ? $request->integer('host_id') : null,
+            perPage: max(1, min(100, $request->integer('per_page', 10))),
+        );
+        $paginator = $this->paginatePoolsWithStats->handle($filter);
 
         $resourceClass = $isAdmin ? IpPoolResource::class : TenantIpPoolResource::class;
 

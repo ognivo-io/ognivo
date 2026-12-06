@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Services;
 
+use App\Actions\Ipam\AllocateIpAction;
+use App\Actions\Ipam\CreatePoolAction;
+use App\Actions\Ipam\UpdatePoolAction;
 use App\DTO\Network\CreateIpPoolDTO;
+use App\DTO\Network\UpdateIpPoolDTO;
+use App\Enums\Network\NetworkMode;
 use App\Enums\NetworkStatus;
 use App\Exceptions\PoolAllocationConflictException;
 use App\Models\Host;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\CheckPoolOverlapQuery;
 use App\Support\Network\Exceptions\InvalidCidrException;
 use App\Support\Network\NetworkConstants;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -22,8 +27,6 @@ final class IpManagementPoolCrudTest extends TestCase
 {
     use RefreshDatabase;
 
-    private IpManagementService $service;
-
     private Host $host;
 
     private Host $otherHost;
@@ -33,8 +36,6 @@ final class IpManagementPoolCrudTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-
-        $this->service = app(IpManagementService::class);
 
         $this->host = Host::create([
             'name' => 'crud-host-1',
@@ -61,14 +62,14 @@ final class IpManagementPoolCrudTest extends TestCase
 
     public function test_create_ipv6_pool_canonicalizes_addresses_persists_version_and_applies_v6_dns_defaults(): void
     {
-        $pool = $this->service->createPool(new CreateIpPoolDTO(
+        $pool = app(CreatePoolAction::class)->handle(new CreateIpPoolDTO(
             name: 'Canonical IPv6 Pool',
             cidr: '2001:0db8:0000:0000:0000:0000:0000:0042/64',
             hostId: $this->host->id,
             ipVersion: 6,
             firstUsable: '2001:0db8:0000:0000:0000:0000:0000:0001',
             lastUsable: '2001:0db8:0000:0000:0000:0000:0000:ffff',
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
             gateway: '2001:0DB8::0001',
             dnsServers: null,
@@ -85,12 +86,12 @@ final class IpManagementPoolCrudTest extends TestCase
         $this->assertSame(NetworkConstants::DEFAULT_DNS_SERVERS_V6, $pool->dns_servers);
 
         // Empty DNS array also defaults per family
-        $v4Pool = $this->service->createPool(new CreateIpPoolDTO(
+        $v4Pool = app(CreatePoolAction::class)->handle(new CreateIpPoolDTO(
             name: 'Default V4 DNS Pool',
             cidr: '198.51.100.0/24',
             hostId: $this->host->id,
             ipVersion: 4,
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
             dnsServers: [],
         ));
@@ -100,19 +101,19 @@ final class IpManagementPoolCrudTest extends TestCase
 
     public function test_update_pool_rejects_ip_version_change_even_with_zero_allocations(): void
     {
-        $pool = $this->service->createPool(new CreateIpPoolDTO(
+        $pool = app(CreatePoolAction::class)->handle(new CreateIpPoolDTO(
             name: 'Immutable Version Pool',
             cidr: '2001:db8:100::/64',
             hostId: $this->host->id,
             ipVersion: 6,
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
         ));
 
         $this->assertSame(0, $pool->allocations()->count());
 
         try {
-            $this->service->updatePool($pool, ['ip_version' => 4]);
+            app(UpdatePoolAction::class)->handle($pool, UpdateIpPoolDTO::fromArray(['ip_version' => 4]));
             $this->fail('Expected ValidationException when changing ip_version.');
         } catch (ValidationException $e) {
             $this->assertArrayHasKey('ip_version', $e->errors());
@@ -120,10 +121,10 @@ final class IpManagementPoolCrudTest extends TestCase
         }
 
         // Same ip_version is allowed
-        $updated = $this->service->updatePool($pool, [
+        $updated = app(UpdatePoolAction::class)->handle($pool, UpdateIpPoolDTO::fromArray([
             'ip_version' => 6,
             'name' => 'Still V6 Pool',
-        ]);
+        ]));
         $this->assertSame(6, $updated->ip_version);
         $this->assertSame('Still V6 Pool', $updated->name);
     }
@@ -132,60 +133,60 @@ final class IpManagementPoolCrudTest extends TestCase
     {
         // Invalid CIDR must throw InvalidCidrException (I8 - no fail-open)
         try {
-            $this->service->checkPoolOverlap('not-a-cidr', $this->host->id, true);
+            app(CheckPoolOverlapQuery::class)->findConflict('not-a-cidr', $this->host->id, true);
             $this->fail('Expected InvalidCidrException on invalid CIDR.');
         } catch (InvalidCidrException) {
             $this->addToAssertionCount(1);
         }
 
-        $v4Pool = $this->service->createPool(new CreateIpPoolDTO(
+        $v4Pool = app(CreatePoolAction::class)->handle(new CreateIpPoolDTO(
             name: 'Host1 V4 Public',
             cidr: '192.0.2.0/24',
             hostId: $this->host->id,
             ipVersion: 4,
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
             isPublic: true,
         ));
 
-        $v6PublicPool = $this->service->createPool(new CreateIpPoolDTO(
+        $v6PublicPool = app(CreatePoolAction::class)->handle(new CreateIpPoolDTO(
             name: 'Host1 V6 Public',
             cidr: '2001:db8:200::/48',
             hostId: $this->host->id,
             ipVersion: 6,
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
             isPublic: true,
         ));
 
-        $v6PrivatePool = $this->service->createPool(new CreateIpPoolDTO(
+        $v6PrivatePool = app(CreatePoolAction::class)->handle(new CreateIpPoolDTO(
             name: 'Host1 V6 Private',
             cidr: 'fd00:1::/48',
             hostId: $this->host->id,
             ipVersion: 6,
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
             isPublic: false,
         ));
 
         // Overlapping IPv6 subnet on same host detected
-        $overlapSameHost = $this->service->checkPoolOverlap('2001:db8:200:1::/64', $this->host->id, false);
+        $overlapSameHost = app(CheckPoolOverlapQuery::class)->findConflict('2001:db8:200:1::/64', $this->host->id, false);
         $this->assertNotNull($overlapSameHost);
         $this->assertSame($v6PublicPool->id, $overlapSameHost->id);
 
         // Public IPv6 pool overlapping another host's public IPv6 pool detected
-        $overlapPublicAcrossHosts = $this->service->checkPoolOverlap('2001:db8:200:2::/64', $this->otherHost->id, true);
+        $overlapPublicAcrossHosts = app(CheckPoolOverlapQuery::class)->findConflict('2001:db8:200:2::/64', $this->otherHost->id, true);
         $this->assertNotNull($overlapPublicAcrossHosts);
         $this->assertSame($v6PublicPool->id, $overlapPublicAcrossHosts->id);
 
         // Private IPv6 pool on another host may reuse overlapping ULA space with private pool on host1
-        $this->assertNull($this->service->checkPoolOverlap('fd00:1::/64', $this->otherHost->id, false));
+        $this->assertNull(app(CheckPoolOverlapQuery::class)->findConflict('fd00:1::/64', $this->otherHost->id, false));
 
         // IPv4 + IPv6 on the same host never overlap
-        $this->assertNull($this->service->checkPoolOverlap('2001:db8:201::/64', $this->host->id, true));
-        $this->assertNull($this->service->checkPoolOverlap('198.51.100.0/24', $this->host->id, true));
-        $this->assertNotNull($this->service->checkPoolOverlap('192.0.2.0/25', $this->host->id, true));
-        $this->assertSame($v4Pool->id, $this->service->checkPoolOverlap('192.0.2.0/25', $this->host->id, true)?->id);
+        $this->assertNull(app(CheckPoolOverlapQuery::class)->findConflict('2001:db8:201::/64', $this->host->id, true));
+        $this->assertNull(app(CheckPoolOverlapQuery::class)->findConflict('198.51.100.0/24', $this->host->id, true));
+        $this->assertNotNull(app(CheckPoolOverlapQuery::class)->findConflict('192.0.2.0/25', $this->host->id, true));
+        $this->assertSame($v4Pool->id, app(CheckPoolOverlapQuery::class)->findConflict('192.0.2.0/25', $this->host->id, true)?->id);
         $this->assertNotNull($v6PrivatePool->id);
     }
 
@@ -216,14 +217,14 @@ final class IpManagementPoolCrudTest extends TestCase
             'os_image' => 'ubuntu/24.04',
         ]);
 
-        $alloc = $this->service->allocateIp($pool, $vm, $this->user);
+        $alloc = app(AllocateIpAction::class)->handle($pool, $vm, $this->user);
         $this->assertSame('2001:db8:300::1', $alloc->ip_string);
 
         // Non-canonical expanded IPv6 in excluded_ips must conflict with canonical 2001:db8:300::1
         try {
-            $this->service->updatePool($pool, [
+            app(UpdatePoolAction::class)->handle($pool, UpdateIpPoolDTO::fromArray([
                 'excluded_ips' => ['2001:0db8:0300:0000:0000:0000:0000:0001'],
-            ]);
+            ]));
             $this->fail('Expected PoolAllocationConflictException when excluding allocated IPv6 in expanded form.');
         } catch (PoolAllocationConflictException $e) {
             $this->assertSame($alloc->id, $e->allocationId);
@@ -233,9 +234,9 @@ final class IpManagementPoolCrudTest extends TestCase
 
         // Non-canonical expanded IPv6 in gateway must also conflict
         try {
-            $this->service->updatePool($pool, [
+            app(UpdatePoolAction::class)->handle($pool, UpdateIpPoolDTO::fromArray([
                 'gateway' => '2001:0db8:0300:0000:0000:0000:0000:0001',
-            ]);
+            ]));
             $this->fail('Expected PoolAllocationConflictException when setting gateway to allocated IPv6 in expanded form.');
         } catch (PoolAllocationConflictException $e) {
             $this->assertSame($alloc->id, $e->allocationId);

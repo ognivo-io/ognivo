@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\Ipam\ReleaseIpAction;
 use App\Enums\NetworkStatus;
 use App\Models\DriftReport;
 use App\Models\VirtualMachine;
@@ -66,8 +67,7 @@ final class ProvisioningCompensator
         // (b) Release IP allocation ONLY if deletion confirmed; otherwise retain and create DriftReport
         if ($deleteConfirmed) {
             try {
-                $ipService = app(IpManagementService::class);
-                $ipService->releaseIp($vm);
+                app(ReleaseIpAction::class)->handle($vm);
             } catch (Throwable $e) {
                 Log::warning(sprintf(
                     'ProvisioningCompensator: Best-effort releaseIp failed for VM #%d (%s): %s',

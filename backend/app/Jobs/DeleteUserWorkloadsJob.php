@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Actions\Ipam\EmergencyReleaseAction;
+use App\Actions\Ipam\ReleaseIpAction;
 use App\Enums\IpAllocationStatus;
 use App\Enums\QueueName;
 use App\Exceptions\NoHypervisorAvailableException;
@@ -12,7 +14,6 @@ use App\Models\IpAllocation;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\IpManagementService;
 use App\Services\VmLifecycleService;
 use App\States\User\DeletionFailed;
 use App\States\Vm\Deleted;
@@ -69,9 +70,11 @@ final class DeleteUserWorkloadsJob implements ShouldQueue
     public function handle(
         VmLifecycleService $lifecycleService,
         HypervisorManager $hypervisorManager,
-        ?IpManagementService $ipManagementService = null,
+        ?ReleaseIpAction $releaseIpAction = null,
+        ?EmergencyReleaseAction $emergencyReleaseAction = null,
     ): void {
-        $ipManagementService ??= app(IpManagementService::class);
+        $releaseIpAction ??= app(ReleaseIpAction::class);
+        $emergencyReleaseAction ??= app(EmergencyReleaseAction::class);
         Log::info(sprintf('Starting deletion of user workloads for user #%d (%s)', $this->user->id, $this->user->email));
 
         try {
@@ -93,9 +96,9 @@ final class DeleteUserWorkloadsJob implements ShouldQueue
             // 2. Delete Incus project(s) on hypervisor
             $this->deleteUserProjects($hypervisorManager, $vms);
 
-            // 3. Free IPs via IpManagementService to preserve AuditAction::IpReleased and VM network_status sync
+            // 3. Free IPs via ReleaseIpAction to preserve AuditAction::IpReleased and VM network_status sync
             foreach ($vms as $vm) {
-                $ipManagementService->releaseIp($vm);
+                $releaseIpAction->handle($vm);
             }
 
             $remainingAllocations = IpAllocation::with('virtualMachine')
@@ -105,9 +108,9 @@ final class DeleteUserWorkloadsJob implements ShouldQueue
 
             foreach ($remainingAllocations as $allocation) {
                 if ($allocation->virtualMachine !== null) {
-                    $ipManagementService->releaseIp($allocation->virtualMachine);
+                    $releaseIpAction->handle($allocation->virtualMachine);
                 } else {
-                    $ipManagementService->emergencyReleaseAllocation($allocation);
+                    $emergencyReleaseAction->handle($allocation);
                 }
             }
 

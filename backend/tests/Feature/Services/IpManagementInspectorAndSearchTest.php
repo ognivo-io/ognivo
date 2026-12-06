@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Services;
 
+use App\DTO\Network\IpAllocationFilterDTO;
+use App\DTO\Network\ListIpAllocationsFilterDTO;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
 use App\Exceptions\FreeListingNotSupportedForIpv6Exception;
@@ -12,8 +14,10 @@ use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\ListUserAllocationsQuery;
+use App\Queries\Ipam\PaginatePoolAddressesQuery;
 use App\States\Vm\Running;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
@@ -23,8 +27,6 @@ use Tests\TestCase;
 final class IpManagementInspectorAndSearchTest extends TestCase
 {
     use RefreshDatabase;
-
-    private IpManagementService $service;
 
     private User $admin;
 
@@ -38,8 +40,6 @@ final class IpManagementInspectorAndSearchTest extends TestCase
 
         Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
         Role::firstOrCreate(['name' => 'customer', 'guard_name' => 'web']);
-
-        $this->service = app(IpManagementService::class);
 
         $this->admin = User::factory()->create([
             'name' => 'Inspector Admin',
@@ -96,7 +96,7 @@ final class IpManagementInspectorAndSearchTest extends TestCase
         ]);
 
         try {
-            $this->service->paginatePoolAddresses($pool, 'free');
+            $this->paginatePoolAddresses($pool, 'free');
             $this->fail('Expected FreeListingNotSupportedForIpv6Exception was not thrown.');
         } catch (FreeListingNotSupportedForIpv6Exception $e) {
             $this->assertSame(422, $e->getCode());
@@ -170,7 +170,7 @@ final class IpManagementInspectorAndSearchTest extends TestCase
 
         DB::flushQueryLog();
         DB::enableQueryLog();
-        $result = $this->service->paginatePoolAddresses($pool, 'all', null, 1, 50);
+        $result = $this->paginatePoolAddresses($pool, 'all', null, 1, 50);
         $queryCount = count(DB::getQueryLog());
         DB::disableQueryLog();
 
@@ -189,19 +189,19 @@ final class IpManagementInspectorAndSearchTest extends TestCase
         $this->assertGreaterThan(0, $result['data'][2]['cooldown_remaining_seconds']);
 
         // Non-free state filters & non-exact search
-        $allocatedOnly = $this->service->paginatePoolAddresses($pool, 'allocated');
+        $allocatedOnly = $this->paginatePoolAddresses($pool, 'allocated');
         $this->assertSame(['2001:db8:10::2'], array_column($allocatedOnly['data'], 'ip'));
 
-        $coolingOnly = $this->service->paginatePoolAddresses($pool, 'cooling');
+        $coolingOnly = $this->paginatePoolAddresses($pool, 'cooling');
         $this->assertSame(['2001:db8:10::a'], array_column($coolingOnly['data'], 'ip'));
 
-        $excludedOnly = $this->service->paginatePoolAddresses($pool, 'excluded');
+        $excludedOnly = $this->paginatePoolAddresses($pool, 'excluded');
         $this->assertSame(['2001:db8:10::1', '2001:db8:10::10'], array_column($excludedOnly['data'], 'ip'));
 
-        $vmSearch = $this->service->paginatePoolAddresses($pool, 'all', 'v6-inspector');
+        $vmSearch = $this->paginatePoolAddresses($pool, 'all', 'v6-inspector');
         $this->assertSame(['2001:db8:10::2'], array_column($vmSearch['data'], 'ip'));
 
-        $prefixSearch = $this->service->paginatePoolAddresses($pool, 'all', '2001:DB8:10:');
+        $prefixSearch = $this->paginatePoolAddresses($pool, 'all', '2001:DB8:10:');
         $this->assertSame([
             '2001:db8:10::1',
             '2001:db8:10::2',
@@ -266,51 +266,51 @@ final class IpManagementInspectorAndSearchTest extends TestCase
         ]);
 
         // 1. Allocated (expanded uppercase input)
-        $allocated = $this->service->paginatePoolAddresses($pool, 'all', '2001:0DB8:0020:0000:0000:0000:0000:0002');
+        $allocated = $this->paginatePoolAddresses($pool, 'all', '2001:0DB8:0020:0000:0000:0000:0000:0002');
         $this->assertSame(1, $allocated['meta']['total']);
         $this->assertSame('2001:db8:20::2', $allocated['data'][0]['ip']);
         $this->assertSame('allocated', $allocated['data'][0]['state']);
         $this->assertSame('v6-lookup-vm', $allocated['data'][0]['allocation']['virtual_machine']['name'] ?? null);
 
         // 2. Cooling
-        $cooling = $this->service->paginatePoolAddresses($pool, 'all', '2001:0db8:20::3');
+        $cooling = $this->paginatePoolAddresses($pool, 'all', '2001:0db8:20::3');
         $this->assertSame('2001:db8:20::3', $cooling['data'][0]['ip']);
         $this->assertSame('cooling', $cooling['data'][0]['state']);
         $this->assertGreaterThan(0, $cooling['data'][0]['cooldown_remaining_seconds']);
 
         // 3. Excluded (gateway + non-gateway)
-        $gateway = $this->service->paginatePoolAddresses($pool, 'all', '2001:DB8:20::1');
+        $gateway = $this->paginatePoolAddresses($pool, 'all', '2001:DB8:20::1');
         $this->assertSame('2001:db8:20::1', $gateway['data'][0]['ip']);
         $this->assertSame('excluded', $gateway['data'][0]['state']);
         $this->assertTrue($gateway['data'][0]['is_gateway']);
 
-        $excluded = $this->service->paginatePoolAddresses($pool, 'all', '2001:db8:20::9');
+        $excluded = $this->paginatePoolAddresses($pool, 'all', '2001:db8:20::9');
         $this->assertSame('excluded', $excluded['data'][0]['state']);
         $this->assertFalse($excluded['data'][0]['is_gateway']);
 
         // 4. Free (plain free & expired cooling)
-        $free = $this->service->paginatePoolAddresses($pool, 'all', '2001:0DB8:0020:0000:0000:0000:0000:0042');
+        $free = $this->paginatePoolAddresses($pool, 'all', '2001:0DB8:0020:0000:0000:0000:0000:0042');
         $this->assertSame('2001:db8:20::42', $free['data'][0]['ip']);
         $this->assertSame('free', $free['data'][0]['state']);
         $this->assertNull($free['data'][0]['allocation']);
 
-        $expiredCooling = $this->service->paginatePoolAddresses($pool, 'all', '2001:db8:20::4');
+        $expiredCooling = $this->paginatePoolAddresses($pool, 'all', '2001:db8:20::4');
         $this->assertSame('free', $expiredCooling['data'][0]['state']);
 
         // 5. Out of range (completely different prefix & reserved top-128 RFC 2526 address)
-        $outsidePrefix = $this->service->paginatePoolAddresses($pool, 'all', '2001:0DB8:0099:0000:0000:0000:0000:0001');
+        $outsidePrefix = $this->paginatePoolAddresses($pool, 'all', '2001:0DB8:0099:0000:0000:0000:0000:0001');
         $this->assertSame('2001:db8:99::1', $outsidePrefix['data'][0]['ip']);
         $this->assertSame('out_of_range', $outsidePrefix['data'][0]['state']);
 
-        $reservedAnycast = $this->service->paginatePoolAddresses($pool, 'all', '2001:db8:20::ffff:ffff:ffff:ffff');
+        $reservedAnycast = $this->paginatePoolAddresses($pool, 'all', '2001:db8:20::ffff:ffff:ffff:ffff');
         $this->assertSame('out_of_range', $reservedAnycast['data'][0]['state']);
 
         // 6. Respects state filter on exact lookup
-        $filteredMismatch = $this->service->paginatePoolAddresses($pool, 'allocated', '2001:db8:20::42');
+        $filteredMismatch = $this->paginatePoolAddresses($pool, 'allocated', '2001:db8:20::42');
         $this->assertSame(0, $filteredMismatch['meta']['total']);
         $this->assertSame([], $filteredMismatch['data']);
 
-        $filteredMatch = $this->service->paginatePoolAddresses($pool, 'allocated', '2001:0DB8:0020::0002');
+        $filteredMatch = $this->paginatePoolAddresses($pool, 'allocated', '2001:0DB8:0020::0002');
         $this->assertSame(1, $filteredMatch['meta']['total']);
         $this->assertSame('2001:db8:20::2', $filteredMatch['data'][0]['ip']);
     }
@@ -428,34 +428,34 @@ final class IpManagementInspectorAndSearchTest extends TestCase
         ]);
 
         // 1. Ambiguous '02:54' matches both MAC 02:54:aa:... and ip_string 02:54::2
-        $ambiguous0254 = $this->service->listForUser($this->admin, ['search' => '02:54'])
+        $ambiguous0254 = $this->listForUser($this->admin, ['search' => '02:54'])
             ->pluck('ip_string')
             ->all();
         $this->assertEqualsCanonicalizing(['198.51.100.10', '02:54::2'], $ambiguous0254);
 
         // 2. Ambiguous 'FE80:' matches both MAC fe80:00:... and ip_string fe80::1
-        $ambiguousFe80 = $this->service->listForUser($this->admin, ['search' => 'FE80:'])
+        $ambiguousFe80 = $this->listForUser($this->admin, ['search' => 'FE80:'])
             ->pluck('ip_string')
             ->all();
         $this->assertEqualsCanonicalizing(['198.51.100.11', 'fe80::1'], $ambiguousFe80);
 
         // 3. Complete expanded uppercase IPv6 matches canonical ip_string exactly (not ::10)
-        $exactV6 = $this->service->listForUser($this->admin, [
+        $exactV6 = $this->listForUser($this->admin, [
             'search' => '2001:0DB8:0050:0000:0000:0000:0000:0001',
         ])->pluck('ip_string')->all();
         $this->assertSame(['2001:db8:50::1'], $exactV6);
 
         // 4. Partial IPv6 prefix matches both ::1 and ::10
-        $prefixV6 = $this->service->listForUser($this->admin, ['search' => '2001:DB8:50:'])
+        $prefixV6 = $this->listForUser($this->admin, ['search' => '2001:DB8:50:'])
             ->pluck('ip_string')
             ->all();
         $this->assertEqualsCanonicalizing(['2001:db8:50::1', '2001:db8:50::10'], $prefixV6);
 
         // 5. ip_version filter isolates families cleanly
-        $onlyV4 = $this->service->listForUser($this->admin, ['ip_version' => 4])->pluck('ip_string')->all();
+        $onlyV4 = $this->listForUser($this->admin, ['ip_version' => 4])->pluck('ip_string')->all();
         $this->assertEqualsCanonicalizing(['198.51.100.10', '198.51.100.11'], $onlyV4);
 
-        $onlyV6 = $this->service->listForUser($this->admin, ['ip_version' => 6])->pluck('ip_string')->all();
+        $onlyV6 = $this->listForUser($this->admin, ['ip_version' => 6])->pluck('ip_string')->all();
         $this->assertEqualsCanonicalizing([
             '2:54::1',
             '02:54::2',
@@ -463,5 +463,32 @@ final class IpManagementInspectorAndSearchTest extends TestCase
             '2001:db8:50::1',
             '2001:db8:50::10',
         ], $onlyV6);
+    }
+
+    /**
+     * @return array{data: list<array<string, mixed>>, meta: array<string, mixed>}
+     */
+    private function paginatePoolAddresses(
+        IpPool $pool,
+        string $state = 'all',
+        ?string $search = null,
+        int $page = 1,
+        int $perPage = 50,
+    ): array {
+        return app(PaginatePoolAddressesQuery::class)->handle($pool, new IpAllocationFilterDTO(
+            state: $state,
+            search: $search,
+            page: $page,
+            perPage: $perPage,
+        ));
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Collection<int, IpAllocation>
+     */
+    private function listForUser(User $user, array $filters = []): Collection
+    {
+        return app(ListUserAllocationsQuery::class)->get($user, ListIpAllocationsFilterDTO::fromArray($filters));
     }
 }

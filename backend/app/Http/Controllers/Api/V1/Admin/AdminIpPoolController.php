@@ -4,12 +4,21 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Actions\Ipam\CreatePoolAction;
+use App\Actions\Ipam\DeletePoolAction;
+use App\Actions\Ipam\PreflightPoolAction;
+use App\Actions\Ipam\UpdatePoolAction;
+use App\DTO\Network\IpAllocationFilterDTO;
+use App\DTO\Network\IpPoolFilterDTO;
+use App\DTO\Network\UpdateIpPoolDTO;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\CreateIpPoolRequest;
 use App\Http\Requests\Admin\UpdateIpPoolRequest;
 use App\Http\Resources\IpPoolResource;
 use App\Models\IpPool;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\PaginatePoolAddressesQuery;
+use App\Queries\Ipam\PaginatePoolsWithStatsQuery;
+use Dedoc\Scramble\Attributes\QueryParameter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -28,22 +37,23 @@ use Spatie\RouteAttributes\Attributes\Put;
 final class AdminIpPoolController extends Controller
 {
     public function __construct(
-        private readonly IpManagementService $ipService,
+        private readonly PaginatePoolsWithStatsQuery $paginatePoolsWithStats,
+        private readonly CreatePoolAction $createPool,
+        private readonly DeletePoolAction $deletePool,
+        private readonly UpdatePoolAction $updatePool,
+        private readonly PreflightPoolAction $preflightPool,
+        private readonly PaginatePoolAddressesQuery $paginatePoolAddresses,
     ) {}
 
     /**
      * List IP pools with live utilization metrics and optional host filtering.
      */
     #[Get('', name: 'admin.ip_pools.index')]
+    #[QueryParameter('per_page', type: 'int', default: 15)]
     public function index(Request $request): JsonResponse
     {
-        /** @var array{host_id?: int|null} $filters */
-        $filters = [
-            'host_id' => $request->filled('host_id') ? $request->integer('host_id') : null,
-        ];
-
-        $perPage = max(1, min(100, $request->integer('per_page', 15)));
-        $paginator = $this->ipService->paginatePoolsWithStats($filters, $perPage);
+        $filter = IpPoolFilterDTO::fromRequest($request);
+        $paginator = $this->paginatePoolsWithStats->handle($filter);
 
         return response()->json([
             'data' => IpPoolResource::collection($paginator->items()),
@@ -64,7 +74,7 @@ final class AdminIpPoolController extends Controller
     #[Post('', name: 'admin.ip_pools.store')]
     public function store(CreateIpPoolRequest $request): JsonResponse
     {
-        $pool = $this->ipService->createPool($request->toDTO());
+        $pool = $this->createPool->handle($request->toDTO());
 
         return response()->json([
             'message' => 'IP pool created successfully.',
@@ -78,7 +88,7 @@ final class AdminIpPoolController extends Controller
     #[Delete('{ipPool}', name: 'admin.ip_pools.destroy')]
     public function destroy(Request $request, IpPool $ipPool): JsonResponse
     {
-        $this->ipService->deletePool($ipPool);
+        $this->deletePool->handle($ipPool);
 
         return response()->json([
             'message' => __('messages.admin.pool_deleted'),
@@ -91,7 +101,7 @@ final class AdminIpPoolController extends Controller
     #[Put('{ipPool}', name: 'admin.ip_pools.update')]
     public function update(UpdateIpPoolRequest $request, IpPool $ipPool): JsonResponse
     {
-        $updatedPool = $this->ipService->updatePool($ipPool, $request->validated());
+        $updatedPool = $this->updatePool->handle($ipPool, UpdateIpPoolDTO::fromArray($request->validated()));
 
         return response()->json([
             'message' => 'IP pool updated successfully.',
@@ -105,7 +115,7 @@ final class AdminIpPoolController extends Controller
     #[Post('{ipPool}/preflight', name: 'admin.ip_pools.preflight')]
     public function preflight(Request $request, IpPool $ipPool): JsonResponse
     {
-        $result = $this->ipService->preflightPool($ipPool);
+        $result = $this->preflightPool->handle($ipPool)->toArray();
 
         return response()->json($result);
     }
@@ -123,15 +133,9 @@ final class AdminIpPoolController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        $state = $request->filled('state') ? $request->string('state')->value() : 'all';
-        $search = $request->filled('search') ? trim($request->string('search')->value()) : null;
-        if ($search === '') {
-            $search = null;
-        }
-        $page = $request->filled('page') ? $request->integer('page') : 1;
-        $perPage = $request->filled('per_page') ? $request->integer('per_page') : 50;
+        $filter = IpAllocationFilterDTO::fromRequest($request);
 
-        $result = $this->ipService->paginatePoolAddresses($ipPool, $state, $search, $page, $perPage);
+        $result = $this->paginatePoolAddresses->handle($ipPool, $filter);
 
         return response()->json([
             'pool' => new IpPoolResource($ipPool),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Services;
 
+use App\Actions\Ipam\AllocateIpAction;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
 use App\Models\Host;
@@ -11,7 +12,7 @@ use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\GetPoolUtilizationQuery;
 use App\Support\Network\NetworkConstants;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,7 @@ final class IpManagementUtilizationTest extends TestCase
 {
     use RefreshDatabase;
 
-    private IpManagementService $service;
+    private GetPoolUtilizationQuery $utilizationQuery;
 
     private Host $host;
 
@@ -31,7 +32,7 @@ final class IpManagementUtilizationTest extends TestCase
     {
         parent::setUp();
 
-        $this->service = app(IpManagementService::class);
+        $this->utilizationQuery = app(GetPoolUtilizationQuery::class);
 
         $this->host = Host::create([
             'name' => 'ipv6-util-host',
@@ -94,20 +95,20 @@ final class IpManagementUtilizationTest extends TestCase
             'parent_interface' => 'eth0',
         ]);
 
-        $util48 = $this->service->getPoolUtilization($pool48);
+        $util48 = $this->utilizationQuery->forPool($pool48);
         $this->assertSame(NetworkConstants::JS_SAFE_MAX_INT, $util48['total']);
         $this->assertSame(NetworkConstants::JS_SAFE_MAX_INT, $util48['free']);
         $this->assertTrue($util48['capped']);
         $this->assertTrue($util48['has_free']);
         $this->assertSame(0.0, $util48['percent']);
 
-        $util64 = $this->service->getPoolUtilization($pool64);
+        $util64 = $this->utilizationQuery->forPool($pool64);
         $this->assertSame(NetworkConstants::JS_SAFE_MAX_INT, $util64['total']);
         $this->assertSame(NetworkConstants::JS_SAFE_MAX_INT, $util64['free']);
         $this->assertTrue($util64['capped']);
         $this->assertTrue($util64['has_free']);
 
-        $util127Before = $this->service->getPoolUtilization($pool127);
+        $util127Before = $this->utilizationQuery->forPool($pool127);
         $this->assertSame([
             'total' => 2,
             'allocated' => 0,
@@ -118,7 +119,7 @@ final class IpManagementUtilizationTest extends TestCase
             'capped' => false,
         ], $util127Before);
 
-        $util128Before = $this->service->getPoolUtilization($pool128);
+        $util128Before = $this->utilizationQuery->forPool($pool128);
         $this->assertSame([
             'total' => 1,
             'allocated' => 0,
@@ -142,9 +143,9 @@ final class IpManagementUtilizationTest extends TestCase
             'disk_gb' => 10,
             'os_image' => 'ubuntu/24.04',
         ]);
-        $this->service->allocateIp($pool128, $vm128, $this->user);
+        app(AllocateIpAction::class)->handle($pool128, $vm128, $this->user);
 
-        $util128After = $this->service->getPoolUtilization($pool128);
+        $util128After = $this->utilizationQuery->forPool($pool128);
         $this->assertSame([
             'total' => 1,
             'allocated' => 1,
@@ -156,7 +157,7 @@ final class IpManagementUtilizationTest extends TestCase
         ], $util128After);
 
         // IPv4 /24: default usable 1..254 = 254, gateway .1 excluded => 253
-        $util24 = $this->service->getPoolUtilization($pool24);
+        $util24 = $this->utilizationQuery->forPool($pool24);
         $this->assertSame([
             'total' => 253,
             'allocated' => 0,
@@ -261,15 +262,15 @@ final class IpManagementUtilizationTest extends TestCase
 
         DB::flushQueryLog();
         DB::enableQueryLog();
-        $this->service->attachUtilizationToPools([$v4Pool, $v6SmallPool, $v6LargePool]);
+        $this->utilizationQuery->attachToPools([$v4Pool, $v6SmallPool, $v6LargePool]);
         $queries = DB::getQueryLog();
         DB::disableQueryLog();
 
         $this->assertCount(2, $queries);
 
-        $this->assertSame($this->service->getPoolUtilization($v4Pool), $v4Pool->utilization);
-        $this->assertSame($this->service->getPoolUtilization($v6SmallPool), $v6SmallPool->utilization);
-        $this->assertSame($this->service->getPoolUtilization($v6LargePool), $v6LargePool->utilization);
+        $this->assertSame($this->utilizationQuery->forPool($v4Pool), $v4Pool->utilization);
+        $this->assertSame($this->utilizationQuery->forPool($v6SmallPool), $v6SmallPool->utilization);
+        $this->assertSame($this->utilizationQuery->forPool($v6LargePool), $v6LargePool->utilization);
 
         $this->assertSame([
             'total' => 5,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\Ipam\ReleaseIpAction;
 use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
@@ -52,10 +53,10 @@ class VmLifecycleService
 {
     public function __construct(
         private readonly HypervisorManager $hypervisorManager,
-        private ?IpManagementService $ipManagementService = null,
+        private ?ReleaseIpAction $releaseIpAction = null,
         private ?AuditLogger $auditLogger = null,
     ) {
-        $this->ipManagementService ??= app(IpManagementService::class);
+        $this->releaseIpAction ??= app(ReleaseIpAction::class);
         $this->auditLogger ??= app(AuditLogger::class);
     }
 
@@ -252,7 +253,7 @@ class VmLifecycleService
             ]);
         }
 
-        if ($vm->instance_type === 'container' && $allowedImage->os_type !== 'linux') {
+        if ($vm->instance_type->isContainer() && ! $allowedImage->os_type->isLinux()) {
             throw ValidationException::withMessages([
                 'os_image' => ['Containers (LXC) can only run Linux operating system images.'],
             ]);
@@ -473,7 +474,7 @@ class VmLifecycleService
                     $vm->save();
                 }
 
-                $this->ipManagementService->releaseIp($vm);
+                ($this->releaseIpAction ?? app(ReleaseIpAction::class))->handle($vm);
 
                 app(AccessMaterialProvider::class)->clearForVm($vm->id);
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Enums\Hypervisor\CapacitySource;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\CreateHostRequest;
 use App\Http\Requests\Admin\ImageSelectionRules;
@@ -13,13 +14,13 @@ use App\Http\Resources\TenantHostResource;
 use App\Models\Host;
 use App\Models\IpPool;
 use App\Models\User;
+use App\Queries\Ipam\GetPoolUtilizationQuery;
 use App\Services\HostCapacityGuard;
 use App\Services\HostNodeService;
 use App\Services\Hypervisor\TenantProjectProvisioner;
 use App\Services\ImageAttachmentService;
 use App\Services\IncusConnectionChecker;
 use App\Services\IncusTrustService;
-use App\Services\IpManagementService;
 use App\Services\PanelCertificateService;
 use App\Support\Cast;
 use App\ValueObjects\Image\ImageSelection;
@@ -446,7 +447,7 @@ final class HostNodeController extends Controller
             ->get();
 
         if ($activePools->isNotEmpty()) {
-            app(IpManagementService::class)->attachUtilizationToPools($activePools);
+            app(GetPoolUtilizationQuery::class)->attachToPools($activePools);
         }
 
         /** @var array<int, list<IpPool>> $freeV4ByHost */
@@ -517,15 +518,15 @@ final class HostNodeController extends Controller
 
         if (isset($validated['total_cpu_cores']) && is_numeric($validated['total_cpu_cores'])) {
             $extraAttributes['total_cpu_cores'] = (int) $validated['total_cpu_cores'];
-            $extraAttributes['capacity_source'] = 'manual';
+            $extraAttributes['capacity_source'] = CapacitySource::Manual->value;
         }
         if (isset($validated['total_ram_mb']) && is_numeric($validated['total_ram_mb'])) {
             $extraAttributes['total_ram_mb'] = (int) $validated['total_ram_mb'];
-            $extraAttributes['capacity_source'] = 'manual';
+            $extraAttributes['capacity_source'] = CapacitySource::Manual->value;
         }
         if (isset($validated['total_storage_gb']) && is_numeric($validated['total_storage_gb'])) {
             $extraAttributes['total_storage_gb'] = (int) $validated['total_storage_gb'];
-            $extraAttributes['capacity_source'] = 'manual';
+            $extraAttributes['capacity_source'] = CapacitySource::Manual->value;
         }
 
         return $extraAttributes;

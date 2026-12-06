@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Ipam\CreatePoolAction;
+use App\Actions\Ipam\DeletePoolAction;
+use App\Actions\Ipam\PreflightPoolAction;
 use App\Audit\AuditContext;
 use App\DTO\Network\CreateIpPoolDTO;
+use App\Enums\Network\NetworkMode;
 use App\Models\Host;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\IpManagementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -19,8 +22,6 @@ final class AuditIpPoolCoverageTest extends TestCase
     use RefreshDatabase;
 
     private Host $host;
-
-    private IpManagementService $ipService;
 
     protected function setUp(): void
     {
@@ -37,7 +38,6 @@ final class AuditIpPoolCoverageTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->ipService = app(IpManagementService::class);
         app(AuditContext::class)->setRequestId('req-ippool-test-1111');
     }
 
@@ -50,11 +50,11 @@ final class AuditIpPoolCoverageTest extends TestCase
     public function test_ip_pool_lifecycle_and_preflight_audited(): void
     {
         // 1. ip_pool.created
-        $pool = $this->ipService->createPool(new CreateIpPoolDTO(
+        $pool = app(CreatePoolAction::class)->handle(new CreateIpPoolDTO(
             name: 'Audit Pool Alpha',
             cidr: '10.80.0.0/24',
             hostId: $this->host->id,
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
             gateway: '10.80.0.1',
             firstUsable: '10.80.0.10',
@@ -95,7 +95,7 @@ final class AuditIpPoolCoverageTest extends TestCase
         $this->assertSame('Updated description', $updatedCtx['diff']['description']['new']);
 
         // 3. ip_pool.preflight.run (names and ok flags only, no hints)
-        $this->ipService->preflightPool($pool);
+        app(PreflightPoolAction::class)->handle($pool);
 
         $preflightRow = $this->assertAuditRow(
             action: 'ip_pool.preflight.run',
@@ -113,7 +113,7 @@ final class AuditIpPoolCoverageTest extends TestCase
         }
 
         // 4. ip_pool.deleted
-        $this->ipService->deletePool($pool);
+        app(DeletePoolAction::class)->handle($pool);
 
         $deletedRow = $this->assertAuditRow(
             action: 'ip_pool.deleted',

@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Actions\Ipam\AllocateIpAction;
 use App\Models\Host;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\IpManagementService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -40,10 +40,10 @@ test('ipam:check-family-consistency exits with success when all allocations matc
         'host_id' => $host->id,
     ]);
 
-    /** @var IpManagementService $ipService */
-    $ipService = app(IpManagementService::class);
-    $ipService->allocateIp($v4Pool, $vm, $user);
-    $ipService->allocateIp($v6Pool, $vm, $user);
+    /** @var AllocateIpAction $allocateIp */
+    $allocateIp = app(AllocateIpAction::class);
+    $allocateIp->handle($v4Pool, $vm, $user);
+    $allocateIp->handle($v6Pool, $vm, $user);
 
     $this->artisan('ipam:check-family-consistency')
         ->expectsOutputToContain('All IP allocation family values match their parent pools.')
@@ -69,9 +69,9 @@ test('ipam:check-family-consistency exits with failure and outputs offending all
         'host_id' => $host->id,
     ]);
 
-    /** @var IpManagementService $ipService */
-    $ipService = app(IpManagementService::class);
-    $v6Allocation = $ipService->allocateIp($v6Pool, $vm, $user);
+    /** @var AllocateIpAction $allocateIp */
+    $allocateIp = app(AllocateIpAction::class);
+    $v6Allocation = $allocateIp->handle($v6Pool, $vm, $user);
 
     DB::table('ip_allocations')
         ->where('id', $v6Allocation->id)

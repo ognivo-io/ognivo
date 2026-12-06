@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace App\Http\Requests\Admin;
 
 use App\DTO\Network\CreateIpPoolDTO;
-use App\Services\IpManagementService;
+use App\Enums\Network\NetworkMode;
+use App\Queries\Ipam\CheckPoolOverlapQuery;
 use App\Services\Network\IpPoolConfigValidator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -34,7 +35,7 @@ final class CreateIpPoolRequest extends FormRequest
             'first_usable' => ['nullable', 'ip'],
             'last_usable' => ['nullable', 'ip'],
             'parent_interface' => ['required_unless:network_mode,manual', 'nullable', 'string', 'max:32'],
-            'network_mode' => ['nullable', 'string', Rule::in(['routed', 'bridged', 'macvlan', 'manual'])],
+            'network_mode' => ['nullable', 'string', Rule::in(NetworkMode::values())],
             'gateway' => ['nullable', 'ip'],
             'dns_servers' => ['nullable', 'array'],
             'dns_servers.*' => ['ip'],
@@ -73,8 +74,10 @@ final class CreateIpPoolRequest extends FormRequest
             }
 
             $rawMode = $this->input('network_mode');
-            $networkMode = is_string($rawMode) && $rawMode !== '' ? $rawMode : 'routed';
-            if (! in_array($networkMode, ['routed', 'bridged', 'macvlan', 'manual'], true)) {
+            $networkMode = is_string($rawMode) && $rawMode !== ''
+                ? NetworkMode::tryFrom($rawMode)
+                : NetworkMode::Routed;
+            if ($networkMode === null) {
                 return;
             }
 
@@ -106,7 +109,7 @@ final class CreateIpPoolRequest extends FormRequest
                 $hostId = (int) $this->input('host_id');
                 $isPublic = $this->has('is_public') ? (bool) $this->input('is_public') : true;
 
-                $conflictingPool = app(IpManagementService::class)->checkPoolOverlap($cidr, $hostId, $isPublic);
+                $conflictingPool = app(CheckPoolOverlapQuery::class)->findConflict($cidr, $hostId, $isPublic);
                 if ($conflictingPool !== null) {
                     $v->errors()->add('cidr', sprintf(
                         "Subnet '%s' overlaps with existing pool '%s' (ID #%d, CIDR %s).",

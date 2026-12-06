@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Services;
 
+use App\Actions\Ipam\PreflightPoolAction;
 use App\Models\Host;
 use App\Models\IpPool;
-use App\Services\IpManagementService;
 use App\Services\PanelCertificateService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -17,8 +17,6 @@ final class IpManagementPreflightIpv6Test extends TestCase
     use RefreshDatabase;
 
     private Host $host;
-
-    private IpManagementService $service;
 
     protected function setUp(): void
     {
@@ -35,8 +33,6 @@ final class IpManagementPreflightIpv6Test extends TestCase
             'total_ram_mb' => 65536,
             'total_storage_gb' => 2000,
         ]);
-
-        $this->service = app(IpManagementService::class);
     }
 
     public function test_ipv6_routed_pool_returns_ok_true_with_advisory_sysctl_check_naming_parent_interface(): void
@@ -62,7 +58,7 @@ final class IpManagementPreflightIpv6Test extends TestCase
             'parent_interface' => 'bond0',
         ]);
 
-        $result = $this->service->preflightPool($pool);
+        $result = app(PreflightPoolAction::class)->handle($pool)->toArray();
 
         $this->assertTrue($result['ok']);
 
@@ -102,7 +98,7 @@ final class IpManagementPreflightIpv6Test extends TestCase
             'parent_interface' => 'br0',
         ]);
 
-        $bridgedResult = $this->service->preflightPool($bridgedPool);
+        $bridgedResult = app(PreflightPoolAction::class)->handle($bridgedPool)->toArray();
         $this->assertTrue($bridgedResult['ok']);
 
         $bridgedChecks = collect($bridgedResult['checks']);
@@ -127,7 +123,7 @@ final class IpManagementPreflightIpv6Test extends TestCase
             'parent_interface' => 'eno1',
         ]);
 
-        $macvlanResult = $this->service->preflightPool($macvlanPool);
+        $macvlanResult = app(PreflightPoolAction::class)->handle($macvlanPool)->toArray();
         $this->assertTrue($macvlanResult['ok']);
 
         $macvlanAdvisory = collect($macvlanResult['checks'])->firstWhere('advisory', true);
@@ -160,7 +156,7 @@ final class IpManagementPreflightIpv6Test extends TestCase
             'parent_interface' => 'missing0',
         ]);
 
-        $badResult = $this->service->preflightPool($badIpv6Pool);
+        $badResult = app(PreflightPoolAction::class)->handle($badIpv6Pool)->toArray();
         $this->assertFalse($badResult['ok']);
 
         $ipv4Pool = IpPool::create([
@@ -175,7 +171,7 @@ final class IpManagementPreflightIpv6Test extends TestCase
             'parent_interface' => 'eth0',
         ]);
 
-        $v4Result = $this->service->preflightPool($ipv4Pool);
+        $v4Result = app(PreflightPoolAction::class)->handle($ipv4Pool)->toArray();
         $this->assertTrue($v4Result['ok']);
         foreach ($v4Result['checks'] as $check) {
             $this->assertFalse($check['advisory']);
