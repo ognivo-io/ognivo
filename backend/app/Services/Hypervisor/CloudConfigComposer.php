@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor;
 
+use App\Enums\Vm\InstanceType;
 use App\Exceptions\AccessConflictException;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\ValueObjects\Hypervisor\ComposedCloudConfig;
@@ -47,7 +48,7 @@ final class CloudConfigComposer
         array $sshPublicKeys,
         ?SshInstallSpec $sshInstallSpec = null,
         ?GuestOsAdapterInterface $osAdapter = null,
-        string $instanceType = 'virtual-machine',
+        InstanceType $instanceType = InstanceType::VirtualMachine,
         bool $isRoutedMode = false,
         ?string $ipv6Address = null,
         array $dnsServers = [],
@@ -363,7 +364,7 @@ final class CloudConfigComposer
         array $sshKeys,
         ?SshInstallSpec $sshInstallSpec,
         ?GuestOsAdapterInterface $osAdapter,
-        string $instanceType,
+        InstanceType $instanceType,
         bool $isRoutedMode,
         ?string $ipv6Address,
         array &$warnings,

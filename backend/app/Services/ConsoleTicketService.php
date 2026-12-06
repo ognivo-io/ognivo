@@ -124,7 +124,7 @@ final class ConsoleTicketService
         $width = max(20, min(500, $width));
         $height = max(5, min(200, $height));
 
-        if ($vm->instance_type === 'container' && $type === 'vga') {
+        if ($vm->instance_type->isContainer() && $type === 'vga') {
             throw new InvalidArgumentException('Containers do not support graphical VGA console.');
         }
 
@@ -221,7 +221,7 @@ final class ConsoleTicketService
             }
             $session = $this->consoleDriver()->open($vm, $width, $height, $type);
             $resolvedDriver = 'console';
-        } elseif ($vm->instance_type === 'container' || $preferredDriver === 'exec') {
+        } elseif ($vm->instance_type->isContainer() || $preferredDriver === 'exec') {
             if ($activeExecCount >= $maxExec) {
                 throw new HttpException(429, 'Maximum number of concurrent terminal sessions reached for this instance.');
             }
@@ -294,7 +294,7 @@ final class ConsoleTicketService
         $payload = [
             'user_id' => $actorId,
             'virtual_machine_id' => $vm->id,
-            'instance_type' => $vm->instance_type,
+            'instance_type' => $vm->instance_type->value,
             'console_type' => $type,
             'host_endpoint' => $host->endpoint_url,
             'host_driver' => $host->driver,

@@ -6,7 +6,7 @@ namespace App\Http\Resources;
 
 use App\Models\IpPool;
 use App\Models\User;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\GetPoolUtilizationQuery;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -36,7 +36,7 @@ final class IpPoolResource extends JsonResource
             return (new TenantIpPoolResource($pool))->toArray($request);
         }
 
-        $utilization = $pool->utilization ?? app(IpManagementService::class)->getPoolUtilization($pool);
+        $utilization = $pool->utilization ?? app(GetPoolUtilizationQuery::class)->forPool($pool);
 
         return [
             'id' => $pool->id,
@@ -47,7 +47,7 @@ final class IpPoolResource extends JsonResource
             'first_usable' => $pool->first_usable,
             'last_usable' => $pool->last_usable,
             'parent_interface' => $pool->parent_interface !== '' ? $pool->parent_interface : null,
-            'network_mode' => $pool->network_mode ?? 'routed',
+            'network_mode' => $pool->network_mode->value,
             'gateway' => $pool->gateway,
             'dns_servers' => $pool->dns_servers,
             'excluded_ips' => $pool->excluded_ips ?? [],

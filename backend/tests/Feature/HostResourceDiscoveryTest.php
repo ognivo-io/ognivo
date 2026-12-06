@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\DTO\Host\HostResourcesDTO;
 use App\DTO\Host\UpdateHostDTO;
+use App\Enums\Hypervisor\CapacitySource;
 use App\Models\Host;
 use App\Models\User;
 use App\Services\HostNodeService;
@@ -110,7 +111,7 @@ final class HostResourceDiscoveryTest extends TestCase
         $this->assertSame(16, $updatedHost->total_cpu_cores);
         $this->assertSame(32768, $updatedHost->total_ram_mb);
         $this->assertSame(1000, $updatedHost->total_storage_gb);
-        $this->assertSame('discovered', $updatedHost->capacity_source);
+        $this->assertSame(CapacitySource::Discovered, $updatedHost->capacity_source);
         $this->assertNotNull($updatedHost->capacity_synced_at);
     }
 
@@ -138,7 +139,7 @@ final class HostResourceDiscoveryTest extends TestCase
         $this->assertSame(0, $host->total_cpu_cores);
         $this->assertSame(0, $host->total_ram_mb);
         $this->assertSame(0, $host->total_storage_gb);
-        $this->assertSame('unknown', $host->capacity_source);
+        $this->assertSame(CapacitySource::Unknown, $host->capacity_source);
         $this->assertNull($host->capacity_synced_at);
     }
 
@@ -165,7 +166,7 @@ final class HostResourceDiscoveryTest extends TestCase
         $this->assertSame(128, $host->total_cpu_cores);
         $this->assertSame(524288, $host->total_ram_mb);
         $this->assertSame(10000, $host->total_storage_gb);
-        $this->assertSame('manual', $host->capacity_source);
+        $this->assertSame(CapacitySource::Manual, $host->capacity_source);
     }
 
     public function test_manual_edit_flips_capacity_source_to_manual(): void
@@ -190,7 +191,7 @@ final class HostResourceDiscoveryTest extends TestCase
 
         $host->refresh();
         $this->assertSame(12, $host->total_cpu_cores);
-        $this->assertSame('manual', $host->capacity_source);
+        $this->assertSame(CapacitySource::Manual, $host->capacity_source);
     }
 
     public function test_manual_capacity_exceeding_physical_hardware_is_rejected_with_validation_error(): void
@@ -221,7 +222,7 @@ final class HostResourceDiscoveryTest extends TestCase
 
         $host->refresh();
         $this->assertSame(16, $host->total_cpu_cores);
-        $this->assertSame('discovered', $host->capacity_source);
+        $this->assertSame(CapacitySource::Discovered, $host->capacity_source);
     }
 
     public function test_admin_api_endpoint_sync_resources(): void
@@ -250,6 +251,6 @@ final class HostResourceDiscoveryTest extends TestCase
             ->assertJsonPath('host.total_storage_gb', 2000);
 
         $host->refresh();
-        $this->assertSame('discovered', $host->capacity_source);
+        $this->assertSame(CapacitySource::Discovered, $host->capacity_source);
     }
 }

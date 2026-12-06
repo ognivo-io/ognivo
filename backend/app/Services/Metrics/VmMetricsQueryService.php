@@ -137,7 +137,7 @@ final class VmMetricsQueryService
 
         return [
             'virtual_machine_id' => $vm->id,
-            'instance_type' => $vm->instance_type,
+            'instance_type' => $vm->instance_type->value,
             'status' => (string) $vm->status,
             'range' => $plan['range'],
             'tier' => $plan['tier'],

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Casts\TolerantOsTypeCast;
+use App\Enums\Image\OsType;
+use App\Enums\Vm\InstanceType;
 use App\Services\ImageAttachmentService;
 use Database\Factories\ImageFactory;
 use Illuminate\Database\Eloquent\Collection;
@@ -22,7 +25,7 @@ use Override;
  * @property string $alias
  * @property string $source
  * @property string $protocol
- * @property string $os_type
+ * @property OsType $os_type
  * @property bool $enabled
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -79,6 +82,7 @@ final class Image extends Model
     protected function casts(): array
     {
         return [
+            'os_type' => TolerantOsTypeCast::class,
             'enabled' => 'boolean',
         ];
     }
@@ -106,9 +110,12 @@ final class Image extends Model
     /**
      * Retrieve the capability profile for the given instance type ('container' or 'virtual-machine'/'vm').
      */
-    public function profileForType(string $instanceType): ?ImageTypeProfile
+    public function profileForType(InstanceType|string $instanceType): ?ImageTypeProfile
     {
-        $normalized = $instanceType === 'vm' ? 'virtual-machine' : $instanceType;
+        $normalized = InstanceType::tryFromNormalized($instanceType);
+        if ($normalized === null) {
+            return null;
+        }
 
         if ($this->relationLoaded('profiles')) {
             return $this->profiles->first(
@@ -116,7 +123,7 @@ final class Image extends Model
             );
         }
 
-        return $this->profiles()->where('instance_type', $normalized)->first();
+        return $this->profiles()->where('instance_type', $normalized->value)->first();
     }
 
     /**

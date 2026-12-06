@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\Hypervisor;
 
+use App\Enums\Vm\InstanceType;
 use App\Exceptions\AccessConflictException;
 use App\Services\Hypervisor\CloudConfigComposer;
 use App\Services\Hypervisor\GuestOs\Adapters\AlpineOsAdapter;
@@ -409,7 +410,7 @@ YAML;
             sshPublicKeys: [$key],
             sshInstallSpec: $alpine->sshInstallSpec(),
             osAdapter: $alpine,
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             dnsServers: ['1.1.1.1'],
         );
 
@@ -448,7 +449,7 @@ YAML;
             hashedPassword: null,
             sshPublicKeys: [],
             osAdapter: $bsd,
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             isRoutedMode: true,
         );
 
@@ -516,7 +517,7 @@ YAML;
             sshPublicKeys: ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIgnoredOnExec'],
             sshInstallSpec: $rhel->sshInstallSpec(),
             osAdapter: $rhel,
-            instanceType: 'container',
+            instanceType: InstanceType::Container,
             dnsServers: ['9.9.9.9'],
         );
 
@@ -540,7 +541,7 @@ YAML;
             hashedPassword: null,
             sshPublicKeys: [],
             osAdapter: $bsd,
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             isRoutedMode: true,
         );
 
@@ -557,7 +558,7 @@ YAML;
             hashedPassword: null,
             sshPublicKeys: [],
             osAdapter: $ubuntu,
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             isRoutedMode: true,
         );
 
@@ -570,7 +571,7 @@ YAML;
             hashedPassword: null,
             sshPublicKeys: [],
             osAdapter: $ubuntu,
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             isRoutedMode: true,
         );
 

@@ -7,8 +7,10 @@ namespace Tests\Unit;
 use App\Enums\Image\CapabilitiesSource;
 use App\Enums\Image\SshServerMode;
 use App\Enums\IpAllocationStatus;
+use App\Enums\Network\NetworkMode;
 use App\Enums\NetworkStatus;
 use App\Enums\Vm\AccessMethod;
+use App\Enums\Vm\InstanceType;
 use App\Exceptions\ImageCloudInitRequiredException;
 use App\Models\Host;
 use App\Models\Image;
@@ -600,8 +602,8 @@ final class InstanceSpecBuilderTest extends TestCase
 
     public function test_resolve_parent_interface_returns_configured_value_when_host_networks_not_queried(): void
     {
-        $this->assertSame('br-lan', $this->builder->resolveParentInterface('br-lan', 'bridged', null));
-        $this->assertSame('br-lan', $this->builder->resolveParentInterface('br-lan', 'bridged', []));
+        $this->assertSame('br-lan', $this->builder->resolveParentInterface('br-lan', NetworkMode::Bridged, null));
+        $this->assertSame('br-lan', $this->builder->resolveParentInterface('br-lan', NetworkMode::Bridged, []));
     }
 
     public function test_build_routed_spec_differentiates_routes_by_os_image(): void
@@ -884,8 +886,8 @@ final class InstanceSpecBuilderTest extends TestCase
             'capabilities_source' => CapabilitiesSource::Declared,
         ]);
 
-        $this->assertSame('archlinux', $this->builder->resolveImageAlias($archImage, true, 'virtual-machine'));
-        $this->assertSame('archlinux', $this->builder->resolveImageAlias($archImage, false, 'virtual-machine'));
+        $this->assertSame('archlinux', $this->builder->resolveImageAlias($archImage, true, InstanceType::VirtualMachine));
+        $this->assertSame('archlinux', $this->builder->resolveImageAlias($archImage, false, InstanceType::VirtualMachine));
 
         $debianImage = Image::firstOrCreate(
             ['name' => 'images:debian/12'],
@@ -910,7 +912,7 @@ final class InstanceSpecBuilderTest extends TestCase
             ]
         );
 
-        $this->assertSame('debian/12', $this->builder->resolveImageAlias($debianImage, true, 'virtual-machine'));
+        $this->assertSame('debian/12', $this->builder->resolveImageAlias($debianImage, true, InstanceType::VirtualMachine));
     }
 
     public function test_resolve_image_alias_applies_cloud_init_alias_override_only_when_cloud_init_required(): void
@@ -937,10 +939,10 @@ final class InstanceSpecBuilderTest extends TestCase
             'capabilities_source' => CapabilitiesSource::Declared,
         ]);
 
-        $this->assertSame('archlinux/cloud', $this->builder->resolveImageAlias($archImage, true, 'virtual-machine'));
-        $this->assertSame('archlinux', $this->builder->resolveImageAlias($archImage, false, 'virtual-machine'));
-        $this->assertSame('ubuntu/24.04/cloud', $this->builder->resolveImageAlias($this->ubuntuImage, true, 'virtual-machine'));
-        $this->assertSame('ubuntu/24.04', $this->builder->resolveImageAlias($this->ubuntuImage, false, 'virtual-machine'));
+        $this->assertSame('archlinux/cloud', $this->builder->resolveImageAlias($archImage, true, InstanceType::VirtualMachine));
+        $this->assertSame('archlinux', $this->builder->resolveImageAlias($archImage, false, InstanceType::VirtualMachine));
+        $this->assertSame('ubuntu/24.04/cloud', $this->builder->resolveImageAlias($this->ubuntuImage, true, InstanceType::VirtualMachine));
+        $this->assertSame('ubuntu/24.04', $this->builder->resolveImageAlias($this->ubuntuImage, false, InstanceType::VirtualMachine));
     }
 
     public function test_resolve_image_alias_throws_image_cloud_init_required_exception_when_unsupported(): void
@@ -969,7 +971,7 @@ final class InstanceSpecBuilderTest extends TestCase
         );
 
         try {
-            $this->builder->resolveImageAlias($alpineImage, true, 'virtual-machine');
+            $this->builder->resolveImageAlias($alpineImage, true, InstanceType::VirtualMachine);
             $this->fail('Expected ImageCloudInitRequiredException when has_cloud_init is false.');
         } catch (ImageCloudInitRequiredException $e) {
             $this->assertSame(422, $e->getCode());

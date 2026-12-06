@@ -38,7 +38,7 @@ final class ImageResource extends JsonResource
             'alias' => $image->alias,
             'source' => $image->source,
             'protocol' => $image->protocol,
-            'os_type' => $image->os_type,
+            'os_type' => $image->os_type->value,
             'enabled' => (bool) $image->enabled,
             'attached' => $this->when(
                 array_key_exists('attached', $image->getAttributes()),
@@ -52,7 +52,7 @@ final class ImageResource extends JsonResource
             'usable_types' => $this->when(
                 $image->relationLoaded('profiles'),
                 fn (): array => array_values(array_map(
-                    static fn (ImageTypeProfile $profile): string => $profile->instance_type,
+                    static fn (ImageTypeProfile $profile): string => $profile->instance_type->value,
                     $image->profiles->filter(static fn (ImageTypeProfile $profile): bool => $profile->isUsable())->all()
                 ))
             ),

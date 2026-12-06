@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Enums\Network\NetworkMode;
 use App\Services\Hypervisor\NicDeviceBuilder;
 use DomainException;
 use InvalidArgumentException;
@@ -31,7 +32,7 @@ final class NicDeviceBuilderTest extends TestCase
     public function test_builds_routed_ipv4_only_nic_device_with_and_without_bandwidth_limits(): void
     {
         $withoutLimits = $this->builder->build(
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'bond0',
             ipv4: '203.0.113.25',
             macAddress: '02:54:cb:00:71:19',
@@ -46,7 +47,7 @@ final class NicDeviceBuilderTest extends TestCase
         ], $withoutLimits);
 
         $withLimits = $this->builder->build(
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'bond0',
             ipv4: '203.0.113.25',
             macAddress: '02:54:cb:00:71:19',
@@ -68,7 +69,7 @@ final class NicDeviceBuilderTest extends TestCase
     public function test_builds_routed_dual_stack_and_ipv6_only_nic_devices(): void
     {
         $dualStack = $this->builder->build(
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
             ipv4: '203.0.113.25',
             ipv6: '2001:db8:100::25',
@@ -91,7 +92,7 @@ final class NicDeviceBuilderTest extends TestCase
         $this->assertArrayNotHasKey('ipv6.gateway', $dualStack);
 
         $ipv6Only = $this->builder->build(
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
             ipv4: null,
             ipv6: '2001:db8:100::26',
@@ -109,7 +110,7 @@ final class NicDeviceBuilderTest extends TestCase
 
     public function test_builds_bridged_and_macvlan_nic_devices_without_address_keys_and_with_mandatory_mac(): void
     {
-        foreach (['bridged', 'macvlan'] as $mode) {
+        foreach ([NetworkMode::Bridged, NetworkMode::Macvlan] as $mode) {
             $withoutLimits = $this->builder->build(
                 networkMode: $mode,
                 parentInterface: 'incusbr0',
@@ -120,7 +121,7 @@ final class NicDeviceBuilderTest extends TestCase
 
             $this->assertSame([
                 'type' => 'nic',
-                'nictype' => $mode,
+                'nictype' => $mode->value,
                 'parent' => 'incusbr0',
                 'hwaddr' => '02:54:0a:f1:4f:32',
             ], $withoutLimits);
@@ -131,7 +132,7 @@ final class NicDeviceBuilderTest extends TestCase
         }
 
         $bridgedWithLimits = $this->builder->build(
-            networkMode: 'bridged',
+            networkMode: NetworkMode::Bridged,
             parentInterface: 'incusbr0',
             ipv4: '198.51.100.50',
             ipv6: '2001:db8:200::50',
@@ -156,7 +157,7 @@ final class NicDeviceBuilderTest extends TestCase
         $this->expectExceptionMessage('NETWORK_LIMIT_NOT_SUPPORTED_MODE');
 
         $this->builder->build(
-            networkMode: 'macvlan',
+            networkMode: NetworkMode::Macvlan,
             parentInterface: 'eno1',
             ipv4: '198.51.100.50',
             macAddress: '02:54:0a:f1:4f:32',
@@ -170,7 +171,7 @@ final class NicDeviceBuilderTest extends TestCase
         foreach ([null, '', '   '] as $missingMac) {
             try {
                 $this->builder->build(
-                    networkMode: 'routed',
+                    networkMode: NetworkMode::Routed,
                     parentInterface: 'eth0',
                     ipv4: '203.0.113.25',
                     macAddress: $missingMac,
@@ -187,7 +188,7 @@ final class NicDeviceBuilderTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $this->builder->build(
-            networkMode: 'manual',
+            networkMode: NetworkMode::Manual,
             parentInterface: 'eth0',
             macAddress: '02:54:00:00:00:01',
         );

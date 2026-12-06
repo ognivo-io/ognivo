@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Contracts;
 
+use App\Enums\Vm\InstanceType;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
 use App\ValueObjects\Hypervisor\SshInstallSpec;
 
@@ -25,21 +26,21 @@ interface GuestOsAdapterInterface
     /**
      * Get the primary network interface name inside the guest OS for the given instance type.
      */
-    public function primaryInterfaceName(string $instanceType): string;
+    public function primaryInterfaceName(InstanceType $instanceType): string;
 
     /**
      * Get extra hypervisor instance config keys required by the guest OS.
      *
      * @return array<string, string>
      */
-    public function extraInstanceConfig(string $instanceType): array;
+    public function extraInstanceConfig(InstanceType $instanceType): array;
 
     /**
      * Get extra hypervisor devices required by the guest OS.
      *
      * @return array<string, array<string, string>>
      */
-    public function extraDevices(string $instanceType): array;
+    public function extraDevices(InstanceType $instanceType): array;
 
     /**
      * Build the cloud-init network configuration for single-stack or dual-stack guests.
@@ -51,7 +52,7 @@ interface GuestOsAdapterInterface
      */
     public function mergeRoutedUserData(
         ?string $userData,
-        string $instanceType = 'virtual-machine',
+        InstanceType $instanceType = InstanceType::VirtualMachine,
         ?string $ipv6Address = null,
         int $ipv6Prefix = 128,
     ): string;
@@ -63,7 +64,7 @@ interface GuestOsAdapterInterface
      */
     public function buildVendorData(
         ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
+        InstanceType $instanceType = InstanceType::VirtualMachine,
     ): ?string;
 
     /**

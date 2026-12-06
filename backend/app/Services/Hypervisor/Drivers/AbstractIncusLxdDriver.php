@@ -597,7 +597,7 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
                 if ($response->status() === 404) {
                     $err = Cast::string($response->json('error') ?? $response->body());
                     if (str_contains($err, 'no such file or directory') || str_contains($err, 'not found')) {
-                        if ($vm->instance_type === 'virtual-machine') {
+                        if ($vm->instance_type->isVirtualMachine()) {
                             return Cast::string(__('messages.vm.console_vm_serial_notice'));
                         }
 
@@ -605,7 +605,7 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
                     }
                 }
 
-                if ($vm->instance_type === 'virtual-machine') {
+                if ($vm->instance_type->isVirtualMachine()) {
                     return Cast::string(__('messages.vm.console_vm_serial_notice'));
                 }
 
@@ -621,7 +621,7 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
                 return $body;
             }
 
-            return $vm->instance_type === 'virtual-machine'
+            return $vm->instance_type->isVirtualMachine()
                 ? Cast::string(__('messages.vm.console_vm_serial_notice'))
                 : 'Console buffer is empty.';
         } catch (Throwable $e) {
@@ -816,7 +816,7 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
     #[Override]
     public function createConsoleSession(VirtualMachine $vm, string $type = 'console', int $width = 80, int $height = 24): array
     {
-        if ($vm->instance_type === 'container' && $type === 'vga') {
+        if ($vm->instance_type->isContainer() && $type === 'vga') {
             throw new InvalidArgumentException('Containers do not support graphical VGA console.');
         }
 
@@ -852,7 +852,7 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $height = max(5, min(200, $height));
 
         $client = $this->client();
-        if ($vm->instance_type !== 'container') {
+        if (! $vm->instance_type->isContainer()) {
             $client = $client->timeout(5)->connectTimeout(3);
         }
 
@@ -1114,7 +1114,7 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
     #[Override]
     public function isAgentReady(VirtualMachine $vm): bool
     {
-        if ($vm->instance_type === 'container') {
+        if ($vm->instance_type->isContainer()) {
             return $this->getInstanceStatus($vm) === 'Running';
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Migration;
 
+use App\Enums\Hypervisor\CapacitySource;
 use App\Models\Host;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -60,9 +61,9 @@ final class HostCapacityMigrationTest extends TestCase
         $customHost = Host::find($customId);
 
         $this->assertNotNull($placeholderHost);
-        $this->assertSame('unknown', $placeholderHost->capacity_source);
+        $this->assertSame(CapacitySource::Unknown, $placeholderHost->capacity_source);
 
         $this->assertNotNull($customHost);
-        $this->assertSame('manual', $customHost->capacity_source);
+        $this->assertSame(CapacitySource::Manual, $customHost->capacity_source);
     }
 }

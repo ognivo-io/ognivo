@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Adapters;
 
+use App\Enums\Vm\InstanceType;
 use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Override;
 
@@ -28,9 +29,9 @@ final class GentooOsAdapter extends AbstractLinuxCloudInitOsAdapter
      * @return array<string, string>
      */
     #[Override]
-    public function extraInstanceConfig(string $instanceType): array
+    public function extraInstanceConfig(InstanceType $instanceType): array
     {
-        if ($instanceType === 'virtual-machine') {
+        if ($instanceType->isVirtualMachine()) {
             return ['security.secureboot' => 'false'];
         }
 

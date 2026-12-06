@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor;
 
+use App\Enums\Network\NetworkMode;
 use DomainException;
 use InvalidArgumentException;
 
@@ -28,7 +29,7 @@ final class NicDeviceBuilder
      * @return array<string, string>
      */
     public function build(
-        string $networkMode,
+        NetworkMode $networkMode,
         string $parentInterface,
         ?string $ipv4 = null,
         ?string $ipv6 = null,
@@ -36,12 +37,12 @@ final class NicDeviceBuilder
         ?int $downloadMbps = null,
         ?int $uploadMbps = null,
     ): array {
-        if (! in_array($networkMode, ['routed', 'bridged', 'macvlan'], true)) {
-            throw new InvalidArgumentException(sprintf('Unsupported NIC network mode "%s".', $networkMode));
+        if ($networkMode->isManual()) {
+            throw new InvalidArgumentException(sprintf('Unsupported NIC network mode "%s".', $networkMode->value));
         }
 
         // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
-        if ($networkMode === 'macvlan' && ($downloadMbps !== null || $uploadMbps !== null)) {
+        if ($networkMode->isMacvlan() && ($downloadMbps !== null || $uploadMbps !== null)) {
             throw new DomainException('NETWORK_LIMIT_NOT_SUPPORTED_MODE: Network bandwidth limits (limits.ingress/limits.egress) are not supported on macvlan NICs.');
         }
 
@@ -52,11 +53,11 @@ final class NicDeviceBuilder
 
         $nic = [
             'type' => 'nic',
-            'nictype' => $networkMode,
+            'nictype' => $networkMode->value,
             'parent' => $parentInterface,
         ];
 
-        if ($networkMode === 'routed') {
+        if ($networkMode->isRouted()) {
             $trimmedIpv4 = $ipv4 !== null ? trim($ipv4) : '';
             if ($trimmedIpv4 !== '') {
                 $nic['ipv4.address'] = $trimmedIpv4;
@@ -72,7 +73,7 @@ final class NicDeviceBuilder
 
         $nic['hwaddr'] = $trimmedMac;
 
-        if (in_array($networkMode, ['routed', 'bridged'], true)) {
+        if ($networkMode->supportsBandwidthLimits()) {
             if ($downloadMbps !== null) {
                 $nic[self::LIMIT_KEYS['download']] = sprintf('%dMbit', $downloadMbps);
             }

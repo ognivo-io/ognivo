@@ -8,6 +8,7 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Enums\Hypervisor\CapacitySource;
 use App\Enums\Hypervisor\GatewayMode;
 use App\Models\Host;
 use App\Services\Hypervisor\HypervisorGateway;
@@ -75,7 +76,7 @@ final class IncusTrustService
             'total_cpu_cores' => 0,
             'total_ram_mb' => 0,
             'total_storage_gb' => 0,
-            'capacity_source' => 'unknown',
+            'capacity_source' => CapacitySource::Unknown,
             'capacity_synced_at' => null,
         ], $extraAttributes));
 
@@ -344,7 +345,7 @@ final class IncusTrustService
             'total_cpu_cores' => 0,
             'total_ram_mb' => 0,
             'total_storage_gb' => 0,
-            'capacity_source' => 'unknown',
+            'capacity_source' => CapacitySource::Unknown,
             'capacity_synced_at' => null,
         ], $extraAttributes));
 
@@ -511,7 +512,7 @@ final class IncusTrustService
                     'total_cpu_cores' => $reqCpu > 0 ? $reqCpu : $resources->cpuCores,
                     'total_ram_mb' => $reqRam > 0 ? $reqRam : $resources->ramMb,
                     'total_storage_gb' => $reqDisk > 0 ? $reqDisk : $resources->storageGb,
-                    'capacity_source' => 'manual',
+                    'capacity_source' => CapacitySource::Manual,
                     'capacity_synced_at' => now(),
                 ]);
 
@@ -522,7 +523,7 @@ final class IncusTrustService
                 'total_cpu_cores' => $resources->cpuCores,
                 'total_ram_mb' => $resources->ramMb,
                 'total_storage_gb' => $resources->storageGb,
-                'capacity_source' => 'discovered',
+                'capacity_source' => CapacitySource::Discovered,
                 'capacity_synced_at' => now(),
             ]);
         } catch (Throwable $e) {
@@ -537,7 +538,7 @@ final class IncusTrustService
                     'total_cpu_cores' => $reqCpu,
                     'total_ram_mb' => $reqRam,
                     'total_storage_gb' => $reqDisk,
-                    'capacity_source' => 'manual',
+                    'capacity_source' => CapacitySource::Manual,
                     'capacity_synced_at' => null,
                 ]);
 
@@ -548,7 +549,7 @@ final class IncusTrustService
                 'total_cpu_cores' => 0,
                 'total_ram_mb' => 0,
                 'total_storage_gb' => 0,
-                'capacity_source' => 'unknown',
+                'capacity_source' => CapacitySource::Unknown,
                 'capacity_synced_at' => null,
             ]);
         }
@@ -563,7 +564,8 @@ final class IncusTrustService
      */
     private function verifyAndDiscoverCapacity(Host $host, array $extraAttributes): void
     {
-        $hasManualCapacity = ($extraAttributes['capacity_source'] ?? null) === 'manual'
+        $rawSource = $extraAttributes['capacity_source'] ?? null;
+        $hasManualCapacity = ($rawSource === CapacitySource::Manual || $rawSource === CapacitySource::Manual->value)
             || (isset($extraAttributes['total_cpu_cores']) && Cast::int($extraAttributes['total_cpu_cores']) > 0)
             || (isset($extraAttributes['total_ram_mb']) && Cast::int($extraAttributes['total_ram_mb']) > 0)
             || (isset($extraAttributes['total_storage_gb']) && Cast::int($extraAttributes['total_storage_gb']) > 0);

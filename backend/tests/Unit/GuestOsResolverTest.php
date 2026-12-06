@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Enums\Network\NetworkMode;
+use App\Enums\Vm\InstanceType;
 use App\Models\Image;
 use App\Services\Hypervisor\GuestOs\Adapters\AlpineOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\ArchOsAdapter;
@@ -224,8 +226,8 @@ final class GuestOsResolverTest extends TestCase
 
         $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:23',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [new GuestAddress(4, '198.51.100.113', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
             dnsServers: ['1.1.1.1'],
         ));
@@ -240,8 +242,8 @@ final class GuestOsResolverTest extends TestCase
 
         $containerYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:23',
-            instanceType: 'container',
-            mode: 'routed',
+            instanceType: InstanceType::Container,
+            mode: NetworkMode::Routed,
             addresses: [new GuestAddress(4, '198.51.100.113', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
             dnsServers: [],
         ));
@@ -267,8 +269,8 @@ final class GuestOsResolverTest extends TestCase
 
         $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:20',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [new GuestAddress(4, '198.51.100.110', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
             dnsServers: ['1.1.1.1'],
         ));
@@ -283,8 +285,8 @@ final class GuestOsResolverTest extends TestCase
 
         $containerYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:20',
-            instanceType: 'container',
-            mode: 'routed',
+            instanceType: InstanceType::Container,
+            mode: NetworkMode::Routed,
             addresses: [new GuestAddress(4, '198.51.100.110', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
             dnsServers: [],
         ));
@@ -307,8 +309,8 @@ final class GuestOsResolverTest extends TestCase
 
         $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:21',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [new GuestAddress(4, '198.51.100.111', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
             dnsServers: ['1.1.1.1', '9.9.9.9'],
         ));
@@ -323,8 +325,8 @@ final class GuestOsResolverTest extends TestCase
 
         $containerYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:21',
-            instanceType: 'container',
-            mode: 'routed',
+            instanceType: InstanceType::Container,
+            mode: NetworkMode::Routed,
             addresses: [new GuestAddress(4, '198.51.100.111', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
             dnsServers: ['1.1.1.1'],
         ));
@@ -346,8 +348,8 @@ final class GuestOsResolverTest extends TestCase
 
         $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:22',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [new GuestAddress(4, '198.51.100.112', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
             dnsServers: ['1.1.1.1'],
         ));
@@ -362,8 +364,8 @@ final class GuestOsResolverTest extends TestCase
 
         $containerYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:22',
-            instanceType: 'container',
-            mode: 'routed',
+            instanceType: InstanceType::Container,
+            mode: NetworkMode::Routed,
             addresses: [new GuestAddress(4, '198.51.100.112', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
             dnsServers: [],
         ));
@@ -383,8 +385,8 @@ final class GuestOsResolverTest extends TestCase
 
         $routedYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:24',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [new GuestAddress(4, '198.51.100.114', 32, NetworkConstants::ROUTED_GUEST_GATEWAY, true)],
             dnsServers: ['1.1.1.1', '9.9.9.9'],
         ));
@@ -408,8 +410,8 @@ final class GuestOsResolverTest extends TestCase
 
         $subnetYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:24',
-            instanceType: 'virtual-machine',
-            mode: 'bridged',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Bridged,
             addresses: [new GuestAddress(4, '198.51.100.50', 24, '198.51.100.1', false)],
             dnsServers: ['1.1.1.1'],
         ));
@@ -430,7 +432,7 @@ final class GuestOsResolverTest extends TestCase
         ], $vtnet0Subnet['routes'] ?? null);
         $this->assertSame(['addresses' => ['1.1.1.1']], $vtnet0Subnet['nameservers'] ?? null);
 
-        $mergedFromNull = $adapter->mergeRoutedUserData(null, 'virtual-machine');
+        $mergedFromNull = $adapter->mergeRoutedUserData(null, InstanceType::VirtualMachine);
         $this->assertStringStartsWith("#cloud-config\n", $mergedFromNull);
         $parsedFromNull = Yaml::parse(substr($mergedFromNull, strlen("#cloud-config\n")));
         $this->assertIsArray($parsedFromNull);
@@ -440,7 +442,7 @@ final class GuestOsResolverTest extends TestCase
         $this->assertStringContainsString('defaultrouter="169.254.0.1"', (string) ($parsedFromNull['write_files'][0]['content'] ?? ''));
 
         $existingUserData = "#cloud-config\npackage_update: true\nwrite_files:\n  - path: /etc/motd\n    content: Welcome\n";
-        $mergedFromExisting = $adapter->mergeRoutedUserData($existingUserData, 'virtual-machine');
+        $mergedFromExisting = $adapter->mergeRoutedUserData($existingUserData, InstanceType::VirtualMachine);
         $this->assertStringStartsWith("#cloud-config\n", $mergedFromExisting);
         $parsedFromExisting = Yaml::parse(substr($mergedFromExisting, strlen("#cloud-config\n")));
         $this->assertIsArray($parsedFromExisting);
@@ -535,8 +537,8 @@ final class GuestOsResolverTest extends TestCase
         string $vmInterfaceName = 'eth0',
         bool $expectCloudInitDisk = false,
     ): void {
-        $this->assertSame($vmInterfaceName, $adapter->primaryInterfaceName('virtual-machine'));
-        $this->assertSame('eth0', $adapter->primaryInterfaceName('container'));
+        $this->assertSame($vmInterfaceName, $adapter->primaryInterfaceName(InstanceType::VirtualMachine));
+        $this->assertSame('eth0', $adapter->primaryInterfaceName(InstanceType::Container));
 
         $expectedVmDevices = [
             'agent' => [
@@ -551,13 +553,13 @@ final class GuestOsResolverTest extends TestCase
             ];
         }
 
-        $this->assertSame($expectedVmDevices, $adapter->extraDevices('virtual-machine'));
-        $this->assertSame([], $adapter->extraDevices('container'));
+        $this->assertSame($expectedVmDevices, $adapter->extraDevices(InstanceType::VirtualMachine));
+        $this->assertSame([], $adapter->extraDevices(InstanceType::Container));
 
         $expectedVmConfig = $expectSecureBootDisabled ? ['security.secureboot' => 'false'] : [];
-        $this->assertSame($expectedVmConfig, $adapter->extraInstanceConfig('virtual-machine'));
-        $this->assertSame([], $adapter->extraInstanceConfig('container'));
-        $this->assertArrayNotHasKey('migration.stateful', $adapter->extraInstanceConfig('virtual-machine'));
+        $this->assertSame($expectedVmConfig, $adapter->extraInstanceConfig(InstanceType::VirtualMachine));
+        $this->assertSame([], $adapter->extraInstanceConfig(InstanceType::Container));
+        $this->assertArrayNotHasKey('migration.stateful', $adapter->extraInstanceConfig(InstanceType::VirtualMachine));
     }
 
     public function test_resolve_known_returns_null_for_unknown_images_while_resolve_falls_back_to_ubuntu(): void

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\Hypervisor\GuestOs;
 
+use App\Enums\Network\NetworkMode;
+use App\Enums\Vm\InstanceType;
 use App\Services\Hypervisor\GuestOs\Adapters\AlpineOsAdapter;
 use App\ValueObjects\Hypervisor\GuestAddress;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
@@ -36,8 +38,8 @@ final class AlpineAdapterGoldenTest extends TestCase
     ): void {
         $spec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:23',
-            instanceType: $instanceType,
-            mode: $mode,
+            instanceType: InstanceType::from($instanceType),
+            mode: NetworkMode::from($mode),
             addresses: $addresses,
             dnsServers: $dnsServers,
         );
@@ -551,8 +553,8 @@ YAML,
         foreach (['virtual-machine', 'container'] as $instanceType) {
             $spec = new GuestNetworkSpec(
                 mac: '02:54:00:00:00:23',
-                instanceType: $instanceType,
-                mode: 'routed',
+                instanceType: InstanceType::from($instanceType),
+                mode: NetworkMode::Routed,
                 addresses: [],
                 dnsServers: ['1.1.1.1'],
             );
@@ -565,8 +567,8 @@ YAML,
     {
         $routedVmSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:23',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [new GuestAddress(4, '198.51.100.113', 32, '169.254.0.1', true)],
             dnsServers: ['1.1.1.1'],
         );
@@ -585,8 +587,8 @@ YAML,
 
         $subnetContainerSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:23',
-            instanceType: 'container',
-            mode: 'bridged',
+            instanceType: InstanceType::Container,
+            mode: NetworkMode::Bridged,
             addresses: [new GuestAddress(4, '192.0.2.50', 24, '192.0.2.1', false)],
             dnsServers: [],
         );
@@ -608,8 +610,8 @@ YAML,
     {
         $spec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:23',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [
                 new GuestAddress(4, '198.51.100.113', 32, null, true),
                 new GuestAddress(6, '2001:db8:100::20', 128, '   ', true),
@@ -650,8 +652,8 @@ YAML;
         foreach (['bridged', 'macvlan'] as $mode) {
             $spec = new GuestNetworkSpec(
                 mac: '02:54:00:00:00:23',
-                instanceType: 'container',
-                mode: $mode,
+                instanceType: InstanceType::Container,
+                mode: NetworkMode::from($mode),
                 addresses: [
                     new GuestAddress(4, '192.0.2.50', 24, null, false),
                     new GuestAddress(6, '2001:db8:200::50', 64, ' ', false),

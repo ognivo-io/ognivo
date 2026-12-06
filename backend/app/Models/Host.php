@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Audit\Auditable;
+use App\Casts\TolerantCapacitySourceCast;
+use App\Enums\Hypervisor\CapacitySource;
 use App\States\Host\HostState;
 use Database\Factories\HostFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -37,7 +39,7 @@ use Spatie\ModelStates\HasStates;
  * @property float $cpu_overcommit
  * @property float $ram_overcommit
  * @property float $disk_overcommit
- * @property string|null $capacity_source
+ * @property CapacitySource $capacity_source
  * @property Carbon|null $capacity_synced_at
  * @property Carbon|null $metrics_last_success_at
  * @property Carbon|null $metrics_last_error_at
@@ -168,7 +170,7 @@ final class Host extends Model
             'cpu_overcommit' => 'float',
             'ram_overcommit' => 'float',
             'disk_overcommit' => 'float',
-            'capacity_source' => 'string',
+            'capacity_source' => TolerantCapacitySourceCast::class,
             'capacity_synced_at' => 'datetime',
             'metrics_last_success_at' => 'datetime',
             'metrics_last_error_at' => 'datetime',
@@ -188,13 +190,15 @@ final class Host extends Model
     protected static function booted(): void
     {
         self::creating(function (Host $host): void {
-            if ($host->capacity_source === null || $host->capacity_source === '') {
+            $rawSource = $host->getAttributes()['capacity_source'] ?? null;
+
+            if ($rawSource === null || $rawSource === '') {
                 if (empty($host->total_cpu_cores) && empty($host->total_ram_mb) && empty($host->total_storage_gb)) {
                     if ($host->driver === 'fake' || (bool) app()->environment('local', 'testing')) {
                         $host->total_cpu_cores = 64;
                         $host->total_ram_mb = 131072;
                         $host->total_storage_gb = 4000;
-                        $host->capacity_source = 'discovered';
+                        $host->capacity_source = CapacitySource::Discovered;
                         $host->capacity_synced_at = Carbon::now();
 
                         return;
@@ -206,12 +210,12 @@ final class Host extends Model
                     && $host->total_storage_gb === 2000;
 
                 if ($isPlaceholder) {
-                    $host->capacity_source = 'unknown';
+                    $host->capacity_source = CapacitySource::Unknown;
                 } elseif ($host->total_cpu_cores > 0 || $host->total_ram_mb > 0 || $host->total_storage_gb > 0) {
-                    $host->capacity_source = 'discovered';
+                    $host->capacity_source = CapacitySource::Discovered;
                     $host->capacity_synced_at ??= Carbon::now();
                 } else {
-                    $host->capacity_source = 'unknown';
+                    $host->capacity_source = CapacitySource::Unknown;
                 }
             }
         });

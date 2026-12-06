@@ -145,7 +145,7 @@ final class VpsPlanChangeValidator
         $profileMatchesActual = (int) $vm->cpu_cores === (int) $targetVersion->cpu_cores
             && (int) $vm->ram_mb === (int) $targetVersion->ram_mb
             && (int) $vm->disk_gb === (int) $targetVersion->disk_gb
-            && (string) $vm->instance_type === (string) $targetVersion->instance_type
+            && $vm->instance_type === $targetVersion->instance_type
             && $vm->net_download_mbps === $targetVersion->net_download_mbps
             && $vm->net_upload_mbps === $targetVersion->net_upload_mbps;
 
@@ -158,7 +158,7 @@ final class VpsPlanChangeValidator
         }
 
         // 6. Instance type compatibility
-        $instanceTypeMismatch = (string) $targetVersion->instance_type !== (string) $vm->instance_type;
+        $instanceTypeMismatch = $targetVersion->instance_type !== $vm->instance_type;
         if ($instanceTypeMismatch) {
             $blockingReasons[] = [
                 'code' => 'INSTANCE_TYPE_MISMATCH',
@@ -203,7 +203,7 @@ final class VpsPlanChangeValidator
             cpuCores: (int) $targetVersion->cpu_cores,
             ramMb: (int) $targetVersion->ram_mb,
             diskGb: (int) $targetVersion->disk_gb,
-            instanceType: (string) $targetVersion->instance_type,
+            instanceType: $targetVersion->instance_type->value,
             network: $targetNetwork,
         );
 
@@ -232,10 +232,10 @@ final class VpsPlanChangeValidator
                 : null;
 
             // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
-            if ($pool !== null && in_array($pool->network_mode, ['manual', 'macvlan'], true)) {
+            if ($pool !== null && ! $pool->network_mode->supportsBandwidthLimits()) {
                 $blockingReasons[] = [
                     'code' => 'NETWORK_LIMIT_NOT_SUPPORTED_MODE',
-                    'message' => sprintf('Network bandwidth limits are not supported when the instance uses a %s-mode IP pool.', $pool->network_mode),
+                    'message' => sprintf('Network bandwidth limits are not supported when the instance uses a %s-mode IP pool.', $pool->network_mode->value),
                 ];
             }
         }

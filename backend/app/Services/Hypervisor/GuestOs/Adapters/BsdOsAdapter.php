@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Adapters;
 
+use App\Enums\Vm\InstanceType;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
@@ -29,18 +30,18 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
     }
 
     #[Override]
-    public function primaryInterfaceName(string $instanceType): string
+    public function primaryInterfaceName(InstanceType $instanceType): string
     {
-        return $instanceType === 'virtual-machine' ? 'vtnet0' : 'eth0';
+        return $instanceType->isVirtualMachine() ? 'vtnet0' : 'eth0';
     }
 
     /**
      * @return array<string, string>
      */
     #[Override]
-    public function extraInstanceConfig(string $instanceType): array
+    public function extraInstanceConfig(InstanceType $instanceType): array
     {
-        if ($instanceType === 'virtual-machine') {
+        if ($instanceType->isVirtualMachine()) {
             return ['security.secureboot' => 'false'];
         }
 
@@ -51,9 +52,9 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
      * @return array<string, array<string, string>>
      */
     #[Override]
-    public function extraDevices(string $instanceType): array
+    public function extraDevices(InstanceType $instanceType): array
     {
-        if ($instanceType === 'virtual-machine') {
+        if ($instanceType->isVirtualMachine()) {
             return [
                 'agent' => [
                     'type' => 'disk',
@@ -91,7 +92,7 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
                 $hasIpv6 = true;
             }
 
-            if ($spec->mode === 'routed') {
+            if ($spec->mode->isRouted()) {
                 if ($address->family === 4) {
                     array_push($routes, ...$this->routedIpv4Routes());
                 } else {
@@ -142,7 +143,7 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
     #[Override]
     public function buildVendorData(
         ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
+        InstanceType $instanceType = InstanceType::VirtualMachine,
     ): ?string {
         return null;
     }
@@ -197,7 +198,7 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
     #[Override]
     public function mergeRoutedUserData(
         ?string $userData,
-        string $instanceType = 'virtual-machine',
+        InstanceType $instanceType = InstanceType::VirtualMachine,
         ?string $ipv6Address = null,
         int $ipv6Prefix = 128,
     ): string {
@@ -300,7 +301,7 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
         array $addresses,
         array $routes,
         ?array $dnsServers,
-        string $instanceType,
+        InstanceType $instanceType,
         ?string $gateway4 = null,
         bool $disableAcceptRa = false,
     ): string {

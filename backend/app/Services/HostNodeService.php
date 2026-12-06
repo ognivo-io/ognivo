@@ -12,6 +12,7 @@ use App\Audit\AuditRedactor;
 use App\DTO\Host\CreateHostDTO;
 use App\DTO\Host\HostResourcesDTO;
 use App\DTO\Host\UpdateHostDTO;
+use App\Enums\Hypervisor\CapacitySource;
 use App\Events\Host\HostMaintenanceEntered;
 use App\Events\Host\HostMaintenanceExited;
 use App\Events\Host\HostRegistered;
@@ -189,7 +190,7 @@ final class HostNodeService
                 'cpu_overcommit' => $dto->cpuOvercommit,
                 'ram_overcommit' => $dto->ramOvercommit,
                 'disk_overcommit' => $dto->diskOvercommit,
-                'capacity_source' => $hasManualCapacity ? 'manual' : 'unknown',
+                'capacity_source' => $hasManualCapacity ? CapacitySource::Manual : CapacitySource::Unknown,
                 'settings' => $dto->settings,
                 'auto_attach_images' => $dto->autoAttachImages,
             ]);
@@ -299,7 +300,7 @@ final class HostNodeService
                 Cast::int($attributes['total_storage_gb']),
             );
 
-            $attributes['capacity_source'] = 'manual';
+            $attributes['capacity_source'] = CapacitySource::Manual;
         }
 
         if ($dto->images === null) {
@@ -439,7 +440,7 @@ final class HostNodeService
      */
     public function syncHostResources(Host $host, bool $force = false): Host
     {
-        if (! $force && $host->capacity_source === 'manual') {
+        if (! $force && $host->capacity_source->isManual()) {
             return $host;
         }
 
@@ -451,7 +452,7 @@ final class HostNodeService
             'total_cpu_cores' => $resources->cpuCores,
             'total_ram_mb' => $resources->ramMb,
             'total_storage_gb' => $resources->storageGb,
-            'capacity_source' => 'discovered',
+            'capacity_source' => CapacitySource::Discovered,
             'capacity_synced_at' => now(),
         ]);
 
@@ -469,7 +470,7 @@ final class HostNodeService
                 'total_cpu_cores' => $resources->cpuCores,
                 'total_ram_mb' => $resources->ramMb,
                 'total_storage_gb' => $resources->storageGb,
-                'capacity_source' => 'discovered',
+                'capacity_source' => CapacitySource::Discovered->value,
             ],
         ));
 
@@ -526,7 +527,7 @@ final class HostNodeService
     private function resolvePhysicalCapacityBaseline(Host $host): ?HostResourcesDTO
     {
         $fallbackDiscovered = $host->exists
-            && $host->capacity_source === 'discovered'
+            && $host->capacity_source->isDiscovered()
             && $host->total_cpu_cores > 0
             && $host->total_ram_mb > 0
             && $host->total_storage_gb > 0

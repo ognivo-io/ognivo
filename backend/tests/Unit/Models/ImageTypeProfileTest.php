@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\Image\CapabilitiesSource;
 use App\Enums\Image\SshServerMode;
+use App\Enums\Vm\InstanceType;
 use App\Models\Image;
 use App\Models\ImageTypeProfile;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -33,7 +34,7 @@ it('casts enums, booleans, integer, and json metadata on image type profiles', f
     assert($fresh instanceof ImageTypeProfile);
 
     expect($fresh->image_id)->toBe($image->id)
-        ->and($fresh->instance_type)->toBe('virtual-machine')
+        ->and($fresh->instance_type)->toBe(InstanceType::VirtualMachine)
         ->and($fresh->has_cloud_init)->toBeTrue()
         ->and($fresh->cloud_init_alias_override)->toBe('ubuntu/24.04/cloud')
         ->and($fresh->has_agent)->toBeTrue()
@@ -68,9 +69,9 @@ it('resolves profiles and normalizes vm alias in Image::profileForType', functio
     $missingProfile = $image->profileForType('unknown-type');
 
     expect($containerProfile)->not->toBeNull()
-        ->and($containerProfile?->instance_type)->toBe('container')
+        ->and($containerProfile?->instance_type)->toBe(InstanceType::Container)
         ->and($vmProfile)->not->toBeNull()
-        ->and($vmProfile?->instance_type)->toBe('virtual-machine')
+        ->and($vmProfile?->instance_type)->toBe(InstanceType::VirtualMachine)
         ->and($vmProfile?->default_user)->toBe('ubuntu')
         ->and($vmAliasProfile?->is($vmProfile))->toBeTrue()
         ->and($missingProfile)->toBeNull();
@@ -78,8 +79,8 @@ it('resolves profiles and normalizes vm alias in Image::profileForType', functio
     // Eager-loaded relation path
     $eagerImage = Image::with('profiles')->findOrFail($image->id);
     expect($eagerImage->relationLoaded('profiles'))->toBeTrue()
-        ->and($eagerImage->profileForType('container')?->instance_type)->toBe('container')
-        ->and($eagerImage->profileForType('vm')?->instance_type)->toBe('virtual-machine')
+        ->and($eagerImage->profileForType('container')?->instance_type)->toBe(InstanceType::Container)
+        ->and($eagerImage->profileForType('vm')?->instance_type)->toBe(InstanceType::VirtualMachine)
         ->and($eagerImage->profileForType('missing'))->toBeNull();
 });
 

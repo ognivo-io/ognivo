@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor;
 
+use App\Enums\Image\OsType;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\ValueObjects\Image\RemoteImageValidationResult;
 use Illuminate\Http\Client\Response;
@@ -74,7 +75,7 @@ final class RemoteImageValidatorService
         string $source,
         string $imageName,
         string $protocol = 'simplestreams',
-        ?string $osType = null,
+        OsType|string|null $osType = null,
     ): RemoteImageValidationResult {
         $cleanAlias = $this->normalizeAlias($imageName);
 

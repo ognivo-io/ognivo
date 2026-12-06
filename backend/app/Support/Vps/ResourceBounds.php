@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Support\Vps;
 
+use App\Enums\Vm\InstanceType;
+
 /**
  * Single source of truth for VPS resource bounds and supported instance types.
  */
@@ -34,5 +36,8 @@ final class ResourceBounds
      *
      * @var list<string>
      */
-    public const array INSTANCE_TYPES = ['virtual-machine', 'container'];
+    public const array INSTANCE_TYPES = [
+        InstanceType::VirtualMachine->value,
+        InstanceType::Container->value,
+    ];
 }

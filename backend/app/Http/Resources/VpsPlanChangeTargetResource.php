@@ -56,7 +56,7 @@ final class VpsPlanChangeTargetResource extends JsonResource
                 'cpu_cores' => $version->cpu_cores,
                 'ram_mb' => $version->ram_mb,
                 'disk_gb' => $version->disk_gb,
-                'instance_type' => $version->instance_type,
+                'instance_type' => $version->instance_type->value,
                 'net_download_mbps' => $version->net_download_mbps,
                 'net_upload_mbps' => $version->net_upload_mbps,
             ] : null,

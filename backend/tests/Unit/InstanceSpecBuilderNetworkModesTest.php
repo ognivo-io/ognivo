@@ -7,6 +7,7 @@ namespace Tests\Unit;
 use App\Enums\Image\CapabilitiesSource;
 use App\Enums\Image\SshServerMode;
 use App\Enums\NetworkStatus;
+use App\Enums\Vm\InstanceType;
 use App\Models\Host;
 use App\Models\Image;
 use App\Models\ImageTypeProfile;
@@ -65,7 +66,7 @@ final class InstanceSpecBuilderNetworkModesTest extends TestCase
      * @return array{0: VirtualMachine, 1: IpAllocation}
      */
     private function createWorkload(
-        string $instanceType,
+        InstanceType $instanceType,
         string $networkMode,
         string $parentInterface,
         string $cidr,
@@ -76,7 +77,7 @@ final class InstanceSpecBuilderNetworkModesTest extends TestCase
     ): array {
         $pool = IpPool::create([
             'host_id' => $this->host->id,
-            'name' => sprintf('Pool-%s-%s-%s', $networkMode, $instanceType, uniqid()),
+            'name' => sprintf('Pool-%s-%s-%s', $networkMode, $instanceType->value, uniqid()),
             'cidr' => $cidr,
             'first_usable' => $ip,
             'last_usable' => $ip,
@@ -118,7 +119,7 @@ final class InstanceSpecBuilderNetworkModesTest extends TestCase
     public function test_bridged_container_spec_with_custom_prefix_gateway_and_default_dns(): void
     {
         [$vm, $allocation] = $this->createWorkload(
-            instanceType: 'container',
+            instanceType: InstanceType::Container,
             networkMode: 'bridged',
             parentInterface: 'incusbr0',
             cidr: '198.51.100.0/25',
@@ -170,7 +171,7 @@ YAML;
     public function test_bridged_virtual_machine_spec_with_custom_dns(): void
     {
         [$vm, $allocation] = $this->createWorkload(
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             networkMode: 'bridged',
             parentInterface: 'br0',
             cidr: '203.0.113.0/26',
@@ -220,7 +221,7 @@ YAML;
     public function test_macvlan_container_spec_without_gateway_omits_routes_block(): void
     {
         [$vm, $allocation] = $this->createWorkload(
-            instanceType: 'container',
+            instanceType: InstanceType::Container,
             networkMode: 'macvlan',
             parentInterface: 'eno1',
             cidr: '198.51.100.0/24',
@@ -263,7 +264,7 @@ YAML;
     public function test_macvlan_virtual_machine_spec_with_gateway_and_empty_dns_uses_defaults(): void
     {
         [$vm, $allocation] = $this->createWorkload(
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             networkMode: 'macvlan',
             parentInterface: 'bond0.100',
             cidr: '203.0.113.128/25',
@@ -313,7 +314,7 @@ YAML;
     public function test_routed_container_has_ipv4_address_and_exact_link_local_netplan_yaml(): void
     {
         [$vm, $allocation] = $this->createWorkload(
-            instanceType: 'container',
+            instanceType: InstanceType::Container,
             networkMode: 'routed',
             parentInterface: 'eth0',
             cidr: '198.51.100.0/24',
@@ -361,7 +362,7 @@ YAML;
     public function test_routed_virtual_machine_has_ipv4_address_and_exact_link_local_netplan_yaml(): void
     {
         [$vm, $allocation] = $this->createWorkload(
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             networkMode: 'routed',
             parentInterface: 'bond0',
             cidr: '203.0.113.0/24',
@@ -423,7 +424,7 @@ YAML;
             ]
         );
 
-        foreach (['virtual-machine', 'container'] as $instanceType) {
+        foreach (InstanceType::cases() as $instanceType) {
             [$vm, $allocation] = $this->createWorkload(
                 instanceType: $instanceType,
                 networkMode: 'manual',
@@ -436,10 +437,10 @@ YAML;
 
             $spec = $this->builder->build($vm, $allocation, 'default', ['eno1']);
 
-            $this->assertSame($instanceType, $spec['type']);
+            $this->assertSame($instanceType->value, $spec['type']);
             $this->assertArrayNotHasKey('eth0', $spec['devices']);
             $this->assertArrayHasKey('root', $spec['devices']);
-            if ($instanceType === 'virtual-machine') {
+            if ($instanceType->isVirtualMachine()) {
                 $this->assertSame([
                     'type' => 'disk',
                     'source' => 'agent:config',
@@ -535,7 +536,7 @@ YAML), Yaml::parse($routedYaml));
             prefix: 24,
             gateway: '10.10.20.1',
             dnsServers: ['1.1.1.1'],
-            instanceType: 'container',
+            instanceType: InstanceType::Container,
         );
 
         $this->assertSame(Yaml::parse(<<<'YAML'
@@ -557,7 +558,7 @@ YAML), Yaml::parse($containerSubnetYaml));
             macAddress: '02:54:00:00:00:14',
             ipAddress: '198.51.100.100',
             dnsServers: ['9.9.9.9'],
-            instanceType: 'container',
+            instanceType: InstanceType::Container,
         );
 
         $this->assertSame(Yaml::parse(<<<'YAML'
@@ -583,7 +584,7 @@ YAML), Yaml::parse($containerRoutedYaml));
             macAddress: '02:54:00:00:00:20',
             ipAddress: '198.51.100.110',
             dnsServers: ['1.1.1.1'],
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             imageName: 'ubuntu/24.04',
         );
 
@@ -611,7 +612,7 @@ YAML), Yaml::parse($ubuntuYaml));
                 macAddress: '02:54:00:00:00:21',
                 ipAddress: '198.51.100.111',
                 dnsServers: ['1.1.1.1'],
-                instanceType: 'virtual-machine',
+                instanceType: InstanceType::VirtualMachine,
                 imageName: $debianImage,
             );
 
@@ -640,7 +641,7 @@ YAML), Yaml::parse($debianYaml));
                 macAddress: '02:54:00:00:00:22',
                 ipAddress: '198.51.100.112',
                 dnsServers: ['1.1.1.1'],
-                instanceType: 'virtual-machine',
+                instanceType: InstanceType::VirtualMachine,
                 imageName: $rhelImage,
             );
 
@@ -668,7 +669,7 @@ YAML), Yaml::parse($rhelYaml));
     {
         foreach (['bridged', 'macvlan', 'routed'] as $mode) {
             [$vm, $allocation] = $this->createWorkload(
-                instanceType: 'virtual-machine',
+                instanceType: InstanceType::VirtualMachine,
                 networkMode: $mode,
                 parentInterface: '',
                 cidr: '10.88.0.0/24',
@@ -690,7 +691,7 @@ YAML), Yaml::parse($rhelYaml));
     public function test_missing_parent_interface_on_host_throws_domain_exception_naming_interface_mode_and_available(): void
     {
         [$vm, $allocation] = $this->createWorkload(
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             networkMode: 'bridged',
             parentInterface: 'br-missing',
             cidr: '10.77.0.0/24',
