@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Vm\ProvisionInstanceAction;
 use App\Audit\AuditContext;
+use App\DTO\Vm\CreateVmDTO;
 use App\Models\Host;
 use App\Models\IpPool;
 use App\Models\User;
@@ -13,7 +15,6 @@ use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\VmLifecycleService;
-use App\Services\VmProvisioningService;
 use App\Services\VmReconciliationService;
 use App\States\Vm\Provisioning;
 use App\States\Vm\Running;
@@ -104,9 +105,9 @@ final class AuditVmCoverageTest extends TestCase
 
     public function test_vm_create_requested_audited_without_cloud_init(): void
     {
-        $provisioningService = app(VmProvisioningService::class);
+        $provisioningService = app(ProvisionInstanceAction::class);
 
-        $vm = $provisioningService->provision($this->tenant, [
+        $vm = $provisioningService->handle($this->tenant, CreateVmDTO::fromArray([
             'name' => 'audit-test-vm',
             'cpu_cores' => 2,
             'ram_mb' => 2048,
@@ -117,7 +118,7 @@ final class AuditVmCoverageTest extends TestCase
             'cloud_init' => [
                 'user-data' => '#cloud-config\npassword: secret-password-here',
             ],
-        ]);
+        ]))->instance;
 
         $row = $this->assertAuditRow(
             action: 'vm.create.requested',

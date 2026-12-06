@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Networking;
 
+use App\Actions\Vm\ProvisionInstanceAction;
+use App\DTO\Vm\CreateVmDTO;
 use App\Enums\IpAllocationStatus;
+use App\Enums\Network\NetworkMode;
 use App\Enums\NetworkStatus;
 use App\Http\Resources\VirtualMachineResource;
 use App\Models\Host;
@@ -20,7 +23,6 @@ use App\Services\HostSelector;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Hypervisor\NicDeviceBuilder;
-use App\Services\VmProvisioningService;
 use App\Services\Vps\VpsPlanChangeValidator;
 use App\Services\Vps\VpsPlanVersionService;
 use App\States\Vm\Running as VmRunning;
@@ -157,7 +159,7 @@ final class MacvlanBandwidthLimitsTest extends TestCase
         $builder = new NicDeviceBuilder;
 
         $withoutLimits = $builder->build(
-            networkMode: 'macvlan',
+            networkMode: NetworkMode::Macvlan,
             parentInterface: 'eno1',
             ipv4: '198.51.100.15',
             macAddress: '02:54:c6:33:64:0f',
@@ -179,7 +181,7 @@ final class MacvlanBandwidthLimitsTest extends TestCase
         ] as $limits) {
             try {
                 $builder->build(
-                    networkMode: 'macvlan',
+                    networkMode: NetworkMode::Macvlan,
                     parentInterface: 'eno1',
                     ipv4: '198.51.100.15',
                     macAddress: '02:54:c6:33:64:0f',
@@ -246,15 +248,15 @@ final class MacvlanBandwidthLimitsTest extends TestCase
             'net_upload_mbps' => 100,
         ]);
 
-        $service = app(VmProvisioningService::class);
+        $service = app(ProvisionInstanceAction::class);
 
         // Auto host selection
         try {
-            $service->provision($this->user, [
+            $service->handle($this->user, CreateVmDTO::fromArray([
                 'name' => 'macvlan-limited-auto',
                 'vps_plan_id' => $limitedPlan->id,
                 'os_image' => $this->image->name,
-            ]);
+            ]))->instance;
             $this->fail('Expected NETWORK_LIMIT_NOT_SUPPORTED_MODE during auto host selection.');
         } catch (ValidationException $e) {
             $this->assertNotNull($e->response);
@@ -265,12 +267,12 @@ final class MacvlanBandwidthLimitsTest extends TestCase
 
         // Explicit host_id selection
         try {
-            $service->provision($this->user, [
+            $service->handle($this->user, CreateVmDTO::fromArray([
                 'name' => 'macvlan-limited-explicit',
                 'host_id' => $macvlanHost->id,
                 'vps_plan_id' => $limitedPlan->id,
                 'os_image' => $this->image->name,
-            ]);
+            ]))->instance;
             $this->fail('Expected NETWORK_LIMIT_NOT_SUPPORTED_MODE during explicit host selection.');
         } catch (ValidationException $e) {
             $this->assertNotNull($e->response);
@@ -285,12 +287,12 @@ final class MacvlanBandwidthLimitsTest extends TestCase
             'net_upload_mbps' => null,
         ]);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'macvlan-unlimited-ok',
             'host_id' => $macvlanHost->id,
             'vps_plan_id' => $unlimitedPlan->id,
             'os_image' => $this->image->name,
-        ]);
+        ]))->instance;
 
         $this->assertSame($macvlanHost->id, $vm->host_id);
         $this->assertNull($vm->net_download_mbps);

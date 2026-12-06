@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Vm\ProvisionInstanceAction;
 use App\Audit\AuditAction;
 use App\Contracts\Data\VpsPlanChangeAuthorizationRequest;
 use App\Contracts\Data\VpsPlanChangeAuthorizationResult;
@@ -9,6 +10,7 @@ use App\Contracts\Data\VpsProvisioningAuthorizationRequest;
 use App\Contracts\Data\VpsProvisioningAuthorizationResult;
 use App\Contracts\VpsPlanChangeAuthorizerInterface;
 use App\Contracts\VpsProvisioningAuthorizerInterface;
+use App\DTO\Vm\CreateVmDTO;
 use App\Enums\IpAllocationStatus;
 use App\Enums\Vps\VpsAuthorizationStatus;
 use App\Events\Vps\VpsPlanChangeFailed;
@@ -26,7 +28,6 @@ use App\Models\VpsPlanChange;
 use App\Models\VpsPlanVersion;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\VmProvisioningService;
 use App\Services\Vps\AllowAllVpsPlanChangeAuthorizer;
 use App\Services\Vps\AllowAllVpsProvisioningAuthorizer;
 use App\Services\Vps\VpsPlanChangeService;
@@ -180,7 +181,7 @@ function setupAuthorizerTestEnvironment(): array
         cpuCores: (int) $vm->cpu_cores,
         ramMb: (int) $vm->ram_mb,
         diskGb: (int) $vm->disk_gb,
-        instanceType: (string) $vm->instance_type,
+        instanceType: $vm->instance_type->value,
         network: new NetworkLimitsSpec($vm->net_download_mbps, $vm->net_upload_mbps),
     ));
 
@@ -227,22 +228,22 @@ it('invokes VpsProvisioningAuthorizerInterface outside transaction and allows pr
         };
     });
 
-    $service = app(VmProvisioningService::class);
+    $service = app(ProvisionInstanceAction::class);
     $baselineTxLevel = DB::transactionLevel();
 
-    $customerVm = $service->provision($env['user'], [
+    $customerVm = $service->handle($env['user'], CreateVmDTO::fromArray([
         'name' => 'cust-plan-vm',
         'os_image' => 'ubuntu/24.04',
         'host_id' => $env['host']->id,
         'vps_plan_id' => $env['plan']->id,
-    ]);
+    ]))->instance;
 
-    $adminVm = $service->provision($env['admin'], [
+    $adminVm = $service->handle($env['admin'], CreateVmDTO::fromArray([
         'name' => 'admin-plan-vm',
         'os_image' => 'ubuntu/24.04',
         'host_id' => $env['host']->id,
         'vps_plan_id' => $env['plan']->id,
-    ]);
+    ]))->instance;
 
     expect($customerVm->vps_plan_version_id)->toBe($env['toVersion']->id)
         ->and($adminVm->vps_plan_version_id)->toBe($env['toVersion']->id)
@@ -289,16 +290,16 @@ it('rejects synchronous provisioning when authorizer returns denied or pending',
         }
     });
 
-    $service = app(VmProvisioningService::class);
+    $service = app(ProvisionInstanceAction::class);
     $initialVmCount = VirtualMachine::query()->count();
 
     try {
-        $service->provision($env['user'], [
+        $service->handle($env['user'], CreateVmDTO::fromArray([
             'name' => 'denied-vm',
             'os_image' => 'ubuntu/24.04',
             'host_id' => $env['host']->id,
             'vps_plan_id' => $env['plan']->id,
-        ]);
+        ]))->instance;
         $this->fail('Expected ValidationException when provisioning authorizer rejects.');
     } catch (ValidationException $e) {
         $payload = $e->response?->getData(true);
@@ -335,16 +336,16 @@ it('throws 503 EXTENSION_AUTHORIZATION_UNAVAILABLE when provisioning authorizer 
         }
     });
 
-    $service = app(VmProvisioningService::class);
+    $service = app(ProvisionInstanceAction::class);
     $initialVmCount = VirtualMachine::query()->count();
 
     try {
-        $service->provision($env['user'], [
+        $service->handle($env['user'], CreateVmDTO::fromArray([
             'name' => 'timeout-vm',
             'os_image' => 'ubuntu/24.04',
             'host_id' => $env['host']->id,
             'vps_plan_id' => $env['plan']->id,
-        ]);
+        ]))->instance;
         $this->fail('Expected 503 HttpException when provisioning authorizer is unavailable.');
     } catch (HttpException $e) {
         expect($e->getStatusCode())->toBe(503)

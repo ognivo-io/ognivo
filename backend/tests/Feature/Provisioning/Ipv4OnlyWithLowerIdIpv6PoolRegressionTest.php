@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Provisioning;
 
+use App\Actions\Vm\ProvisionInstanceAction;
+use App\DTO\Vm\CreateVmDTO;
 use App\Enums\IpAllocationStatus;
 use App\Models\Host;
 use App\Models\Image;
@@ -14,7 +16,6 @@ use App\Models\UserQuota;
 use App\Services\HostSelector;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\VmProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
@@ -126,17 +127,17 @@ final class Ipv4OnlyWithLowerIdIpv6PoolRegressionTest extends TestCase
 
         $this->assertLessThan($poolB->id, $poolA->id);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'ipv4-only-vm',
             'cpu_cores' => 2,
             'ram_mb' => 2048,
             'disk_gb' => 20,
             'os_image' => 'ubuntu/24.04',
             'instance_type' => 'virtual-machine',
-        ]);
+        ]))->instance;
 
         $vm->refresh();
 
@@ -188,18 +189,18 @@ final class Ipv4OnlyWithLowerIdIpv6PoolRegressionTest extends TestCase
 
         $this->assertNull($selected);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
         $this->expectException(ValidationException::class);
 
-        $service->provision($this->user, [
+        $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'ipv4-only-should-fail',
             'cpu_cores' => 2,
             'ram_mb' => 2048,
             'disk_gb' => 20,
             'os_image' => 'ubuntu/24.04',
             'instance_type' => 'virtual-machine',
-        ]);
+        ]))->instance;
     }
 }

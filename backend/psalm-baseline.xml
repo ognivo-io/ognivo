@@ -122,7 +122,6 @@
   <file src="app/Http/Resources/IpPoolResource.php">
     <DocblockTypeContradiction>
       <code><![CDATA[$pool->subnet]]></code>
-      <code><![CDATA['routed']]></code>
       <code><![CDATA[300]]></code>
       <code><![CDATA[null]]></code>
     </DocblockTypeContradiction>
@@ -133,7 +132,6 @@
       <code><![CDATA[$pool->cidr]]></code>
       <code><![CDATA[$pool->cooldown_seconds]]></code>
       <code><![CDATA[$pool->host !== null]]></code>
-      <code><![CDATA[$pool->network_mode]]></code>
     </RedundantConditionGivenDocblockType>
     <TypeDoesNotContainType>
       <code><![CDATA[new TenantHostResource($pool->host)]]></code>
@@ -308,14 +306,6 @@
       <code><![CDATA[(int) (2 ** $retryCount)]]></code>
     </RedundantCast>
   </file>
-  <file src="app/Services/IpManagementService.php">
-    <PossiblyUndefinedMethod>
-      <code><![CDATA[body]]></code>
-      <code><![CDATA[json]]></code>
-      <code><![CDATA[status]]></code>
-      <code><![CDATA[successful]]></code>
-    </PossiblyUndefinedMethod>
-  </file>
   <file src="app/Services/SystemOverviewService.php">
     <PossiblyInvalidCast>
       <code><![CDATA[__('messages.admin.smtp_disabled')]]></code>
@@ -354,9 +344,6 @@
       <code><![CDATA[$e->response]]></code>
       <code><![CDATA['default']]></code>
     </DocblockTypeContradiction>
-    <PossiblyNullReference>
-      <code><![CDATA[releaseIp]]></code>
-    </PossiblyNullReference>
     <RedundantConditionGivenDocblockType>
       <code><![CDATA[$e->response?->status()]]></code>
       <code><![CDATA[$vm->incus_project]]></code>

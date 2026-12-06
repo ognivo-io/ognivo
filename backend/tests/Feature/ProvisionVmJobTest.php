@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Ipam\AllocateIpAction;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
 use App\Enums\Vm\AccessMethod;
@@ -22,7 +23,6 @@ use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Hypervisor\InstanceSpecBuilder;
-use App\Services\IpManagementService;
 use App\States\Vm\Failed;
 use App\States\Vm\Running;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -110,7 +110,7 @@ final class ProvisionVmJobTest extends TestCase
             'os_image' => 'ubuntu/24.04',
         ]);
 
-        $allocation = app(IpManagementService::class)->allocateIp($this->pool, $vm, $this->user);
+        $allocation = app(AllocateIpAction::class)->handle($this->pool, $vm, $this->user);
 
         return [$vm, $allocation];
     }
@@ -370,7 +370,7 @@ final class ProvisionVmJobTest extends TestCase
             'os_image' => 'ubuntu/24.04',
         ]);
 
-        $allocation = app(IpManagementService::class)->allocateIp($badPool, $vm, $this->user);
+        $allocation = app(AllocateIpAction::class)->handle($badPool, $vm, $this->user);
 
         $this->driver->setInstanceStatus($vm, 'Unknown');
         $this->driver->setActionCallback('createInstance', function (VirtualMachine $targetVm): bool {

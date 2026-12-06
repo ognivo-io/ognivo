@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Ipam\EmergencyReleaseAction;
+use App\Actions\Ipam\ReleaseIpAction;
 use App\Audit\AuditAction;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
@@ -17,7 +19,6 @@ use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\IpManagementService;
 use App\Services\UserService;
 use App\Services\VmLifecycleService;
 use App\States\User\Deleting as UserDeleting;
@@ -494,7 +495,7 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         });
 
         $job = new DeleteUserWorkloadsJob($this->customer);
-        $job->handle(app(VmLifecycleService::class), app(HypervisorManager::class), app(IpManagementService::class));
+        $job->handle(app(VmLifecycleService::class), app(HypervisorManager::class), app(ReleaseIpAction::class), app(EmergencyReleaseAction::class));
 
         $this->assertSame(NetworkStatus::Unassigned, $observedVmNetworkStatus);
         $this->assertNull($observedIpv4);

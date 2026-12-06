@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Provisioning;
 
+use App\Actions\Ipam\AllocateIpAction;
+use App\Actions\Ipam\EmergencyReleaseAction;
+use App\Actions\Ipam\ReleaseIpAction;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
 use App\Jobs\DeleteUserWorkloadsJob;
@@ -19,12 +22,12 @@ use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\IpManagementService;
 use App\Services\ProvisioningCompensator;
 use App\Services\VmLifecycleService;
 use App\States\Vm\Failed;
 use App\States\Vm\Provisioning;
 use App\States\Vm\Running;
+use App\Support\Network\MacAddressGenerator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Spatie\Permission\Models\Role;
@@ -149,11 +152,11 @@ final class DualStackReleaseAndCompensationTest extends TestCase
             'os_image' => 'ubuntu/24.04',
         ]);
 
-        /** @var IpManagementService $ipService */
-        $ipService = app(IpManagementService::class);
-        $mac = $ipService->generateMacAddress();
-        $v4Alloc = $ipService->allocateIp($this->v4Pool, $vm, $this->user, $mac);
-        $v6Alloc = $ipService->allocateIp($this->v6Pool, $vm, $this->user, $mac);
+        /** @var AllocateIpAction $allocateIp */
+        $allocateIp = app(AllocateIpAction::class);
+        $mac = app(MacAddressGenerator::class)->generate();
+        $v4Alloc = $allocateIp->handle($this->v4Pool, $vm, $this->user, $mac);
+        $v6Alloc = $allocateIp->handle($this->v6Pool, $vm, $this->user, $mac);
 
         $vm->refresh();
 
@@ -164,9 +167,7 @@ final class DualStackReleaseAndCompensationTest extends TestCase
     {
         [$vm, $v4Alloc, $v6Alloc] = $this->createDualStackVm();
 
-        /** @var IpManagementService $ipService */
-        $ipService = app(IpManagementService::class);
-        $ipService->releaseIp($vm);
+        app(ReleaseIpAction::class)->handle($vm);
 
         $v4Alloc->refresh();
         $v6Alloc->refresh();
@@ -185,12 +186,12 @@ final class DualStackReleaseAndCompensationTest extends TestCase
 
     public function test_emergency_release_allocation_clears_only_matching_family(): void
     {
-        /** @var IpManagementService $ipService */
-        $ipService = app(IpManagementService::class);
+        /** @var EmergencyReleaseAction $emergencyRelease */
+        $emergencyRelease = app(EmergencyReleaseAction::class);
 
         // 1. Releasing IPv6 leaves IPv4 intact
         [$vm1, $v4Alloc1, $v6Alloc1] = $this->createDualStackVm();
-        $ipService->emergencyReleaseAllocation($v6Alloc1);
+        $emergencyRelease->handle($v6Alloc1);
 
         $vm1->refresh();
         $v4Alloc1->refresh();
@@ -208,7 +209,7 @@ final class DualStackReleaseAndCompensationTest extends TestCase
 
         // 2. Releasing IPv4 leaves IPv6 intact
         [$vm2, $v4Alloc2, $v6Alloc2] = $this->createDualStackVm();
-        $ipService->emergencyReleaseAllocation($v4Alloc2);
+        $emergencyRelease->handle($v4Alloc2);
 
         $vm2->refresh();
         $v4Alloc2->refresh();
@@ -298,7 +299,8 @@ final class DualStackReleaseAndCompensationTest extends TestCase
         $job->handle(
             app(VmLifecycleService::class),
             app(HypervisorManager::class),
-            app(IpManagementService::class),
+            app(ReleaseIpAction::class),
+            app(EmergencyReleaseAction::class),
         );
 
         $this->assertDatabaseMissing('users', ['id' => $this->user->id]);

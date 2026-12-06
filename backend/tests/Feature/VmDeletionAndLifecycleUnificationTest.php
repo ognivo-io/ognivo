@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Ipam\AllocateIpAction;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
 use App\Exceptions\IpPoolExhaustedException;
@@ -18,7 +19,6 @@ use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\IpManagementService;
 use App\Services\VmLifecycleService;
 use App\States\Vm\Deleted;
 use App\States\Vm\Deleting;
@@ -104,8 +104,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
             'os_image' => 'ubuntu:24.04',
         ]);
 
-        $ipService = app(IpManagementService::class);
-        $allocation = $ipService->allocateIp($this->pool, $vm, $this->tenant);
+        $allocation = app(AllocateIpAction::class)->handle($this->pool, $vm, $this->tenant);
 
         $this->assertSame(1, IpAllocation::where('user_id', $this->tenant->id)->where('status', 'allocated')->count());
 
@@ -145,7 +144,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         ]);
 
         $this->expectException(IpPoolExhaustedException::class);
-        $ipService->allocateIp($this->pool, $anotherVm, $this->tenant);
+        app(AllocateIpAction::class)->handle($this->pool, $anotherVm, $this->tenant);
     }
 
     public function test_driver_404_on_delete_is_treated_as_success(): void
@@ -163,8 +162,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
             'os_image' => 'ubuntu:24.04',
         ]);
 
-        $ipService = app(IpManagementService::class);
-        $allocation = $ipService->allocateIp($this->pool, $vm, $this->tenant);
+        $allocation = app(AllocateIpAction::class)->handle($this->pool, $vm, $this->tenant);
 
         // Mock driver throwing 404 RequestException
         $psrResponse = new Response(404, [], '{"error":"instance not found"}');
@@ -203,8 +201,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
             'os_image' => 'ubuntu:24.04',
         ]);
 
-        $ipService = app(IpManagementService::class);
-        $allocation = $ipService->allocateIp($this->pool, $vm, $this->tenant);
+        $allocation = app(AllocateIpAction::class)->handle($this->pool, $vm, $this->tenant);
 
         // Mock driver throwing 500 error
         $psrResponse = new Response(500, [], '{"error":"internal hypervisor crash"}');
@@ -252,8 +249,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
             'os_image' => 'ubuntu:24.04',
         ]);
 
-        $ipService = app(IpManagementService::class);
-        $allocation = $ipService->allocateIp($this->pool, $vm, $this->tenant);
+        $allocation = app(AllocateIpAction::class)->handle($this->pool, $vm, $this->tenant);
 
         // Mock driver throwing 500 error
         $psrResponse = new Response(500, [], '{"error":"hypervisor storage offline"}');
@@ -305,8 +301,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
             'os_image' => 'ubuntu:24.04',
         ]);
 
-        $ipService = app(IpManagementService::class);
-        $allocation = $ipService->allocateIp($this->pool, $vm, $this->tenant);
+        $allocation = app(AllocateIpAction::class)->handle($this->pool, $vm, $this->tenant);
 
         // Deleting the failed VM
         $response = $this->actingAs($this->tenant)
@@ -475,7 +470,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
             'os_image' => 'ubuntu:24.04',
         ]);
 
-        app(IpManagementService::class)->allocateIp($this->pool, $vm, $this->tenant);
+        app(AllocateIpAction::class)->handle($this->pool, $vm, $this->tenant);
 
         $driver->setInstanceState($vm, [
             'status' => 'Running',

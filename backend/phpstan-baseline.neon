@@ -217,12 +217,6 @@ parameters:
 			path: app/Services/VmLifecycleService.php
 
 		-
-			message: '#^Cannot call method releaseIp\(\) on App\\Services\\IpManagementService\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Services/VmLifecycleService.php
-
-		-
 			message: '#^Negated boolean expression is always true\.$#'
 			identifier: booleanNot.alwaysTrue
 			count: 1

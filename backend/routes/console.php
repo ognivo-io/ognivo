@@ -1,11 +1,13 @@
 <?php
 
+use App\Actions\Ipam\AllocateIpAction;
+use App\Actions\Ipam\PruneCoolingAllocationsAction;
+use App\Actions\Vm\ProvisionInstanceAction;
+use App\DTO\Vm\CreateVmDTO;
 use App\Jobs\WarnExpiringPanelCertificateJob;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\IpManagementService;
-use App\Services\VmProvisioningService;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -21,7 +23,7 @@ Schedule::command('vm:reconcile')->everyFiveMinutes()->withoutOverlapping(10)->r
 Schedule::command('vm:sweep-stale-provisioning')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('vps:reconcile-plan-changes')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('snapshots:sync')->hourly()->withoutOverlapping(15)->runInBackground();
-Schedule::call(fn (IpManagementService $service) => $service->pruneExpiredCoolingAllocations())
+Schedule::call(fn (PruneCoolingAllocationsAction $action) => $action->handle())
     ->everyMinute()
     ->name('ipam:prune-cooling');
 
@@ -37,7 +39,7 @@ Schedule::command('idempotency:prune')->hourly()->withoutOverlapping();
 Schedule::command('access:purge-expired')->everyFiveMinutes()->withoutOverlapping();
 
 if (app()->environment('testing')) {
-    Artisan::command('tests:allocate-ip {pool} {vm}', function (IpManagementService $service): int {
+    Artisan::command('tests:allocate-ip {pool} {vm}', function (AllocateIpAction $action): int {
         /** @var Command $this */
         $poolId = (int) $this->argument('pool');
         $vmId = (int) $this->argument('vm');
@@ -47,13 +49,13 @@ if (app()->environment('testing')) {
         /** @var VirtualMachine $vm */
         $vm = VirtualMachine::findOrFail($vmId);
 
-        $allocation = $service->allocateIp($pool, $vm, $vm->user);
+        $allocation = $action->handle($pool, $vm, $vm->user);
         $this->line($allocation->ip_string);
 
         return 0;
     })->purpose('Allocate an IP for a VM from an IP pool in testing');
 
-    Artisan::command('tests:provision-vm {user} {host} {cpu} {ram} {disk}', function (VmProvisioningService $service): int {
+    Artisan::command('tests:provision-vm {user} {host} {cpu} {ram} {disk}', function (ProvisionInstanceAction $action): int {
         /** @var Command $this */
         $userId = (int) $this->argument('user');
         $hostId = (int) $this->argument('host');
@@ -65,14 +67,14 @@ if (app()->environment('testing')) {
         $user = User::findOrFail($userId);
 
         try {
-            $vm = $service->provision($user, [
+            $vm = $action->handle($user, CreateVmDTO::fromArray([
                 'name' => 'concurrent-vm-'.uniqid(),
                 'cpu_cores' => $cpu,
                 'ram_mb' => $ram,
                 'disk_gb' => $disk,
                 'os_image' => 'ubuntu:24.04',
                 'host_id' => $hostId,
-            ]);
+            ]))->instance;
 
             $this->line('SUCCESS:'.$vm->id);
 
