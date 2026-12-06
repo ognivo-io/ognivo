@@ -8,6 +8,7 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\DTO\Vps\UpdateVpsPlanDTO;
 use App\Events\Vps\VpsPlanArchived;
 use App\Events\Vps\VpsPlanCreated;
 use App\Events\Vps\VpsPlanPublished;
@@ -21,6 +22,7 @@ use App\States\VpsPlan\Archived as PlanArchived;
 use App\States\VpsPlan\Draft as PlanDraft;
 use App\States\VpsPlan\Published as PlanPublished;
 use App\Support\Cast;
+use App\Support\Unchanged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -119,20 +121,22 @@ final class VpsPlanService
     /**
      * Update plan metadata, enforcing slug immutability once any version has been published.
      *
-     * @param  array<string, mixed>  $data
+     * @param  UpdateVpsPlanDTO|array<string, mixed>  $data
      *
      * @throws ValidationException
      */
-    public function updateMetadata(VpsPlan $plan, array $data, User $actor): VpsPlan
+    public function updateMetadata(VpsPlan $plan, UpdateVpsPlanDTO|array $data, User $actor): VpsPlan
     {
-        return DB::transaction(function () use ($plan, $data, $actor): VpsPlan {
+        $dto = $data instanceof UpdateVpsPlanDTO ? $data : UpdateVpsPlanDTO::fromArray($data);
+
+        return DB::transaction(function () use ($plan, $dto, $actor): VpsPlan {
             /** @var VpsPlan $lockedPlan */
             $lockedPlan = VpsPlan::query()
                 ->where('id', $plan->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (array_key_exists('slug', $data) && $data['slug'] !== null && $data['slug'] !== $lockedPlan->slug) {
+            if ($dto->slug !== Unchanged::Value && $dto->slug !== null && $dto->slug !== $lockedPlan->slug) {
                 $hasPublishedVersion = $lockedPlan->versions()->whereNotNull('version')->exists();
                 if ($hasPublishedVersion) {
                     throw ValidationException::withMessages([
@@ -142,7 +146,7 @@ final class VpsPlanService
             }
 
             /** @var array<string, mixed> $validated */
-            $validated = Validator::make($data, [
+            $validated = Validator::make($dto->toPatchArray(), [
                 'name' => ['sometimes', 'required', 'string', 'max:120'],
                 'slug' => ['sometimes', 'required', 'string', 'max:140', Rule::unique('vps_plans', 'slug')->ignore($lockedPlan->id)],
                 'description' => ['sometimes', 'nullable', 'string', 'max:5000'],

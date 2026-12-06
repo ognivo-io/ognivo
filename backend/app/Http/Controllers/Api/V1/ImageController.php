@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\DTO\Image\ImageFilterDTO;
 use App\Enums\Image\CapabilitiesSource;
+use App\Enums\Image\OsType;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ImageResource;
 use App\Models\Image;
+use Dedoc\Scramble\Attributes\QueryParameter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -22,23 +25,24 @@ final class ImageController extends Controller
      * List active and compatible images for user provisioning.
      */
     #[Get('images', name: 'images.index', middleware: ['auth:sanctum', 'active'])]
+    #[QueryParameter('host_id', type: 'int')]
     public function index(Request $request): AnonymousResourceCollection
     {
+        $filter = ImageFilterDTO::fromTenantRequest($request);
         $query = Image::with(['hosts', 'profiles'])->where('enabled', true);
 
         // Filter by compute node if specified
-        if ($request->filled('host_id')) {
-            $hostId = $request->integer('host_id');
+        if ($filter->hostId !== null) {
+            $hostId = $filter->hostId;
             $query->whereHas('hosts', static fn (Builder $q): Builder => $q->where('hosts.id', $hostId));
         }
 
-        if ($request->filled('instance_type')) {
-            $rawType = $request->string('instance_type')->value();
-            $normalizedType = $rawType === 'vm' ? 'virtual-machine' : $rawType;
+        if ($filter->instanceType !== null) {
+            $normalizedType = $filter->instanceType;
 
             // If user wants a container, only Linux images are compatible
             if ($normalizedType === 'container') {
-                $query->where('os_type', 'linux');
+                $query->where('os_type', OsType::Linux->value);
             }
 
             $query->whereHas('profiles', static function (Builder $profileQuery) use ($normalizedType): void {

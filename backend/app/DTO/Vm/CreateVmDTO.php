@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\DTO\Vm;
 
+use App\Enums\Vm\InstanceType;
 use App\Support\Cast;
+use SensitiveParameter;
 
 /**
  * Immutable Data Transfer Object for provisioning a virtual machine or container.
@@ -22,15 +24,40 @@ final readonly class CreateVmDTO
         public ?int $ramMb = null,
         public ?int $diskGb = null,
         public string $osImage = '',
-        public ?string $instanceType = null,
+        public ?InstanceType $instanceType = null,
         public ?int $hostId = null,
         public ?array $cloudInit = null,
         public ?int $vpsPlanId = null,
         public ?array $ipFamilies = null,
         public array $sshKeyIds = [],
         public string $passwordMode = 'generate',
+        #[SensitiveParameter]
         public ?string $password = null,
     ) {}
+
+    /**
+     * Redact sensitive password material from var_dump / debug output.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [
+            'name' => $this->name,
+            'cpuCores' => $this->cpuCores,
+            'ramMb' => $this->ramMb,
+            'diskGb' => $this->diskGb,
+            'osImage' => $this->osImage,
+            'instanceType' => $this->instanceType?->value,
+            'hostId' => $this->hostId,
+            'cloudInit' => $this->cloudInit !== null ? '[PRESENT]' : null,
+            'vpsPlanId' => $this->vpsPlanId,
+            'ipFamilies' => $this->ipFamilies,
+            'sshKeyIds' => $this->sshKeyIds,
+            'passwordMode' => $this->passwordMode,
+            'password' => $this->password !== null ? '[REDACTED]' : null,
+        ];
+    }
 
     /**
      * @param  array<string, mixed>  $data
@@ -41,15 +68,17 @@ final readonly class CreateVmDTO
         $cloudInit = isset($data['cloud_init']) && is_array($data['cloud_init']) ? $data['cloud_init'] : null;
 
         $instanceType = isset($data['instance_type']) && is_string($data['instance_type']) && $data['instance_type'] !== ''
-            ? $data['instance_type']
+            ? InstanceType::tryFrom($data['instance_type'])
             : null;
 
         $ipFamilies = null;
-        if (array_key_exists('ip_families', $data) && is_array($data['ip_families'])) {
-            $ipFamilies = array_values(array_map(
-                static fn (mixed $value): int => Cast::int($value),
-                $data['ip_families'],
-            ));
+        if (array_key_exists('ip_families', $data) && $data['ip_families'] !== null) {
+            $ipFamilies = is_array($data['ip_families'])
+                ? array_values(array_map(
+                    static fn (mixed $value): int => Cast::int($value),
+                    $data['ip_families'],
+                ))
+                : [];
         }
 
         $sshKeyIds = [];
@@ -83,41 +112,5 @@ final readonly class CreateVmDTO
             passwordMode: $passwordMode,
             password: $password,
         );
-    }
-
-    /**
-     * @return array{
-     *     name: string,
-     *     cpu_cores: int|null,
-     *     ram_mb: int|null,
-     *     disk_gb: int|null,
-     *     os_image: string,
-     *     instance_type: string|null,
-     *     host_id: int|null,
-     *     cloud_init: array<string, mixed>|null,
-     *     vps_plan_id: int|null,
-     *     ip_families: list<int>|null,
-     *     ssh_key_ids: list<int>,
-     *     password_mode: string,
-     *     password: string|null
-     * }
-     */
-    public function toArray(): array
-    {
-        return [
-            'name' => $this->name,
-            'cpu_cores' => $this->cpuCores,
-            'ram_mb' => $this->ramMb,
-            'disk_gb' => $this->diskGb,
-            'os_image' => $this->osImage,
-            'instance_type' => $this->instanceType,
-            'host_id' => $this->hostId,
-            'cloud_init' => $this->cloudInit,
-            'vps_plan_id' => $this->vpsPlanId,
-            'ip_families' => $this->ipFamilies,
-            'ssh_key_ids' => $this->sshKeyIds,
-            'password_mode' => $this->passwordMode,
-            'password' => $this->password,
-        ];
     }
 }

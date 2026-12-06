@@ -79,14 +79,22 @@ final readonly class AuditFilterDTO
         $this->perPage = max(1, min(100, $targetPerPage));
         $this->cursor = $cursor;
 
+        $this->ipBinary = $this->resolveIpBinary($ipBinary, $this->ip);
+    }
+
+    private function resolveIpBinary(?string $ipBinary, ?string $ip): ?string
+    {
         if ($ipBinary !== null) {
-            $this->ipBinary = $ipBinary;
-        } elseif ($this->ip !== null && $this->ip !== '') {
-            $pton = @inet_pton($this->ip);
-            $this->ipBinary = $pton !== false ? $pton : null;
-        } else {
-            $this->ipBinary = null;
+            return $ipBinary;
         }
+
+        if ($ip !== null && $ip !== '') {
+            $pton = @inet_pton($ip);
+
+            return $pton !== false ? $pton : null;
+        }
+
+        return null;
     }
 
     /**
