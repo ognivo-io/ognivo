@@ -1,5 +1,6 @@
 includes:
     - vendor/larastan/larastan/extension.neon
+    - phpstan/strict-rules.neon
     - phpstan-baseline.neon
 
 parameters:

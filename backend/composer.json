@@ -46,6 +46,7 @@
 
     "autoload-dev": {
         "psr-4": {
+            "App\\PHPStan\\": "phpstan/",
             "Tests\\": "tests/"
         }
     },
