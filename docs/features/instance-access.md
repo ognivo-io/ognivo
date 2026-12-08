@@ -130,6 +130,9 @@ Across tested `images.linuxcontainers.org` variants (`debian/12`, `ubuntu/24.04`
 | **Debian / Ubuntu** | `DebianOsAdapter` / `UbuntuOsAdapter` | `DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update && ... install -y openssh-server`, `systemctl enable --now ssh` (verifies `ssh` or `ssh.socket`) |
 | **Alpine** | `AlpineOsAdapter` | `apk add --no-cache openssh` (with bounded retry backoff for `dhcpcd` IPv4 readiness on `/cloud`), `rc-update add sshd default`, `rc-service sshd start` |
 | **RHEL / AlmaLinux / Rocky / CentOS / Fedora / Oracle / Amazon / openEuler** | `RhelOsAdapter` | `dnf install -y openssh-server`, `systemctl enable --now sshd` |
+| **openSUSE / SUSE** | `SuseOsAdapter` | `zypper --non-interactive install -y openssh-server`, `systemctl enable --now sshd` |
+| **Arch Linux** | `ArchOsAdapter` | `pacman -Sy --noconfirm openssh`, `systemctl enable --now sshd` |
+| **Gentoo** | `GentooOsAdapter` | `emerge --quiet net-misc/openssh`, `rc-update add sshd default`, `rc-service sshd start` |
 
 > [!IMPORTANT]
 > - `ssh_server = install` requires outbound guest network connectivity to the OS package mirrors and working DNS on the IP pool. If Docker and Incus run on the same host, ensure `DOCKER-USER` permits `incusbr0` forwarding (see [Compute Node Setup — Docker `DOCKER-USER` Forwarding](../getting-started/compute-node-setup.md#docker-and-incus-on-the-same-host-docker-user-for-incusbr0)).
@@ -143,7 +146,7 @@ Ognivo applies a consistent non-root `default_user` and `sudo` policy across bot
 
 ### Non-Root User Discovery (`RemoteImageValidatorService`)
 When an administrator clicks **Fill from remote** (or calls `POST /api/v1/admin/images/validate`), `RemoteImageValidatorService` inspects Simplestreams or Incus image metadata and delegates to `GuestOsResolver::suggestDefaultUser()`:
-- Whenever a `/cloud` variant exists on the remote catalog (or the image itself uses a cloud variant or `cloud-images.ubuntu.com`), `RemoteImageValidatorService` recommends the distribution's non-root cloud user (`ubuntu`, `debian`, `alpine`, `rocky` / `cloud-user` for Rocky on `images.linuxcontainers.org`, `almalinux`, `centos`, `fedora`, etc.) for **both** `container` and `virtual-machine` profiles—even when the base alias (e.g., `debian/12` or `alpine/3.21`) is queried.
+- Whenever a `/cloud` variant exists on the remote catalog (or the image itself uses a cloud variant or `cloud-images.ubuntu.com`), `RemoteImageValidatorService` recommends the distribution's non-root cloud user (`ubuntu`, `debian`, `alpine`, `rocky` / `cloud-user` for Rocky on `images.linuxcontainers.org`, `almalinux`, `centos`, `fedora`, `opensuse`, etc.) for **both** `container` and `virtual-machine` profiles—even when the base alias (e.g., `debian/12` or `alpine/3.21`) is queried. For openSUSE / SUSE (`SuseOsAdapter`), `opensuse` is also suggested when the variant is omitted (`null`).
 - `root` is suggested only for non-cloud `/default` variants when no `/cloud` sibling exists.
 - `DatabaseSeeder` seeds `ubuntu/24.04` (`ubuntu`), `debian/12` (`debian`), and `alpine/3.21` (`alpine`) as non-root `default_user` entries across both `container` and `virtual-machine` profiles.
 
