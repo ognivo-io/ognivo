@@ -613,6 +613,10 @@ final class GuestOsResolverTest extends TestCase
         $this->assertNull($this->resolver->suggestDefaultUser('ubuntu/24.04'));
         $this->assertNull($this->resolver->suggestDefaultUser('debian/12'));
 
+        $this->assertSame('opensuse', $this->resolver->suggestDefaultUser('opensuse/15.6'));
+        $this->assertSame('opensuse', $this->resolver->suggestDefaultUser('opensuse/15.6', 'cloud'));
+        $this->assertSame('root', $this->resolver->suggestDefaultUser('opensuse/15.6', 'default'));
+
         $this->assertNull($this->resolver->suggestDefaultUser('unknown/os'));
         $this->assertNull($this->resolver->suggestDefaultUser('unknown/os', 'cloud'));
         $this->assertNull($this->resolver->suggestDefaultUser('unknown/os', 'default'));
