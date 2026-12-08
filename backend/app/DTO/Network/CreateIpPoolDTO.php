@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\DTO\Network;
 
+use App\Enums\Network\NetworkMode;
 use App\Support\Cast;
 
 /**
@@ -22,7 +23,7 @@ final readonly class CreateIpPoolDTO
         public int $ipVersion = 4,
         public ?string $firstUsable = null,
         public ?string $lastUsable = null,
-        public string $networkMode = 'routed',
+        public NetworkMode $networkMode = NetworkMode::Routed,
         public string $parentInterface = '',
         public ?string $gateway = null,
         public ?array $dnsServers = null,
@@ -61,7 +62,7 @@ final readonly class CreateIpPoolDTO
             ipVersion: Cast::int($data['ip_version'] ?? 4, 4),
             firstUsable: Cast::stringOrNull($data['first_usable'] ?? null),
             lastUsable: Cast::stringOrNull($data['last_usable'] ?? null),
-            networkMode: Cast::string($data['network_mode'] ?? 'routed', 'routed'),
+            networkMode: NetworkMode::from(Cast::string($data['network_mode'] ?? NetworkMode::Routed->value, NetworkMode::Routed->value)),
             parentInterface: Cast::string($data['parent_interface'] ?? '', ''),
             gateway: Cast::stringOrNull($data['gateway'] ?? null),
             dnsServers: $dnsServers,

@@ -109,7 +109,7 @@ final class VirtualMachineResource extends JsonResource
                 'prefix' => $v4AddressPrefix,
                 'gateway' => $v4Gateway,
                 'dns' => $this->resolveFamilyDns($pool),
-                'mode' => $pool?->network_mode,
+                'mode' => $pool?->network_mode->value,
             ];
             $presentStatuses[] = $v4Status;
         }
@@ -131,7 +131,7 @@ final class VirtualMachineResource extends JsonResource
                 'prefix' => $v6Prefix,
                 'gateway' => $v6Gateway,
                 'dns' => $this->resolveFamilyDns($v6Pool),
-                'mode' => $v6Pool?->network_mode,
+                'mode' => $v6Pool?->network_mode->value,
             ];
             $presentStatuses[] = $v6Status;
         }
@@ -159,7 +159,7 @@ final class VirtualMachineResource extends JsonResource
             'host_id' => $vm->host_id,
             'name' => $vm->name,
             'incus_project' => $this->when($isAdmin, $vm->incus_project),
-            'instance_type' => $vm->instance_type,
+            'instance_type' => $vm->instance_type->value,
             'status' => (string) $vm->status,
             'failure_reason' => $isAdmin ? ($rawFailureReason ?? $sanitizedFailureReason) : $sanitizedFailureReason,
             'raw_failure_reason' => $this->when($isAdmin, $rawFailureReason),
@@ -171,7 +171,7 @@ final class VirtualMachineResource extends JsonResource
                 'download_mbps' => $vm->net_download_mbps,
                 'upload_mbps' => $vm->net_upload_mbps,
                 // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
-                'applicable' => ! in_array($pool?->network_mode, ['manual', 'macvlan'], true),
+                'applicable' => $pool === null || $pool->network_mode->supportsBandwidthLimits(),
             ],
             'os_image' => $vm->os_image,
             'os_image_alias' => $image->alias ?? $vm->os_image,
@@ -206,7 +206,7 @@ final class VirtualMachineResource extends JsonResource
                     'prefix' => $prefix,
                     'gateway' => $pool?->gateway,
                     'dns' => $pool?->dns_servers,
-                    'mode' => $pool?->network_mode,
+                    'mode' => $pool?->network_mode->value,
                 ],
                 'settings_by_family' => $this->toSettingsByFamilyObject($settingsByFamily),
                 'summary_status' => $summaryStatus,
@@ -302,7 +302,7 @@ final class VirtualMachineResource extends JsonResource
             return null;
         }
 
-        if ($pool->network_mode === 'routed') {
+        if ($pool->network_mode->isRouted()) {
             return $family === 6
                 ? NetworkConstants::ROUTED_GUEST_GATEWAY_V6
                 : NetworkConstants::ROUTED_GUEST_GATEWAY;

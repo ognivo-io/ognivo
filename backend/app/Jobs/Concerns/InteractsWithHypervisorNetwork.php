@@ -232,7 +232,7 @@ trait InteractsWithHypervisorNetwork
             ];
         }
 
-        if ($allocation?->pool?->network_mode === 'manual') {
+        if ($allocation?->pool?->network_mode->isManual()) {
             return [
                 'requested' => true,
                 'status' => NetworkStatus::Unverified,

@@ -372,7 +372,7 @@ class VmReconciliationService
                 : $primaryAllocation->pool()->first())
             : null;
 
-        $isManualPool = $pool !== null && $pool->network_mode === 'manual';
+        $isManualPool = $pool !== null && $pool->network_mode->isManual();
 
         $expectedCpu = (int) $vm->cpu_cores;
         $expectedRamMb = (int) $vm->ram_mb;

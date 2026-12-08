@@ -44,7 +44,7 @@ final class VpsPlanCatalogResource extends JsonResource
                 'cpu_cores' => $currentVersion->cpu_cores,
                 'ram_mb' => $currentVersion->ram_mb,
                 'disk_gb' => $currentVersion->disk_gb,
-                'instance_type' => $currentVersion->instance_type,
+                'instance_type' => $currentVersion->instance_type->value,
                 'net_download_mbps' => $currentVersion->net_download_mbps,
                 'net_upload_mbps' => $currentVersion->net_upload_mbps,
             ] : null,

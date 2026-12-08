@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Vm\ProvisionInstanceAction;
+use App\DTO\Vm\CreateVmDTO;
 use App\Exceptions\NoHypervisorAvailableException;
 use App\Models\Host;
 use App\Models\User;
@@ -13,7 +15,6 @@ use App\Models\VpsPlan;
 use App\Models\VpsPlanVersion;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\VmProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
@@ -83,18 +84,18 @@ final class HypervisorHostManagementHardeningTest extends TestCase
     {
         Host::query()->update(['is_active' => false]);
 
-        $service = app(VmProvisioningService::class);
+        $service = app(ProvisionInstanceAction::class);
 
         $this->expectException(ValidationException::class);
 
         try {
-            $service->provision($this->customer, [
+            $service->handle($this->customer, CreateVmDTO::fromArray([
                 'name' => 'service-no-host-vm',
                 'cpu_cores' => 1,
                 'ram_mb' => 1024,
                 'disk_gb' => 10,
                 'os_image' => 'images:alpine/3.20',
-            ]);
+            ]))->instance;
         } catch (ValidationException $e) {
             $this->assertArrayHasKey('host_id', $e->errors());
             throw $e;

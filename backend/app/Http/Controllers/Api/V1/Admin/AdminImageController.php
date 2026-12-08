@@ -8,6 +8,8 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\DTO\Image\ImageFilterDTO;
+use App\DTO\Image\UpdateImageDTO;
 use App\Enums\Image\CapabilitiesSource;
 use App\Enums\Image\SshServerMode;
 use App\Http\Controllers\Controller;
@@ -22,6 +24,7 @@ use App\Models\ImageTypeProfile;
 use App\Services\Hypervisor\RemoteImageValidatorService;
 use App\Services\ImageProfileValidator;
 use App\Support\Cast;
+use App\Support\Unchanged;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -95,25 +98,15 @@ final class AdminImageController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        $perPage = $request->integer('per_page', 50);
-        $perPage = max(1, min(100, $perPage));
-
-        $cursorId = null;
-        if ($request->filled('cursor')) {
-            $cursor = Cast::string($request->input('cursor'));
-            $decodedJson = (string) base64_decode($cursor, true);
-            /** @var array{id: int|string} $decoded */
-            $decoded = json_decode($decodedJson, true, 512, JSON_THROW_ON_ERROR);
-            $cursorId = (int) $decoded['id'];
-        }
+        $filter = ImageFilterDTO::fromAdminRequest($request);
+        $perPage = $filter->perPage;
+        $cursorId = $filter->cursorId;
 
         /** @var Builder<Image> $catalogQuery */
         $catalogQuery = Image::query();
 
-        $hasSearch = $request->filled('search');
-        if ($hasSearch) {
-            $search = Cast::string($request->input('search'));
-            $escaped = addcslashes($search, '%_\\');
+        if ($filter->search !== null) {
+            $escaped = addcslashes($filter->search, '%_\\');
             $catalogQuery->where(function (Builder $q) use ($escaped): void {
                 $q->where('images.name', 'like', "%{$escaped}%")
                     ->orWhere('images.alias', 'like', "%{$escaped}%")
@@ -121,24 +114,21 @@ final class AdminImageController extends Controller
             });
         }
 
-        $hasOsType = $request->filled('os_type');
-        if ($hasOsType) {
-            $catalogQuery->where('images.os_type', Cast::string($request->input('os_type')));
+        if ($filter->osType !== null) {
+            $catalogQuery->where('images.os_type', $filter->osType);
         }
 
-        $hasProtocol = $request->filled('protocol');
-        if ($hasProtocol) {
-            $catalogQuery->where('images.protocol', Cast::string($request->input('protocol')));
+        if ($filter->protocol !== null) {
+            $catalogQuery->where('images.protocol', $filter->protocol);
         }
 
-        $hasEnabled = $request->has('enabled') && $request->input('enabled') !== '' && $request->input('enabled') !== null;
-        if ($hasEnabled) {
-            $catalogQuery->where('images.enabled', $request->boolean('enabled'));
+        if ($filter->enabled !== null) {
+            $catalogQuery->where('images.enabled', $filter->enabled);
         }
 
-        $hasCatalogFilters = $hasSearch || $hasOsType || $hasProtocol || $hasEnabled;
+        $hasCatalogFilters = $filter->hasCatalogFilters();
 
-        $hostId = $request->filled('host_id') ? $request->integer('host_id') : null;
+        $hostId = $filter->hostId;
 
         $overallCatalogCount = Image::count();
         $overallAttachedCount = $hostId !== null
@@ -162,7 +152,7 @@ final class AdminImageController extends Controller
         $query = (clone $catalogQuery);
 
         if ($hostId !== null) {
-            $attachment = Cast::string($request->input('attachment', 'all'));
+            $attachment = $filter->attachment;
             if ($attachment === 'attached') {
                 $query->join('host_image', function (JoinClause $join) use ($hostId): void {
                     $join->on('host_image.image_id', '=', 'images.id')
@@ -306,7 +296,7 @@ final class AdminImageController extends Controller
                 'alias' => $image->alias,
                 'source' => $image->source,
                 'protocol' => $image->protocol,
-                'os_type' => $image->os_type,
+                'os_type' => $image->os_type->value,
                 'enabled' => $image->enabled,
                 'attached_hosts_count' => $image->hosts->count(),
             ],
@@ -337,20 +327,15 @@ final class AdminImageController extends Controller
     #[Put('admin/images/{image}', name: 'admin.images.update', middleware: ['auth:sanctum', 'active', 'admin'])]
     public function update(UpdateImageRequest $request, Image $image, RemoteImageValidatorService $validator): JsonResponse
     {
-        /** @var array<string, mixed> $data */
-        $data = $request->validated();
+        $dto = UpdateImageDTO::fromArray($request->validated());
 
-        $remoteFieldChanged = array_key_exists('name', $data)
-            || array_key_exists('source', $data)
-            || array_key_exists('protocol', $data);
-
-        if ($remoteFieldChanged && $this->shouldValidateRemoteImages($request)) {
+        if ($dto->hasRemoteFieldChange() && $this->shouldValidateRemoteImages($request)) {
             $this->assertRemoteImageValid(
                 validator: $validator,
-                source: Cast::string($data['source'] ?? $image->source),
-                imageName: Cast::string($data['name'] ?? $image->name),
-                protocol: Cast::string($data['protocol'] ?? $image->protocol),
-                osType: isset($data['os_type']) ? Cast::string($data['os_type']) : $image->os_type,
+                source: $dto->source !== Unchanged::Value ? $dto->source : $image->source,
+                imageName: $dto->name !== Unchanged::Value ? $dto->name : $image->name,
+                protocol: ($dto->protocol !== Unchanged::Value && $dto->protocol !== null) ? $dto->protocol : $image->protocol,
+                osType: ($dto->osType !== Unchanged::Value && $dto->osType !== null) ? $dto->osType : $image->os_type->value,
             );
         }
 
@@ -364,32 +349,14 @@ final class AdminImageController extends Controller
         ];
         $oldHostCount = $image->hosts()->count();
 
-        $updateData = [];
-        if (array_key_exists('name', $data)) {
-            $updateData['name'] = Cast::string($data['name']);
-        }
-        if (array_key_exists('alias', $data)) {
-            $updateData['alias'] = Cast::string($data['alias']);
-        }
-        if (array_key_exists('source', $data)) {
-            $updateData['source'] = Cast::string($data['source']);
-        }
-        if (array_key_exists('protocol', $data)) {
-            $updateData['protocol'] = Cast::string($data['protocol']);
-        }
-        if (array_key_exists('os_type', $data)) {
-            $updateData['os_type'] = Cast::string($data['os_type']);
-        }
-        if (array_key_exists('enabled', $data)) {
-            $updateData['enabled'] = (bool) $data['enabled'];
-        }
+        $updateData = $dto->toUpdateAttributes();
 
         if (! empty($updateData)) {
             $image->update($updateData);
         }
 
-        if (array_key_exists('host_ids', $data) && is_array($data['host_ids'])) {
-            $image->hosts()->sync($data['host_ids']);
+        if ($dto->hostIds !== Unchanged::Value) {
+            $image->hosts()->sync($dto->hostIds);
         }
 
         $image->load(['hosts', 'profiles']);
@@ -403,8 +370,8 @@ final class AdminImageController extends Controller
                 ];
             }
         }
-        if (array_key_exists('host_ids', $data) && is_array($data['host_ids'])) {
-            $newHostCount = count($data['host_ids']);
+        if ($dto->hostIds !== Unchanged::Value) {
+            $newHostCount = count($dto->hostIds);
             if ($oldHostCount !== $newHostCount) {
                 $changes['attached_hosts'] = [
                     'old_count' => $oldHostCount,
@@ -541,7 +508,7 @@ final class AdminImageController extends Controller
             visibility: 'admin',
             context: [
                 'image_id' => $image->id,
-                'instance_type' => $profile->instance_type,
+                'instance_type' => $profile->instance_type->value,
                 'ssh_server' => $profile->ssh_server->value,
                 'capabilities_source' => $profile->capabilities_source->value,
                 'has_cloud_init' => $profile->has_cloud_init,

@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\Hypervisor\CapacitySource;
+use App\Enums\Network\NetworkMode;
 use App\Exceptions\Ipv6PoolUnavailableException;
 use App\Models\Host;
 use App\Models\Image;
 use App\Models\IpPool;
+use App\Queries\Ipam\GetPoolUtilizationQuery;
 use App\States\Host\FingerprintMismatch;
 use App\States\Host\NotTrusted;
 use App\States\Host\Ok;
@@ -25,7 +28,7 @@ use Illuminate\Validation\ValidationException;
 class HostSelector
 {
     public function __construct(
-        private readonly IpManagementService $ipService,
+        private readonly GetPoolUtilizationQuery $poolUtilizationQuery,
         private readonly HostCapacityGuard $capacityGuard = new HostCapacityGuard,
     ) {}
 
@@ -49,7 +52,7 @@ class HostSelector
             ->where('is_active', true)
             ->where('status', Ok::$name)
             ->whereNotIn('status', [FingerprintMismatch::$name, NotTrusted::$name, Unreachable::$name])
-            ->where('capacity_source', '!=', 'unknown')
+            ->where('capacity_source', '!=', CapacitySource::Unknown)
             ->where('total_cpu_cores', '>', 0)
             ->where('total_ram_mb', '>', 0)
             ->where('total_storage_gb', '>', 0);
@@ -232,7 +235,7 @@ class HostSelector
 
             if ($requiresNetworkLimits) {
                 // UNVERIFIED (Spike S3): Incus macvlan NIC limits.ingress/egress rejection pending live Incus verification.
-                $query->whereNotIn('network_mode', ['manual', 'macvlan']);
+                $query->whereNotIn('network_mode', NetworkMode::bandwidthUnsupportedValues());
             }
 
             /** @var Collection<int, IpPool> $activePools */
@@ -241,7 +244,7 @@ class HostSelector
                 return false;
             }
 
-            $this->ipService->attachUtilizationToPools($activePools);
+            $this->poolUtilizationQuery->attachToPools($activePools);
 
             foreach ($activePools as $pool) {
                 /** @var array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}|null $util */
@@ -304,7 +307,7 @@ class HostSelector
             return [[], []];
         }
 
-        $this->ipService->attachUtilizationToPools($activePools);
+        $this->poolUtilizationQuery->attachToPools($activePools);
 
         /** @var list<IpPool> $freeV4 */
         $freeV4 = [];

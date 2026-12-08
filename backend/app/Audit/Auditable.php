@@ -11,6 +11,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Support\Cast;
+use BackedEnum;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -164,12 +165,15 @@ trait Auditable
                     ? $firstRole?->name
                     : $this->getAttribute($field);
 
-                if ($field === 'role' && $this instanceof User && $oldVal === $newVal) {
+                $oldNormalized = $oldVal instanceof BackedEnum ? $oldVal->value : $oldVal;
+                $newNormalized = $newVal instanceof BackedEnum ? $newVal->value : $newVal;
+
+                if ($field === 'role' && $this instanceof User && $oldNormalized === $newNormalized) {
                     // Check if pending role update exists or role didn't change
                     continue;
                 }
 
-                if ($oldVal === $newVal) {
+                if ($oldNormalized === $newNormalized) {
                     continue;
                 }
 
@@ -180,18 +184,18 @@ trait Auditable
 
                 if ($this instanceof User && in_array(strtolower($field), ['name', 'email', 'attempted_email'], true)) {
                     $pii[$field] = [
-                        'old' => $oldVal,
-                        'new' => $newVal,
+                        'old' => $oldNormalized,
+                        'new' => $newNormalized,
                     ];
                 } else {
                     $diff[$field] = [
-                        'old' => $oldVal,
-                        'new' => $newVal,
+                        'old' => $oldNormalized,
+                        'new' => $newNormalized,
                     ];
                     if ($field === 'quota_group_id') {
                         $diff['quota_group'] = [
-                            'old' => $oldVal,
-                            'new' => $newVal,
+                            'old' => $oldNormalized,
+                            'new' => $newNormalized,
                         ];
                     }
                 }

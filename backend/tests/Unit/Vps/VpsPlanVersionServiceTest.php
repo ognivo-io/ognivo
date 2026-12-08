@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Audit\AuditAction;
+use App\Enums\Vm\InstanceType;
 use App\Events\Vps\VpsPlanArchived;
 use App\Events\Vps\VpsPlanCreated;
 use App\Events\Vps\VpsPlanPublished;
@@ -104,7 +105,7 @@ it('creates and replaces a draft version via upsertDraft and validates ResourceB
         ->and($replacedDraft->cpu_cores)->toBe(4)
         ->and($replacedDraft->ram_mb)->toBe(4096)
         ->and($replacedDraft->disk_gb)->toBe(50)
-        ->and($replacedDraft->instance_type)->toBe('container')
+        ->and($replacedDraft->instance_type)->toBe(InstanceType::Container)
         ->and($replacedDraft->change_summary)->toBe('Updated draft')
         ->and(VpsPlanVersion::query()->where('vps_plan_id', $plan->id)->count())->toBe(1);
 
@@ -347,7 +348,7 @@ it('enforces Spec 7.3 host physical capacity and non-manual network pool publish
     IpPool::factory()->create([
         'host_id' => $manualOnlyHost->id,
         'active' => true,
-        'network_mode' => 'nat',
+        'network_mode' => 'routed',
     ]);
 
     $v2 = $versionService->publishDraft($plan, $actor);

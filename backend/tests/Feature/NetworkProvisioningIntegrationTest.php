@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Ipam\AllocateIpAction;
+use App\Actions\Ipam\EmergencyReleaseAction;
+use App\Actions\Vm\ProvisionInstanceAction;
+use App\DTO\Vm\CreateVmDTO;
 use App\Enums\IpAllocationStatus;
 use App\Exceptions\IpPoolExhaustedException;
 use App\Models\Host;
@@ -16,8 +20,6 @@ use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Hypervisor\InstanceSpecBuilder;
-use App\Services\IpManagementService;
-use App\Services\VmProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
@@ -121,20 +123,20 @@ final class NetworkProvisioningIntegrationTest extends TestCase
 
         // 2. Provision VMs sequentially up to capacity
         Sanctum::actingAs($this->tenant);
-        /** @var VmProvisioningService $provService */
-        $provService = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $provService */
+        $provService = app(ProvisionInstanceAction::class);
 
         /** @var list<VirtualMachine> $vms */
         $vms = [];
         for ($i = 1; $i <= 5; $i++) {
-            $vm = $provService->provision($this->tenant, [
+            $vm = $provService->handle($this->tenant, CreateVmDTO::fromArray([
                 'name' => "srv-app-{$i}",
                 'cpu_cores' => 1,
                 'ram_mb' => 1024,
                 'disk_gb' => 10,
                 'os_image' => 'ubuntu/24.04',
                 'host_id' => $this->host->id,
-            ]);
+            ]))->instance;
             $vms[] = $vm;
         }
 
@@ -167,25 +169,27 @@ final class NetworkProvisioningIntegrationTest extends TestCase
 
         // 4. Test Pool Exhaustion: 6th VM attempt must fail with ValidationException / 422
         try {
-            $provService->provision($this->tenant, [
+            $provService->handle($this->tenant, CreateVmDTO::fromArray([
                 'name' => 'srv-app-overflow',
                 'cpu_cores' => 1,
                 'ram_mb' => 1024,
                 'disk_gb' => 10,
                 'os_image' => 'ubuntu/24.04',
                 'host_id' => $this->host->id,
-            ]);
+            ]))->instance;
             $this->fail('Expected ValidationException was not thrown on capacity overflow.');
         } catch (ValidationException $e) {
             $this->assertStringContainsString('No available IP addresses in pool', $e->getMessage());
         }
 
         // 5. Lifecycle & Cooling: Release IP of VM #1
-        /** @var IpManagementService $ipService */
-        $ipService = app(IpManagementService::class);
+        /** @var EmergencyReleaseAction $emergencyRelease */
+        $emergencyRelease = app(EmergencyReleaseAction::class);
+        /** @var AllocateIpAction $allocateIp */
+        $allocateIp = app(AllocateIpAction::class);
         $firstAllocation = IpAllocation::where('ip_string', '203.0.113.66')->firstOrFail();
 
-        $ipService->emergencyReleaseAllocation($firstAllocation);
+        $emergencyRelease->handle($firstAllocation);
 
         $firstAllocation->refresh();
         $this->assertSame(IpAllocationStatus::Cooling, $firstAllocation->status);
@@ -194,7 +198,7 @@ final class NetworkProvisioningIntegrationTest extends TestCase
 
         // Immediate allocation attempt must NOT reuse .66 while in cooling quarantine!
         try {
-            $ipService->allocateIp($pool, $vms[0], $this->tenant);
+            $allocateIp->handle($pool, $vms[0], $this->tenant);
             $this->fail('Should not allocate an IP when only cooling address exists.');
         } catch (IpPoolExhaustedException) {
             // Success: cooling IP was properly quarantined!
@@ -204,7 +208,7 @@ final class NetworkProvisioningIntegrationTest extends TestCase
         $this->travel(305)->seconds();
 
         // Now .66 is eligible for reuse without duplicate key collision!
-        $reusedAlloc = $ipService->allocateIp($pool, $vms[0], $this->tenant);
+        $reusedAlloc = $allocateIp->handle($pool, $vms[0], $this->tenant);
         $this->assertEquals('203.0.113.66', $reusedAlloc->ip_string);
         $this->assertSame(IpAllocationStatus::Allocated, $reusedAlloc->status);
         $this->assertEquals($vms[0]->id, $reusedAlloc->virtual_machine_id);

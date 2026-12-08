@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\Hypervisor\GuestOs;
 
+use App\Enums\Network\NetworkMode;
+use App\Enums\Vm\InstanceType;
 use App\Services\Hypervisor\GuestOs\Adapters\BsdOsAdapter;
 use App\ValueObjects\Hypervisor\GuestAddress;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
@@ -25,8 +27,8 @@ final class BsdAdapterGoldenTest extends TestCase
     {
         $spec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:24',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [],
             dnsServers: ['1.1.1.1'],
         );
@@ -38,8 +40,8 @@ final class BsdAdapterGoldenTest extends TestCase
     {
         $vmSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:24',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -77,8 +79,8 @@ YAML;
 
         $containerSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:24',
-            instanceType: 'container',
-            mode: 'routed',
+            instanceType: InstanceType::Container,
+            mode: NetworkMode::Routed,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -118,8 +120,8 @@ YAML;
     {
         $spec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:25',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [
                 new GuestAddress(
                     family: 6,
@@ -159,8 +161,8 @@ YAML;
     {
         $vmSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:26',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -210,8 +212,8 @@ YAML;
 
         $containerSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:26',
-            instanceType: 'container',
-            mode: 'routed',
+            instanceType: InstanceType::Container,
+            mode: NetworkMode::Routed,
             addresses: $vmSpec->addresses,
             dnsServers: ['1.1.1.1', '2606:4700:4700::1111'],
         );
@@ -249,8 +251,8 @@ YAML;
     {
         $ipv4Spec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:30',
-            instanceType: 'virtual-machine',
-            mode: 'bridged',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Bridged,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -286,8 +288,8 @@ YAML;
 
         $ipv6Spec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:31',
-            instanceType: 'virtual-machine',
-            mode: 'bridged',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Bridged,
             addresses: [
                 new GuestAddress(
                     family: 6,
@@ -322,8 +324,8 @@ YAML;
 
         $dualStackSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:32',
-            instanceType: 'virtual-machine',
-            mode: 'bridged',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Bridged,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -374,8 +376,8 @@ YAML;
     {
         $ipv4NoGatewaySpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:40',
-            instanceType: 'virtual-machine',
-            mode: 'macvlan',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Macvlan,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -405,8 +407,8 @@ YAML;
 
         $ipv6OnlySpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:41',
-            instanceType: 'virtual-machine',
-            mode: 'macvlan',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Macvlan,
             addresses: [
                 new GuestAddress(
                     family: 6,
@@ -441,8 +443,8 @@ YAML;
 
         $dualStackVmSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:42',
-            instanceType: 'virtual-machine',
-            mode: 'macvlan',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Macvlan,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -490,8 +492,8 @@ YAML;
 
         $dualStackContainerNoGwSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:43',
-            instanceType: 'container',
-            mode: 'macvlan',
+            instanceType: InstanceType::Container,
+            mode: NetworkMode::Macvlan,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -532,7 +534,7 @@ YAML;
 
     public function test_merge_routed_user_data_preserves_ipv4_only_and_supports_dual_stack(): void
     {
-        $ipv4OnlyVm = $this->adapter->mergeRoutedUserData(null, 'virtual-machine');
+        $ipv4OnlyVm = $this->adapter->mergeRoutedUserData(null, InstanceType::VirtualMachine);
         $expectedIpv4OnlyVm = <<<'YAML'
 #cloud-config
 write_files:
@@ -548,7 +550,7 @@ YAML;
 
         $this->assertSame($expectedIpv4OnlyVm, $ipv4OnlyVm);
 
-        $dualStackVm = $this->adapter->mergeRoutedUserData(null, 'virtual-machine', '2001:db8:100::20');
+        $dualStackVm = $this->adapter->mergeRoutedUserData(null, InstanceType::VirtualMachine, '2001:db8:100::20');
         $expectedDualStackVm = <<<'YAML'
 #cloud-config
 write_files:
@@ -568,7 +570,7 @@ YAML;
 
         $this->assertSame($expectedDualStackVm, $dualStackVm);
 
-        $dualStackContainer = $this->adapter->mergeRoutedUserData(null, 'container', '2001:db8:100::21');
+        $dualStackContainer = $this->adapter->mergeRoutedUserData(null, InstanceType::Container, '2001:db8:100::21');
         $expectedDualStackContainer = <<<'YAML'
 #cloud-config
 write_files:
@@ -589,7 +591,7 @@ YAML;
         $this->assertSame($expectedDualStackContainer, $dualStackContainer);
 
         $existingUserData = "#cloud-config\npackage_update: true\nwrite_files:\n  - path: /etc/motd\n    content: Welcome\n";
-        $mergedExisting = $this->adapter->mergeRoutedUserData($existingUserData, 'virtual-machine', '2001:db8:100::20');
+        $mergedExisting = $this->adapter->mergeRoutedUserData($existingUserData, InstanceType::VirtualMachine, '2001:db8:100::20');
         $this->assertStringStartsWith("#cloud-config\n", $mergedExisting);
         $parsedExisting = Yaml::parse(substr($mergedExisting, strlen("#cloud-config\n")));
         $this->assertIsArray($parsedExisting);
@@ -608,6 +610,6 @@ YAML;
         $this->assertStringContainsString('ipv6_defaultrouter="fe80::1%vtnet0"', $routingContent);
 
         $scriptUserData = "#!/bin/sh\necho hello\n";
-        $this->assertSame($scriptUserData, $this->adapter->mergeRoutedUserData($scriptUserData, 'virtual-machine', '2001:db8:100::20'));
+        $this->assertSame($scriptUserData, $this->adapter->mergeRoutedUserData($scriptUserData, InstanceType::VirtualMachine, '2001:db8:100::20'));
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Audit\Auditable;
+use App\Enums\Network\NetworkMode;
 use App\Services\Network\CidrHelper;
 use App\Support\Network\Cidr;
 use App\Support\Network\Exceptions\InvalidCidrException;
@@ -29,7 +30,7 @@ use Override;
  * @property string $cidr
  * @property string $first_usable
  * @property string $last_usable
- * @property string $network_mode
+ * @property NetworkMode $network_mode
  * @property string $parent_interface
  * @property string|null $subnet Legacy subnet field
  * @property string|null $gateway
@@ -108,6 +109,7 @@ final class IpPool extends Model
     {
         return [
             'host_id' => 'integer',
+            'network_mode' => NetworkMode::class,
             'ip_version' => 'integer',
             'cooldown_seconds' => 'integer',
             'is_public' => 'boolean',

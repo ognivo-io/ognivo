@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Admin;
 
+use App\Enums\Image\OsType;
 use App\Models\Image;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -29,7 +30,7 @@ final class UpdateImageRequest extends FormRequest
             'alias' => ['sometimes', 'required', 'string', 'max:255'],
             'source' => ['sometimes', 'required', 'string', 'max:500'],
             'protocol' => ['nullable', 'string', 'max:50'],
-            'os_type' => ['nullable', 'string', Rule::in(['linux', 'windows', 'bsd', 'other'])],
+            'os_type' => ['nullable', 'string', Rule::in(OsType::values())],
             'enabled' => ['nullable', 'boolean'],
             'host_ids' => ['nullable', 'array'],
             'host_ids.*' => ['integer', 'exists:hosts,id'],

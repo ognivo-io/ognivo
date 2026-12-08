@@ -8,6 +8,8 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Enums\Hypervisor\CapacitySource;
+use App\Enums\Network\NetworkMode;
 use App\Events\Vps\VpsPlanVersionCreated;
 use App\Events\Vps\VpsPlanVersionPublished;
 use App\Models\Host;
@@ -115,7 +117,7 @@ final class VpsPlanVersionService
                     'cpu_cores' => $version->cpu_cores,
                     'ram_mb' => $version->ram_mb,
                     'disk_gb' => $version->disk_gb,
-                    'instance_type' => $version->instance_type,
+                    'instance_type' => $version->instance_type->value,
                     'net_download_mbps' => $version->net_download_mbps,
                     'net_upload_mbps' => $version->net_upload_mbps,
                 ],
@@ -130,7 +132,7 @@ final class VpsPlanVersionService
                 $version->cpu_cores,
                 $version->ram_mb,
                 $version->disk_gb,
-                $version->instance_type,
+                $version->instance_type->value,
                 $version->net_download_mbps,
                 $version->net_upload_mbps,
                 $version->change_summary,
@@ -272,7 +274,7 @@ final class VpsPlanVersionService
                 $draft->cpu_cores,
                 $draft->ram_mb,
                 $draft->disk_gb,
-                $draft->instance_type,
+                $draft->instance_type->value,
                 $draft->net_download_mbps,
                 $draft->net_upload_mbps,
                 $supersededVersionId,
@@ -293,7 +295,7 @@ final class VpsPlanVersionService
         $query = Host::query()
             ->where('is_active', true)
             ->where('status', HostOk::$name)
-            ->where('capacity_source', '!=', 'unknown')
+            ->where('capacity_source', '!=', CapacitySource::Unknown)
             ->where('total_cpu_cores', '>', 0)
             ->where('total_ram_mb', '>', 0)
             ->where('total_storage_gb', '>', 0);
@@ -334,7 +336,7 @@ final class VpsPlanVersionService
             $hasLimitCapablePool = IpPool::query()
                 ->where('host_id', $host->id)
                 ->where('active', true)
-                ->whereNotIn('network_mode', ['manual', 'macvlan'])
+                ->whereNotIn('network_mode', NetworkMode::bandwidthUnsupportedValues())
                 ->exists();
 
             if ($hasLimitCapablePool) {

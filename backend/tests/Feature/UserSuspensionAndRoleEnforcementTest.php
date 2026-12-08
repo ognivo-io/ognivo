@@ -2,13 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Actions\Vm\ProvisionInstanceAction;
 use App\DTO\User\UpdateUserDTO;
+use App\DTO\Vm\CreateVmDTO;
 use App\Models\Host;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Services\UserService;
-use App\Services\VmProvisioningService;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -288,17 +289,17 @@ test('admin cannot change their own role', function (): void {
     ]);
 });
 
-test('VmProvisioningService refuses non-active users', function (): void {
+test('ProvisionInstanceAction refuses non-active users', function (): void {
     $this->customer->update(['status' => 'suspended']);
 
-    // VmProvisioningService::provision throws ValidationException
+    // ProvisionInstanceAction::handle throws ValidationException
     expect(function (): void {
-        app(VmProvisioningService::class)->provision($this->customer, [
+        app(ProvisionInstanceAction::class)->handle($this->customer, CreateVmDTO::fromArray([
             'name' => 'test-vm-refused',
             'instance_type' => 'virtual-machine',
             'cpu_cores' => 1,
             'ram_mb' => 1024,
             'disk_gb' => 10,
-        ]);
+        ]))->instance;
     })->toThrow(ValidationException::class);
 });

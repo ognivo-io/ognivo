@@ -4,8 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Actions\Ipam\AllocateIpAction;
+use App\Actions\Ipam\CreatePoolAction;
+use App\Actions\Ipam\DeletePoolAction;
+use App\Actions\Ipam\PruneCoolingAllocationsAction;
+use App\Actions\Ipam\ReleaseIpAction;
+use App\Actions\Ipam\UpdatePoolAction;
 use App\DTO\Network\CreateIpPoolDTO;
+use App\DTO\Network\ListIpAllocationsFilterDTO;
+use App\DTO\Network\UpdateIpPoolDTO;
 use App\Enums\IpAllocationStatus;
+use App\Enums\Network\NetworkMode;
 use App\Enums\NetworkStatus;
 use App\Exceptions\IpPoolExhaustedException;
 use App\Exceptions\PoolAllocationConflictException;
@@ -15,7 +24,9 @@ use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\GetPoolUtilizationQuery;
+use App\Queries\Ipam\ListUserAllocationsQuery;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -23,11 +34,9 @@ use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
-final class IpManagementServiceTest extends TestCase
+final class IpamActionsAndQueriesTest extends TestCase
 {
     use RefreshDatabase;
-
-    private IpManagementService $service;
 
     private Host $host;
 
@@ -36,8 +45,6 @@ final class IpManagementServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-
-        $this->service = new IpManagementService;
 
         $this->host = Host::create([
             'name' => 'compute-node-bg',
@@ -85,7 +92,7 @@ final class IpManagementServiceTest extends TestCase
         $vm1 = $this->createVm('vm-1');
         $vm2 = $this->createVm('vm-2');
 
-        $alloc1 = $this->service->allocateIp($pool, $vm1, $this->user);
+        $alloc1 = $this->allocateIp($pool, $vm1, $this->user);
         $this->assertEquals('192.168.10.2', $alloc1->ip_string);
         $this->assertSame(IpAllocationStatus::Allocated, $alloc1->status);
         $this->assertStringStartsWith('02:54:', $alloc1->mac_address);
@@ -94,7 +101,7 @@ final class IpManagementServiceTest extends TestCase
         $this->assertEquals('192.168.10.2', $vm1->ipv4_address);
         $this->assertSame(NetworkStatus::Assigned, $vm1->network_status);
 
-        $alloc2 = $this->service->allocateIp($pool, $vm2, $this->user);
+        $alloc2 = $this->allocateIp($pool, $vm2, $this->user);
         $this->assertEquals('192.168.10.3', $alloc2->ip_string);
     }
 
@@ -112,7 +119,7 @@ final class IpManagementServiceTest extends TestCase
         ]);
 
         $vm = $this->createVm('vm-skip');
-        $alloc = $this->service->allocateIp($pool, $vm, $this->user);
+        $alloc = $this->allocateIp($pool, $vm, $this->user);
 
         // 192.168.20.1 is gateway, .2 and .3 are excluded, so first available must be .4
         $this->assertEquals('192.168.20.4', $alloc->ip_string);
@@ -131,9 +138,9 @@ final class IpManagementServiceTest extends TestCase
         ]);
 
         $vm = $this->createVm('vm-release');
-        $alloc = $this->service->allocateIp($pool, $vm, $this->user);
+        $alloc = $this->allocateIp($pool, $vm, $this->user);
 
-        $this->service->releaseIp($vm);
+        $this->releaseIp($vm);
 
         $alloc->refresh();
         $this->assertSame(IpAllocationStatus::Cooling, $alloc->status);
@@ -161,18 +168,18 @@ final class IpManagementServiceTest extends TestCase
         $vm2 = $this->createVm('vm-c2');
         $vm3 = $this->createVm('vm-c3');
 
-        $alloc1 = $this->service->allocateIp($pool, $vm1, $this->user); // gets .1
-        $alloc2 = $this->service->allocateIp($pool, $vm2, $this->user); // gets .2
+        $alloc1 = $this->allocateIp($pool, $vm1, $this->user); // gets .1
+        $alloc2 = $this->allocateIp($pool, $vm2, $this->user); // gets .2
 
         $this->assertEquals('192.168.40.1', $alloc1->ip_string);
         $this->assertEquals('192.168.40.2', $alloc2->ip_string);
 
         // Release .1 into cooling
-        $this->service->releaseIp($vm1);
+        $this->releaseIp($vm1);
 
         // Pool is full because .1 is still cooling (< 60s) and .2 is allocated
         $this->expectException(IpPoolExhaustedException::class);
-        $this->service->allocateIp($pool, $vm3, $this->user);
+        $this->allocateIp($pool, $vm3, $this->user);
     }
 
     public function test_cooling_ip_is_reused_without_duplicate_key_error_after_cooldown(): void
@@ -188,8 +195,8 @@ final class IpManagementServiceTest extends TestCase
         ]);
 
         $vm1 = $this->createVm('vm-r1');
-        $alloc1 = $this->service->allocateIp($pool, $vm1, $this->user);
-        $this->service->releaseIp($vm1);
+        $alloc1 = $this->allocateIp($pool, $vm1, $this->user);
+        $this->releaseIp($vm1);
 
         // Artificially expire the cooldown by setting released_at to 120 seconds ago
         $alloc1->refresh();
@@ -198,7 +205,7 @@ final class IpManagementServiceTest extends TestCase
 
         // Allocate for a new VM: must reuse the row without throwing SQL Duplicate Entry
         $vm2 = $this->createVm('vm-r2');
-        $alloc2 = $this->service->allocateIp($pool, $vm2, $this->user);
+        $alloc2 = $this->allocateIp($pool, $vm2, $this->user);
 
         $this->assertEquals($alloc1->id, $alloc2->id); // Reused same row
         $this->assertSame(IpAllocationStatus::Allocated, $alloc2->status);
@@ -223,11 +230,11 @@ final class IpManagementServiceTest extends TestCase
         $vm1 = $this->createVm('vm-m1');
         $vm2 = $this->createVm('vm-m2');
 
-        $this->service->allocateIp($pool, $vm1, $this->user); // .2 allocated
-        $alloc2 = $this->service->allocateIp($pool, $vm2, $this->user); // .3 allocated
-        $this->service->releaseIp($vm2); // .3 cooling
+        $this->allocateIp($pool, $vm1, $this->user); // .2 allocated
+        $alloc2 = $this->allocateIp($pool, $vm2, $this->user); // .3 allocated
+        $this->releaseIp($vm2); // .3 cooling
 
-        $stats = $this->service->getPoolUtilization($pool);
+        $stats = $this->getPoolUtilization($pool);
 
         $this->assertEquals(4, $stats['total']);
         $this->assertEquals(1, $stats['allocated']);
@@ -242,11 +249,11 @@ final class IpManagementServiceTest extends TestCase
             name: 'DTO Test Pool',
             cidr: '10.50.0.0/28',
             hostId: $this->host->id,
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'ens3',
         );
 
-        $pool = $this->service->createPool($dto);
+        $pool = $this->createPool($dto);
 
         $this->assertEquals('10.50.0.0/28', $pool->cidr);
         $this->assertEquals('10.50.0.1', $pool->first_usable);
@@ -254,7 +261,7 @@ final class IpManagementServiceTest extends TestCase
         $this->assertEquals('ens3', $pool->parent_interface);
 
         // Delete empty pool succeeds
-        $this->service->deletePool($pool);
+        $this->deletePool($pool);
         $this->assertDatabaseMissing('ip_pools', ['id' => $pool->id]);
     }
 
@@ -273,16 +280,16 @@ final class IpManagementServiceTest extends TestCase
         $vm1 = $this->createVm('vm-p1');
         $vm2 = $this->createVm('vm-p2');
 
-        $alloc1 = $this->service->allocateIp($pool, $vm1, $this->user);
-        $alloc2 = $this->service->allocateIp($pool, $vm2, $this->user);
+        $alloc1 = $this->allocateIp($pool, $vm1, $this->user);
+        $alloc2 = $this->allocateIp($pool, $vm2, $this->user);
 
-        $this->service->releaseIp($vm1);
-        $this->service->releaseIp($vm2);
+        $this->releaseIp($vm1);
+        $this->releaseIp($vm2);
 
         // Make alloc1 expired (released 120s ago), alloc2 still fresh (released now)
         $alloc1->update(['released_at' => now()->subSeconds(120)]);
 
-        $pruned = $this->service->pruneExpiredCoolingAllocations();
+        $pruned = $this->pruneExpiredCoolingAllocations();
         $this->assertEquals(1, $pruned);
 
         $this->assertDatabaseMissing('ip_allocations', ['id' => $alloc1->id]);
@@ -382,7 +389,7 @@ final class IpManagementServiceTest extends TestCase
         ]);
 
         // Prune only shortPool first
-        $prunedShort = $this->service->pruneExpiredCoolingAllocations($shortPool->id);
+        $prunedShort = $this->pruneExpiredCoolingAllocations($shortPool->id);
         $this->assertSame(1, $prunedShort);
         $this->assertDatabaseMissing('ip_allocations', ['id' => $shortExpired->id]);
         $this->assertDatabaseHas('ip_allocations', ['id' => $shortFresh->id]);
@@ -392,7 +399,7 @@ final class IpManagementServiceTest extends TestCase
         $this->assertDatabaseHas('ip_allocations', ['id' => $zeroExpired->id]);
 
         // Prune all pools: should delete longExpired and zeroExpired, keeping longNotExpired
-        $prunedAll = $this->service->pruneExpiredCoolingAllocations();
+        $prunedAll = $this->pruneExpiredCoolingAllocations();
         $this->assertSame(2, $prunedAll);
         $this->assertDatabaseMissing('ip_allocations', ['id' => $longExpired->id]);
         $this->assertDatabaseMissing('ip_allocations', ['id' => $zeroExpired->id]);
@@ -509,7 +516,7 @@ final class IpManagementServiceTest extends TestCase
             'released_at' => now()->subSeconds(100),
         ]);
 
-        $this->service->attachUtilizationToPools([$pool1, $pool2, $pool3]);
+        $this->attachUtilizationToPools([$pool1, $pool2, $pool3]);
 
         $expected1 = [
             'total' => 4,
@@ -543,9 +550,9 @@ final class IpManagementServiceTest extends TestCase
         $this->assertSame($expected2, $pool2->utilization);
         $this->assertSame($expected3, $pool3->utilization);
 
-        $this->assertSame($this->service->getPoolUtilization($pool1), $pool1->utilization);
-        $this->assertSame($this->service->getPoolUtilization($pool2), $pool2->utilization);
-        $this->assertSame($this->service->getPoolUtilization($pool3), $pool3->utilization);
+        $this->assertSame($this->getPoolUtilization($pool1), $pool1->utilization);
+        $this->assertSame($this->getPoolUtilization($pool2), $pool2->utilization);
+        $this->assertSame($this->getPoolUtilization($pool3), $pool3->utilization);
     }
 
     public function test_attach_utilization_to_pools_query_count_is_constant_for_3_vs_10_pools(): void
@@ -580,11 +587,11 @@ final class IpManagementServiceTest extends TestCase
 
         DB::flushQueryLog();
         DB::enableQueryLog();
-        $this->service->attachUtilizationToPools(array_slice($pools, 0, 3));
+        $this->attachUtilizationToPools(array_slice($pools, 0, 3));
         $queriesFor3 = DB::getQueryLog();
 
         DB::flushQueryLog();
-        $this->service->attachUtilizationToPools($pools);
+        $this->attachUtilizationToPools($pools);
         $queriesFor10 = DB::getQueryLog();
         DB::disableQueryLog();
 
@@ -639,13 +646,13 @@ final class IpManagementServiceTest extends TestCase
             ]);
         }
 
-        $listed = $this->service->listForUser($this->user);
+        $listed = $this->listForUser($this->user);
         $this->assertSame(
             ['10.0.0.2', '10.0.0.9', '10.0.0.10', '10.0.0.100', '10.0.1.3', '10.0.1.20'],
             $listed->pluck('ip_string')->all()
         );
 
-        $paginated = $this->service->paginateForUser($this->user, [], 10);
+        $paginated = app(ListUserAllocationsQuery::class)->paginate($this->user, ListIpAllocationsFilterDTO::fromArray([]), 10);
         $this->assertSame(
             ['10.0.0.2', '10.0.0.9', '10.0.0.10', '10.0.0.100', '10.0.1.3', '10.0.1.20'],
             collect($paginated->items())->pluck('ip_string')->all()
@@ -714,10 +721,10 @@ final class IpManagementServiceTest extends TestCase
             'released_at' => now()->subSeconds(30),
         ]);
 
-        $host2Results = $this->service->listForUser($admin, ['host_id' => $host2->id]);
+        $host2Results = $this->listForUser($admin, ['host_id' => $host2->id]);
         $this->assertSame(['10.30.2.2', '10.30.2.10'], $host2Results->pluck('ip_string')->all());
 
-        $host1Results = $this->service->paginateForUser($admin, ['host_id' => $this->host->id], 10);
+        $host1Results = app(ListUserAllocationsQuery::class)->paginate($admin, ListIpAllocationsFilterDTO::fromArray(['host_id' => $this->host->id]), 10);
         $this->assertSame(['10.30.1.5'], collect($host1Results->items())->pluck('ip_string')->all());
     }
 
@@ -795,34 +802,34 @@ final class IpManagementServiceTest extends TestCase
         }
 
         // 1. IP prefix '10.0.0.1' (with whitespace) matches 10.0.0.1, 10.0.0.10, 10.0.0.100 only
-        $ipExactPrefix = $this->service->listForUser($admin, ['search' => ' 10.0.0.1 ']);
+        $ipExactPrefix = $this->listForUser($admin, ['search' => ' 10.0.0.1 ']);
         $this->assertSame(['10.0.0.1', '10.0.0.10', '10.0.0.100'], $ipExactPrefix->pluck('ip_string')->all());
 
         // 2. IP prefix '10.0' matches 10.0.x.x only, not 110.0.0.1
-        $ipPartialPrefix = $this->service->listForUser($admin, ['search' => '10.0']);
+        $ipPartialPrefix = $this->listForUser($admin, ['search' => '10.0']);
         $this->assertSame(['10.0.0.1', '10.0.0.10', '10.0.0.100', '10.0.1.1'], $ipPartialPrefix->pluck('ip_string')->all());
 
         // 3. MAC prefix '02:54:ab' and uppercase '02:54:AB' match prefix only (not 02:54:99:02:54:ab)
-        $macLower = $this->service->listForUser($admin, ['search' => '02:54:ab']);
+        $macLower = $this->listForUser($admin, ['search' => '02:54:ab']);
         $this->assertSame(['10.0.0.1', '10.0.0.10'], $macLower->pluck('ip_string')->all());
 
-        $macUpper = $this->service->listForUser($admin, ['search' => '02:54:AB']);
+        $macUpper = $this->listForUser($admin, ['search' => '02:54:AB']);
         $this->assertSame(['10.0.0.1', '10.0.0.10'], $macUpper->pluck('ip_string')->all());
 
         // 4. LIKE wildcard characters (_, %, \) are escaped
-        $escapedWildcards = $this->service->listForUser($admin, ['search' => 'a_b%']);
+        $escapedWildcards = $this->listForUser($admin, ['search' => 'a_b%']);
         $this->assertSame(['10.0.1.1'], $escapedWildcards->pluck('ip_string')->all());
 
-        $escapedBackslash = $this->service->listForUser($admin, ['search' => 'vm\\back']);
+        $escapedBackslash = $this->listForUser($admin, ['search' => 'vm\\back']);
         $this->assertSame(['10.0.1.1'], $escapedBackslash->pluck('ip_string')->all());
 
         // 5. User name search still works
-        $userSearch = $this->service->listForUser($admin, ['search' => 'Alice']);
+        $userSearch = $this->listForUser($admin, ['search' => 'Alice']);
         $this->assertSame(['10.0.0.1', '10.0.0.10', '10.0.0.100'], $userSearch->pluck('ip_string')->all());
 
         // 6. Empty and whitespace-only searches return all allocations
-        $this->assertCount(5, $this->service->listForUser($admin, ['search' => '']));
-        $this->assertCount(5, $this->service->listForUser($admin, ['search' => '   ']));
+        $this->assertCount(5, $this->listForUser($admin, ['search' => '']));
+        $this->assertCount(5, $this->listForUser($admin, ['search' => '   ']));
     }
 
     public function test_routed_pool_without_gateway_allocates_from_first_usable(): void
@@ -841,8 +848,8 @@ final class IpManagementServiceTest extends TestCase
         $vm1 = $this->createVm('vm-nogw-1');
         $vm2 = $this->createVm('vm-nogw-2');
 
-        $alloc1 = $this->service->allocateIp($pool, $vm1, $this->user);
-        $alloc2 = $this->service->allocateIp($pool, $vm2, $this->user);
+        $alloc1 = $this->allocateIp($pool, $vm1, $this->user);
+        $alloc2 = $this->allocateIp($pool, $vm2, $this->user);
 
         $this->assertSame('203.0.113.1', $alloc1->ip_string);
         $this->assertSame('203.0.113.2', $alloc2->ip_string);
@@ -858,21 +865,21 @@ final class IpManagementServiceTest extends TestCase
             lastUsable: '192.168.101.10',
             gateway: '192.168.101.1',
             excludedIps: ['192.168.101.3'],
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
         );
 
-        $pool = $this->service->createPool($dto);
+        $pool = $this->createPool($dto);
 
         $this->assertSame(['192.168.101.3'], $pool->excluded_ips);
         $this->assertNotContains('192.168.101.1', $pool->excluded_ips ?? []);
 
         $vm = $this->createVm('vm-dyn-gw');
-        $alloc = $this->service->allocateIp($pool, $vm, $this->user);
+        $alloc = $this->allocateIp($pool, $vm, $this->user);
 
         $this->assertSame('192.168.101.2', $alloc->ip_string);
 
-        $stats = $this->service->getPoolUtilization($pool->fresh());
+        $stats = $this->getPoolUtilization($pool->fresh());
         $this->assertSame(8, $stats['total']);
         $this->assertSame(1, $stats['allocated']);
         $this->assertSame(7, $stats['free']);
@@ -892,24 +899,24 @@ final class IpManagementServiceTest extends TestCase
         ]);
 
         // Change gateway from .1 to .2 -> .1 becomes free, .2 becomes dynamically excluded
-        $pool = $this->service->updatePool($pool, ['gateway' => '192.168.102.2']);
+        $pool = $this->updatePool($pool, ['gateway' => '192.168.102.2']);
         $this->assertSame('192.168.102.2', $pool->gateway);
         $this->assertSame([], $pool->excluded_ips ?? []);
 
         $vm1 = $this->createVm('vm-gw-upd-1');
         $vm2 = $this->createVm('vm-gw-upd-2');
-        $alloc1 = $this->service->allocateIp($pool, $vm1, $this->user);
-        $alloc2 = $this->service->allocateIp($pool, $vm2, $this->user);
+        $alloc1 = $this->allocateIp($pool, $vm1, $this->user);
+        $alloc2 = $this->allocateIp($pool, $vm2, $this->user);
 
         $this->assertSame('192.168.102.1', $alloc1->ip_string);
         $this->assertSame('192.168.102.3', $alloc2->ip_string);
 
         // Clear gateway -> .2 becomes immediately available
-        $pool = $this->service->updatePool($pool, ['gateway' => null]);
+        $pool = $this->updatePool($pool, ['gateway' => null]);
         $this->assertNull($pool->gateway);
 
         $vm3 = $this->createVm('vm-gw-upd-3');
-        $alloc3 = $this->service->allocateIp($pool, $vm3, $this->user);
+        $alloc3 = $this->allocateIp($pool, $vm3, $this->user);
         $this->assertSame('192.168.102.2', $alloc3->ip_string);
     }
 
@@ -927,10 +934,10 @@ final class IpManagementServiceTest extends TestCase
         ]);
 
         $vm = $this->createVm('vm-conflict');
-        $alloc = $this->service->allocateIp($pool, $vm, $this->user); // .2
+        $alloc = $this->allocateIp($pool, $vm, $this->user); // .2
 
         try {
-            $this->service->updatePool($pool, ['gateway' => '192.168.103.2']);
+            $this->updatePool($pool, ['gateway' => '192.168.103.2']);
             $this->fail('Expected PoolAllocationConflictException when setting gateway to an allocated IP.');
         } catch (PoolAllocationConflictException $e) {
             $this->assertSame($alloc->id, $e->allocationId);
@@ -939,7 +946,7 @@ final class IpManagementServiceTest extends TestCase
         }
 
         try {
-            $this->service->updatePool($pool, ['excluded_ips' => ['192.168.103.2']]);
+            $this->updatePool($pool, ['excluded_ips' => ['192.168.103.2']]);
             $this->fail('Expected PoolAllocationConflictException when adding an allocated IP to excluded_ips.');
         } catch (PoolAllocationConflictException $e) {
             $this->assertSame($alloc->id, $e->allocationId);
@@ -951,11 +958,11 @@ final class IpManagementServiceTest extends TestCase
     public function test_service_create_and_update_pool_validate_config_and_recalculate_range_on_cidr_change(): void
     {
         try {
-            $this->service->createPool(new CreateIpPoolDTO(
+            $this->createPool(new CreateIpPoolDTO(
                 name: 'Invalid Bridged Without Gateway',
                 cidr: '10.220.0.0/24',
                 hostId: $this->host->id,
-                networkMode: 'bridged',
+                networkMode: NetworkMode::Bridged,
                 parentInterface: 'incusbr0',
             ));
             $this->fail('Expected ValidationException when creating a bridged pool without a gateway.');
@@ -963,19 +970,19 @@ final class IpManagementServiceTest extends TestCase
             $this->assertArrayHasKey('gateway', $e->errors());
         }
 
-        $pool = $this->service->createPool(new CreateIpPoolDTO(
+        $pool = $this->createPool(new CreateIpPoolDTO(
             name: 'Recalculate CIDR Range Pool',
             cidr: '10.220.0.0/24',
             hostId: $this->host->id,
             gateway: '10.220.0.1',
-            networkMode: 'routed',
+            networkMode: NetworkMode::Routed,
             parentInterface: 'eth0',
         ));
 
         $this->assertSame('10.220.0.1', $pool->first_usable);
         $this->assertSame('10.220.0.254', $pool->last_usable);
 
-        $updated = $this->service->updatePool($pool, [
+        $updated = $this->updatePool($pool, [
             'cidr' => '10.221.0.0/28',
             'gateway' => '10.221.0.1',
         ]);
@@ -998,10 +1005,10 @@ final class IpManagementServiceTest extends TestCase
         ]);
 
         $vm = $this->createVm('vm-del-active');
-        $this->service->allocateIp($pool, $vm, $this->user);
+        $this->allocateIp($pool, $vm, $this->user);
 
         try {
-            $this->service->deletePool($pool);
+            $this->deletePool($pool);
             $this->fail('Expected PoolHasActiveAllocationsException.');
         } catch (PoolHasActiveAllocationsException $e) {
             $this->assertSame(422, $e->getCode());
@@ -1046,7 +1053,7 @@ final class IpManagementServiceTest extends TestCase
         ]);
 
         // Free addresses are .4 and .5 (2 free, not 3 - 2 = 1)
-        $stats = $this->service->getPoolUtilization($pool);
+        $stats = $this->getPoolUtilization($pool);
         $this->assertSame(3, $stats['total']);
         $this->assertSame(1, $stats['allocated']);
         $this->assertSame(1, $stats['cooling']);
@@ -1054,7 +1061,65 @@ final class IpManagementServiceTest extends TestCase
         $this->assertSame(33.3, $stats['percent']);
 
         // Batch utilization path produces identical metrics
-        $this->service->attachUtilizationToPools([$pool]);
+        $this->attachUtilizationToPools([$pool]);
         $this->assertSame($stats, $pool->utilization);
+    }
+
+    private function allocateIp(IpPool $pool, VirtualMachine $vm, User $user, ?string $mac = null): IpAllocation
+    {
+        return app(AllocateIpAction::class)->handle($pool, $vm, $user, $mac);
+    }
+
+    private function releaseIp(VirtualMachine $vm): void
+    {
+        app(ReleaseIpAction::class)->handle($vm);
+    }
+
+    /**
+     * @return array{total: int, allocated: int, cooling: int, free: int, percent: float, has_free: bool, capped: bool}
+     */
+    private function getPoolUtilization(IpPool $pool): array
+    {
+        return app(GetPoolUtilizationQuery::class)->forPool($pool);
+    }
+
+    private function pruneExpiredCoolingAllocations(?int $poolId = null): int
+    {
+        return app(PruneCoolingAllocationsAction::class)->handle($poolId);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Collection<int, IpAllocation>
+     */
+    private function listForUser(User $user, array $filters = []): Collection
+    {
+        return app(ListUserAllocationsQuery::class)->get($user, ListIpAllocationsFilterDTO::fromArray($filters));
+    }
+
+    /**
+     * @param  iterable<IpPool>  $pools
+     */
+    private function attachUtilizationToPools(iterable $pools): void
+    {
+        app(GetPoolUtilizationQuery::class)->attachToPools($pools);
+    }
+
+    private function createPool(CreateIpPoolDTO $dto): IpPool
+    {
+        return app(CreatePoolAction::class)->handle($dto);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function updatePool(IpPool $pool, array $data): IpPool
+    {
+        return app(UpdatePoolAction::class)->handle($pool, UpdateIpPoolDTO::fromArray($data));
+    }
+
+    private function deletePool(IpPool $pool): void
+    {
+        app(DeletePoolAction::class)->handle($pool);
     }
 }

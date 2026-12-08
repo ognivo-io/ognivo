@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Adapters;
 
+use App\Enums\Network\NetworkMode;
+use App\Enums\Vm\InstanceType;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\GuestAddress;
@@ -33,7 +35,7 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
     }
 
     #[Override]
-    public function primaryInterfaceName(string $instanceType): string
+    public function primaryInterfaceName(InstanceType $instanceType): string
     {
         return 'eth0';
     }
@@ -42,9 +44,9 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
      * @return array<string, string>
      */
     #[Override]
-    public function extraInstanceConfig(string $instanceType): array
+    public function extraInstanceConfig(InstanceType $instanceType): array
     {
-        if ($instanceType === 'virtual-machine') {
+        if ($instanceType->isVirtualMachine()) {
             return ['security.secureboot' => 'false'];
         }
 
@@ -55,9 +57,9 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
      * @return array<string, array<string, string>>
      */
     #[Override]
-    public function extraDevices(string $instanceType): array
+    public function extraDevices(InstanceType $instanceType): array
     {
-        if ($instanceType === 'virtual-machine') {
+        if ($instanceType->isVirtualMachine()) {
             return [
                 'agent' => [
                     'type' => 'disk',
@@ -91,7 +93,7 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
     #[Override]
     public function mergeRoutedUserData(
         ?string $userData,
-        string $instanceType = 'virtual-machine',
+        InstanceType $instanceType = InstanceType::VirtualMachine,
         ?string $ipv6Address = null,
         int $ipv6Prefix = 128,
     ): string {
@@ -107,9 +109,9 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
     private function buildVersion1NetworkConfig(
         string $macAddress,
         array $addresses,
-        string $mode,
+        NetworkMode $mode,
         ?array $dnsServers,
-        string $instanceType,
+        InstanceType $instanceType,
     ): string {
         $dnsList = NetworkConstants::normalizeDnsServers($dnsServers);
 
@@ -123,7 +125,7 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
             'name' => 'eth0',
         ];
 
-        if ($instanceType === 'virtual-machine') {
+        if ($instanceType->isVirtualMachine()) {
             $interface['mac_address'] = $macAddress;
         }
 
@@ -145,7 +147,7 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
      * @param  list<string>  $dnsList
      * @return array<string, mixed>
      */
-    private function buildSubnetEntry(GuestAddress $address, string $mode, array $dnsList): array
+    private function buildSubnetEntry(GuestAddress $address, NetworkMode $mode, array $dnsList): array
     {
         $isIpv6 = $address->family === 6;
 
@@ -168,14 +170,14 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
     /**
      * Resolve the gateway string for a v1 ENI subnet entry, applying routed link-local defaults when needed.
      */
-    private function resolveSubnetGateway(GuestAddress $address, string $mode): ?string
+    private function resolveSubnetGateway(GuestAddress $address, NetworkMode $mode): ?string
     {
         $trimmed = $address->gateway !== null ? trim($address->gateway) : '';
         if ($trimmed !== '') {
             return $trimmed;
         }
 
-        if ($mode !== 'routed') {
+        if (! $mode->isRouted()) {
             return null;
         }
 
@@ -190,7 +192,7 @@ final class AlpineOsAdapter implements GuestOsAdapterInterface
      * @param  array<string>|null  $dnsServers
      */
     #[Override]
-    public function buildVendorData(?array $dnsServers = null, string $instanceType = 'virtual-machine'): string
+    public function buildVendorData(?array $dnsServers = null, InstanceType $instanceType = InstanceType::VirtualMachine): string
     {
         $dnsList = NetworkConstants::normalizeDnsServers($dnsServers);
 

@@ -6,6 +6,7 @@ namespace Tests\Unit\Services\Access;
 
 use App\Enums\Image\CapabilitiesSource;
 use App\Enums\Image\SshServerMode;
+use App\Enums\Vm\InstanceType;
 use App\Models\Image;
 use App\Models\ImageTypeProfile;
 use App\Models\SshKey;
@@ -42,7 +43,7 @@ final class InitialAccessPlannerTest extends TestCase
         $plan = app(InitialAccessPlanner::class)->plan(
             image: $image,
             profile: $profile,
-            instanceType: 'virtual-machine',
+            instanceType: InstanceType::VirtualMachine,
             ownerUserId: $user->id,
             rawPasswordMode: 'generate',
             rawPassword: null,
@@ -90,7 +91,7 @@ final class InitialAccessPlannerTest extends TestCase
             $planner->plan(
                 image: $image,
                 profile: $profile,
-                instanceType: 'virtual-machine',
+                instanceType: InstanceType::VirtualMachine,
                 ownerUserId: $owner->id,
                 rawPasswordMode: 'custom',
                 rawPassword: str_repeat('a', GuestPasswordPolicy::MIN_LENGTH - 1),
@@ -106,7 +107,7 @@ final class InitialAccessPlannerTest extends TestCase
             $planner->plan(
                 image: $image,
                 profile: $profile,
-                instanceType: 'virtual-machine',
+                instanceType: InstanceType::VirtualMachine,
                 ownerUserId: $owner->id,
                 rawPasswordMode: 'none',
                 rawPassword: null,

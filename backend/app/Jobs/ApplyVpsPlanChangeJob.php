@@ -661,7 +661,7 @@ final class ApplyVpsPlanChangeJob implements ShouldQueue
             cpuCores: Cast::int($new['cpu_cores'] ?? $vm->cpu_cores),
             ramMb: Cast::int($new['ram_mb'] ?? $vm->ram_mb),
             diskGb: Cast::int($new['disk_gb'] ?? $vm->disk_gb),
-            instanceType: $instanceType,
+            instanceType: $instanceType->value,
             network: $network,
         );
     }

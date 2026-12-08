@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\Hypervisor\GuestOs;
 
+use App\Enums\Network\NetworkMode;
+use App\Enums\Vm\InstanceType;
 use App\Services\Hypervisor\GuestOs\Adapters\RhelOsAdapter;
 use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\GuestAddress;
@@ -67,8 +69,8 @@ final class RhelAdapterGoldenTest extends TestCase
             'routed / ipv4-only / virtual-machine' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'virtual-machine',
-                    mode: 'routed',
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::Routed,
                     addresses: [$routedV4],
                     dnsServers: $v4Dns,
                 ),
@@ -95,8 +97,8 @@ YAML."\n",
             'routed / ipv4-only / container' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'container',
-                    mode: 'routed',
+                    instanceType: InstanceType::Container,
+                    mode: NetworkMode::Routed,
                     addresses: [$routedV4],
                     dnsServers: $v4Dns,
                 ),
@@ -120,8 +122,8 @@ YAML."\n",
             'routed / ipv6-only-config-unit / virtual-machine' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'virtual-machine',
-                    mode: 'routed',
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::Routed,
                     addresses: [$routedV6],
                     dnsServers: $v6Dns,
                 ),
@@ -150,8 +152,8 @@ YAML."\n",
             'routed / ipv6-only-config-unit / container' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'container',
-                    mode: 'routed',
+                    instanceType: InstanceType::Container,
+                    mode: NetworkMode::Routed,
                     addresses: [$routedV6],
                     dnsServers: $v6Dns,
                 ),
@@ -177,8 +179,8 @@ YAML."\n",
             'routed / dual-stack / virtual-machine' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'virtual-machine',
-                    mode: 'routed',
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::Routed,
                     addresses: [$routedV4, $routedV6],
                     dnsServers: $dualDns,
                 ),
@@ -213,8 +215,8 @@ YAML."\n",
             'routed / dual-stack / container' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'container',
-                    mode: 'routed',
+                    instanceType: InstanceType::Container,
+                    mode: NetworkMode::Routed,
                     addresses: [$routedV4, $routedV6],
                     dnsServers: $dualDns,
                 ),
@@ -246,8 +248,8 @@ YAML."\n",
             'bridged / ipv4-only / virtual-machine' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'virtual-machine',
-                    mode: 'bridged',
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::Bridged,
                     addresses: [$l2V4],
                     dnsServers: $v4Dns,
                 ),
@@ -274,8 +276,8 @@ YAML."\n",
             'bridged / ipv4-only / container' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'container',
-                    mode: 'bridged',
+                    instanceType: InstanceType::Container,
+                    mode: NetworkMode::Bridged,
                     addresses: [$l2V4],
                     dnsServers: $v4Dns,
                 ),
@@ -299,8 +301,8 @@ YAML."\n",
             'bridged / ipv6-only-config-unit / virtual-machine' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'virtual-machine',
-                    mode: 'bridged',
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::Bridged,
                     addresses: [$l2V6],
                     dnsServers: $v6Dns,
                 ),
@@ -328,8 +330,8 @@ YAML."\n",
             'bridged / ipv6-only-config-unit / container' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'container',
-                    mode: 'bridged',
+                    instanceType: InstanceType::Container,
+                    mode: NetworkMode::Bridged,
                     addresses: [$l2V6],
                     dnsServers: $v6Dns,
                 ),
@@ -354,8 +356,8 @@ YAML."\n",
             'bridged / dual-stack / virtual-machine' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'virtual-machine',
-                    mode: 'bridged',
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::Bridged,
                     addresses: [$l2V4, $l2V6],
                     dnsServers: $dualDns,
                 ),
@@ -389,8 +391,8 @@ YAML."\n",
             'bridged / dual-stack / container' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'container',
-                    mode: 'bridged',
+                    instanceType: InstanceType::Container,
+                    mode: NetworkMode::Bridged,
                     addresses: [$l2V4, $l2V6],
                     dnsServers: $dualDns,
                 ),
@@ -421,8 +423,8 @@ YAML."\n",
             'macvlan / ipv4-only / virtual-machine' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'virtual-machine',
-                    mode: 'macvlan',
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::Macvlan,
                     addresses: [$l2V4],
                     dnsServers: $v4Dns,
                 ),
@@ -449,8 +451,8 @@ YAML."\n",
             'macvlan / ipv4-only / container' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'container',
-                    mode: 'macvlan',
+                    instanceType: InstanceType::Container,
+                    mode: NetworkMode::Macvlan,
                     addresses: [$l2V4],
                     dnsServers: $v4Dns,
                 ),
@@ -474,8 +476,8 @@ YAML."\n",
             'macvlan / ipv6-only-config-unit / virtual-machine' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'virtual-machine',
-                    mode: 'macvlan',
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::Macvlan,
                     addresses: [$l2V6],
                     dnsServers: $v6Dns,
                 ),
@@ -503,8 +505,8 @@ YAML."\n",
             'macvlan / ipv6-only-config-unit / container' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'container',
-                    mode: 'macvlan',
+                    instanceType: InstanceType::Container,
+                    mode: NetworkMode::Macvlan,
                     addresses: [$l2V6],
                     dnsServers: $v6Dns,
                 ),
@@ -529,8 +531,8 @@ YAML."\n",
             'macvlan / dual-stack / virtual-machine' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'virtual-machine',
-                    mode: 'macvlan',
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::Macvlan,
                     addresses: [$l2V4, $l2V6],
                     dnsServers: $dualDns,
                 ),
@@ -564,8 +566,8 @@ YAML."\n",
             'macvlan / dual-stack / container' => [
                 'spec' => new GuestNetworkSpec(
                     mac: $mac,
-                    instanceType: 'container',
-                    mode: 'macvlan',
+                    instanceType: InstanceType::Container,
+                    mode: NetworkMode::Macvlan,
                     addresses: [$l2V4, $l2V6],
                     dnsServers: $dualDns,
                 ),
@@ -612,8 +614,8 @@ YAML."\n",
     {
         $routedSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:22',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -632,8 +634,8 @@ YAML."\n",
 
         $bridgedSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:22',
-            instanceType: 'container',
-            mode: 'bridged',
+            instanceType: InstanceType::Container,
+            mode: NetworkMode::Bridged,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -655,8 +657,8 @@ YAML."\n",
     {
         $spec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:22',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [],
             dnsServers: ['1.1.1.1'],
         );
@@ -668,8 +670,8 @@ YAML."\n",
     {
         $spec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:22',
-            instanceType: 'virtual-machine',
-            mode: 'bridged',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Bridged,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -704,8 +706,8 @@ YAML."\n",
 
         $bridgedSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:22',
-            instanceType: 'virtual-machine',
-            mode: 'bridged',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Bridged,
             addresses: [
                 new GuestAddress(
                     family: 6,
@@ -723,8 +725,8 @@ YAML."\n",
 
         $routedSpec = new GuestNetworkSpec(
             mac: '02:54:00:00:00:22',
-            instanceType: 'virtual-machine',
-            mode: 'routed',
+            instanceType: InstanceType::VirtualMachine,
+            mode: NetworkMode::Routed,
             addresses: [
                 new GuestAddress(
                     family: 6,
@@ -743,9 +745,9 @@ YAML."\n",
 
     public function test_container_vendor_data_receives_merged_dual_stack_dns(): void
     {
-        $this->assertNull($this->adapter->buildVendorData(['1.1.1.1', '2606:4700:4700::1111'], 'virtual-machine'));
+        $this->assertNull($this->adapter->buildVendorData(['1.1.1.1', '2606:4700:4700::1111'], InstanceType::VirtualMachine));
 
-        $vendorData = $this->adapter->buildVendorData(['1.1.1.1', '2606:4700:4700::1111'], 'container');
+        $vendorData = $this->adapter->buildVendorData(['1.1.1.1', '2606:4700:4700::1111'], InstanceType::Container);
         $this->assertNotNull($vendorData);
         $this->assertStringStartsWith("#cloud-config\n", $vendorData);
 

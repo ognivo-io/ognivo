@@ -160,7 +160,7 @@ function setupPlanChangeEnvironment(array $vmOverrides = [], array $toVersionOve
         cpuCores: (int) $vm->cpu_cores,
         ramMb: (int) $vm->ram_mb,
         diskGb: (int) $vm->disk_gb,
-        instanceType: (string) $vm->instance_type,
+        instanceType: $vm->instance_type->value,
         network: ($vm->net_download_mbps !== null || $vm->net_upload_mbps !== null)
             ? new NetworkLimitsSpec($vm->net_download_mbps, $vm->net_upload_mbps)
             : null,

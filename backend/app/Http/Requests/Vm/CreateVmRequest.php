@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Vm;
 
 use App\DTO\Vm\CreateVmDTO;
+use App\Enums\Vm\InstanceType;
 use App\Models\Image;
 use App\Models\SystemSetting;
 use App\Models\User;
@@ -191,11 +192,12 @@ final class CreateVmRequest extends FormRequest
             if ($this->filled('vps_plan_id')) {
                 /** @var VpsPlan|null $plan */
                 $plan = VpsPlan::with('currentVersion')->find($this->integer('vps_plan_id'));
+                /** @var InstanceType|null $instanceType */
                 $instanceType = $plan?->currentVersion?->instance_type;
             } elseif ($isAdmin && $this->filled('instance_type')) {
-                $instanceType = $this->string('instance_type')->value();
+                $instanceType = InstanceType::tryFrom($this->string('instance_type')->value());
             } else {
-                $instanceType = SystemSetting::isVmEnabled() ? 'virtual-machine' : 'container';
+                $instanceType = SystemSetting::isVmEnabled() ? InstanceType::VirtualMachine : InstanceType::Container;
             }
 
             if (! $this->filled('os_image') || $instanceType === null) {
@@ -216,7 +218,7 @@ final class CreateVmRequest extends FormRequest
             if ($profile === null || ! $profile->isUsable()) {
                 $validator->errors()->add(
                     'os_image',
-                    Cast::string(__('messages.vm.image_profile_unusable', ['type' => $instanceType])),
+                    Cast::string(__('messages.vm.image_profile_unusable', ['type' => $instanceType->value])),
                 );
 
                 return;

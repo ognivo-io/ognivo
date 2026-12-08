@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use App\Actions\Ipam\AllocateIpAction;
+use App\Actions\Ipam\PruneCoolingAllocationsAction;
+use App\Actions\Ipam\ReleaseIpAction;
+use App\DTO\Network\ListIpAllocationsFilterDTO;
 use App\Enums\IpAllocationStatus;
 use App\Models\Host;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\GetPoolUtilizationQuery;
+use App\Queries\Ipam\ListUserAllocationsQuery;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 
@@ -78,11 +83,11 @@ test('IPAM ordering by (pool_id, address) is numeric and allocateIp updateOrCrea
     ]);
 
     try {
-        /** @var IpManagementService $service */
-        $service = app(IpManagementService::class);
+        /** @var AllocateIpAction $allocateIp */
+        $allocateIp = app(AllocateIpAction::class);
 
         // Verify allocateIp stores 4-byte inet_pton in varbinary(16) and updateOrCreate matches existing rows
-        $alloc1 = $service->allocateIp($pool1, $vm1, $user);
+        $alloc1 = $allocateIp->handle($pool1, $vm1, $user);
         expect($alloc1->ip_string)->toBe('10.0.0.2');
 
         $hex = DB::table('ip_allocations')
@@ -93,10 +98,10 @@ test('IPAM ordering by (pool_id, address) is numeric and allocateIp updateOrCrea
         expect(strtoupper((string) $hex->hex_addr))->toBe('0A000002');
         expect((int) $hex->byte_len)->toBe(4);
 
-        $service->releaseIp($vm1);
+        app(ReleaseIpAction::class)->handle($vm1);
         IpAllocation::where('id', $alloc1->id)->update(['released_at' => now()->subSeconds(120)]);
 
-        $reused = $service->allocateIp($pool1, $vm2, $user);
+        $reused = $allocateIp->handle($pool1, $vm2, $user);
         expect($reused->id)->toBe($alloc1->id);
         expect($reused->ip_string)->toBe('10.0.0.2');
         expect($reused->status)->toBe(IpAllocationStatus::Allocated);
@@ -122,7 +127,7 @@ test('IPAM ordering by (pool_id, address) is numeric and allocateIp updateOrCrea
             ]);
         }
 
-        $listed = $service->listForUser($user);
+        $listed = app(ListUserAllocationsQuery::class)->get($user, new ListIpAllocationsFilterDTO);
         expect($listed->pluck('ip_string')->all())->toBe([
             '10.0.0.2',
             '10.0.0.9',
@@ -228,17 +233,17 @@ test('IPAM pruneExpiredCoolingAllocations deletes expired rows with cutoff bindi
             'released_at' => now()->subSeconds(700),
         ]);
 
-        /** @var IpManagementService $service */
-        $service = app(IpManagementService::class);
+        /** @var PruneCoolingAllocationsAction $pruneAction */
+        $pruneAction = app(PruneCoolingAllocationsAction::class);
 
-        $prunedShort = $service->pruneExpiredCoolingAllocations($shortPool->id);
+        $prunedShort = $pruneAction->handle($shortPool->id);
         expect($prunedShort)->toBe(1);
         expect(IpAllocation::find($shortExpired->id))->toBeNull();
         expect(IpAllocation::find($shortFresh->id))->not->toBeNull();
         expect(IpAllocation::find($shortAllocated->id))->not->toBeNull();
         expect(IpAllocation::find($longExpired->id))->not->toBeNull();
 
-        $prunedAll = $service->pruneExpiredCoolingAllocations();
+        $prunedAll = $pruneAction->handle();
         expect($prunedAll)->toBe(1);
         expect(IpAllocation::find($longExpired->id))->toBeNull();
         expect(IpAllocation::find($longFresh->id))->not->toBeNull();
@@ -336,9 +341,9 @@ test('IPAM attachUtilizationToPools aggregates allocated and cooling counts accu
             'allocated_at' => now()->subMinutes(2),
         ]);
 
-        /** @var IpManagementService $service */
-        $service = app(IpManagementService::class);
-        $service->attachUtilizationToPools([$pool1, $pool2]);
+        /** @var GetPoolUtilizationQuery $utilizationQuery */
+        $utilizationQuery = app(GetPoolUtilizationQuery::class);
+        $utilizationQuery->attachToPools([$pool1, $pool2]);
 
         expect($pool1->utilization)->toBe([
             'total' => 4,
@@ -359,8 +364,8 @@ test('IPAM attachUtilizationToPools aggregates allocated and cooling counts accu
             'capped' => false,
         ]);
 
-        expect($pool1->utilization)->toBe($service->getPoolUtilization($pool1));
-        expect($pool2->utilization)->toBe($service->getPoolUtilization($pool2));
+        expect($pool1->utilization)->toBe($utilizationQuery->forPool($pool1));
+        expect($pool2->utilization)->toBe($utilizationQuery->forPool($pool2));
     } finally {
         IpAllocation::whereIn('pool_id', [$pool1->id, $pool2->id])->delete();
         $pool1->delete();
@@ -447,29 +452,29 @@ test('IPAM allocation search prefix LIKE and wildcard escaping work on MySQL', f
             ]);
         }
 
-        /** @var IpManagementService $service */
-        $service = app(IpManagementService::class);
+        /** @var ListUserAllocationsQuery $listAllocations */
+        $listAllocations = app(ListUserAllocationsQuery::class);
 
-        expect($service->listForUser($admin, ['search' => ' 10.60.0.1 '])->pluck('ip_string')->all())
+        expect($listAllocations->get($admin, ListIpAllocationsFilterDTO::fromArray(['search' => ' 10.60.0.1 ']))->pluck('ip_string')->all())
             ->toBe(['10.60.0.1', '10.60.0.10', '10.60.0.100']);
 
-        expect($service->listForUser($admin, ['search' => '10.60'])->pluck('ip_string')->all())
+        expect($listAllocations->get($admin, ListIpAllocationsFilterDTO::fromArray(['search' => '10.60']))->pluck('ip_string')->all())
             ->toBe(['10.60.0.1', '10.60.0.10', '10.60.0.100', '10.60.1.1']);
 
-        expect($service->listForUser($admin, ['search' => '02:54:ab'])->pluck('ip_string')->all())
+        expect($listAllocations->get($admin, ListIpAllocationsFilterDTO::fromArray(['search' => '02:54:ab']))->pluck('ip_string')->all())
             ->toBe(['10.60.0.1', '10.60.0.10']);
 
-        expect($service->listForUser($admin, ['search' => '02:54:AB'])->pluck('ip_string')->all())
+        expect($listAllocations->get($admin, ListIpAllocationsFilterDTO::fromArray(['search' => '02:54:AB']))->pluck('ip_string')->all())
             ->toBe(['10.60.0.1', '10.60.0.10']);
 
         // Escaped LIKE wildcards (_, %, \) must match literally on MySQL
-        expect($service->listForUser($admin, ['search' => 'a_b%'])->pluck('ip_string')->all())
+        expect($listAllocations->get($admin, ListIpAllocationsFilterDTO::fromArray(['search' => 'a_b%']))->pluck('ip_string')->all())
             ->toBe(['10.60.1.1']);
 
-        expect($service->listForUser($admin, ['search' => 'vm\\back-'.$suffix])->pluck('ip_string')->all())
+        expect($listAllocations->get($admin, ListIpAllocationsFilterDTO::fromArray(['search' => 'vm\\back-'.$suffix]))->pluck('ip_string')->all())
             ->toBe(['10.60.1.1']);
 
-        expect($service->listForUser($admin, ['search' => 'Alice Search '.$suffix])->pluck('ip_string')->all())
+        expect($listAllocations->get($admin, ListIpAllocationsFilterDTO::fromArray(['search' => 'Alice Search '.$suffix]))->pluck('ip_string')->all())
             ->toBe(['10.60.0.1', '10.60.0.10', '10.60.0.100']);
     } finally {
         IpAllocation::whereIn('pool_id', [$poolMain->id, $poolOther->id])->delete();

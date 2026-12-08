@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Vm\ProvisionInstanceAction;
+use App\DTO\Vm\CreateVmDTO;
 use App\Enums\NetworkStatus;
 use App\Models\Host;
 use App\Models\Image;
@@ -13,7 +15,6 @@ use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\VmProvisioningService;
 use App\States\Vm\Failed;
 use App\States\Vm\Provisioning;
 use Illuminate\Console\Scheduling\Event;
@@ -103,10 +104,10 @@ final class SweepStaleProvisioningTest extends TestCase
     {
         Queue::fake();
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $staleVm = $service->provision($this->user, [
+        $staleVm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'stale-vm',
             'cpu_cores' => 2,
             'ram_mb' => 2048,
@@ -114,9 +115,9 @@ final class SweepStaleProvisioningTest extends TestCase
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
             'instance_type' => 'virtual-machine',
-        ]);
+        ]))->instance;
 
-        $freshVm = $service->provision($this->user, [
+        $freshVm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'fresh-vm',
             'cpu_cores' => 2,
             'ram_mb' => 2048,
@@ -124,7 +125,7 @@ final class SweepStaleProvisioningTest extends TestCase
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
             'instance_type' => 'virtual-machine',
-        ]);
+        ]))->instance;
 
         $staleIp = $staleVm->ipv4_address;
         $freshIp = $freshVm->ipv4_address;
@@ -181,10 +182,10 @@ final class SweepStaleProvisioningTest extends TestCase
     {
         Queue::fake();
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $staleVm = $service->provision($this->user, [
+        $staleVm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'locked-stale-vm',
             'cpu_cores' => 2,
             'ram_mb' => 2048,
@@ -192,7 +193,7 @@ final class SweepStaleProvisioningTest extends TestCase
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
             'instance_type' => 'virtual-machine',
-        ]);
+        ]))->instance;
 
         VirtualMachine::where('id', $staleVm->id)->update([
             'updated_at' => now()->subSeconds(1200),
@@ -221,10 +222,10 @@ final class SweepStaleProvisioningTest extends TestCase
     {
         Queue::fake();
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'custom-cutoff-vm',
             'cpu_cores' => 2,
             'ram_mb' => 2048,
@@ -232,7 +233,7 @@ final class SweepStaleProvisioningTest extends TestCase
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
             'instance_type' => 'virtual-machine',
-        ]);
+        ]))->instance;
 
         // Age VM by 60 seconds
         VirtualMachine::where('id', $vm->id)->update([

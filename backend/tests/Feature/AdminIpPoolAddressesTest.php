@@ -2,13 +2,14 @@
 
 declare(strict_types=1);
 
+use App\DTO\Network\IpAllocationFilterDTO;
 use App\Enums\NetworkStatus;
 use App\Models\Host;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\PaginatePoolAddressesQuery;
 use App\States\Vm\Running;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
@@ -311,12 +312,12 @@ test('paginates a /16 pool for state=all and state=free quickly with exact total
         'released_at' => now()->subSeconds(30),
     ]);
 
-    // Verify service execution speed (< 50ms) and exact results for state=all and state=free
-    $service = app(IpManagementService::class);
+    // Verify query execution speed (< 50ms) and exact results for state=all and state=free
+    $query = app(PaginatePoolAddressesQuery::class);
 
     $startAll = hrtime(true);
-    $allPage1 = $service->paginatePoolAddresses($largePool, 'all', null, 1, 50);
-    $allPage2 = $service->paginatePoolAddresses($largePool, 'all', null, 2, 50);
+    $allPage1 = $query->handle($largePool, new IpAllocationFilterDTO('all', null, 1, 50));
+    $allPage2 = $query->handle($largePool, new IpAllocationFilterDTO('all', null, 2, 50));
     $elapsedAllMs = (hrtime(true) - $startAll) / 1_000_000;
 
     expect($elapsedAllMs)->toBeLessThan(50.0)
@@ -337,8 +338,8 @@ test('paginates a /16 pool for state=all and state=free quickly with exact total
         ->and($allPage2['meta']['to'])->toBe(100);
 
     $startFree = hrtime(true);
-    $freePage1 = $service->paginatePoolAddresses($largePool, 'free', null, 1, 50);
-    $freePage2 = $service->paginatePoolAddresses($largePool, 'free', null, 2, 50);
+    $freePage1 = $query->handle($largePool, new IpAllocationFilterDTO('free', null, 1, 50));
+    $freePage2 = $query->handle($largePool, new IpAllocationFilterDTO('free', null, 2, 50));
     $elapsedFreeMs = (hrtime(true) - $startFree) / 1_000_000;
 
     // 65534 - 4 non-free (.1, .2, .3, .4) = 65530 free

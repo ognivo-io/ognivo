@@ -6,7 +6,9 @@ namespace App\Services\Hypervisor;
 
 use App\Enums\Image\SshServerMode;
 use App\Enums\IpAllocationStatus;
+use App\Enums\Network\NetworkMode;
 use App\Enums\Vm\AccessMethod;
+use App\Enums\Vm\InstanceType;
 use App\Exceptions\ImageCloudInitRequiredException;
 use App\Models\Image;
 use App\Models\IpAllocation;
@@ -63,7 +65,7 @@ class InstanceSpecBuilder
             throw new RuntimeException(sprintf("OS image '%s' is not in the approved allowlist or is disabled.", $vm->os_image));
         }
 
-        if ($vm->instance_type === 'container' && $image->os_type !== 'linux') {
+        if ($vm->instance_type->isContainer() && ! $image->os_type->isLinux()) {
             throw new RuntimeException('Containers (LXC) can only run Linux operating system images.');
         }
 
@@ -78,8 +80,8 @@ class InstanceSpecBuilder
 
         $allocations = $this->resolveAllocations($vm, $allocation);
         $networkMode = $this->assertConsistentAttachment($allocations);
-        $isManual = ($networkMode === 'manual');
-        $effectiveMode = null;
+        $isManual = $networkMode->isManual();
+        $isRoutedMode = false;
         $profile = $image->profileForType($vm->instance_type);
 
         $devices = array_merge([
@@ -91,7 +93,7 @@ class InstanceSpecBuilder
             ],
         ], $osAdapter->extraDevices($vm->instance_type));
 
-        if ($vm->instance_type === 'virtual-machine' && $profile?->agent_requires_cdrom === true && ! isset($devices['agent'])) {
+        if ($vm->instance_type->isVirtualMachine() && $profile?->agent_requires_cdrom === true && ! isset($devices['agent'])) {
             $devices['agent'] = [
                 'type' => 'disk',
                 'source' => 'agent:config',
@@ -107,7 +109,8 @@ class InstanceSpecBuilder
             $configuredParent = $this->requireConfiguredParentInterface($primaryAllocation, $networkMode);
             $parentInterface = $this->resolveParentInterface($configuredParent, $networkMode, $availableNetworks);
             $macAddress = $this->resolveSharedMacAddress($allocations);
-            $effectiveMode = ($networkMode === 'bridged' || $networkMode === 'macvlan') ? $networkMode : 'routed';
+            $effectiveMode = $networkMode->effectiveHypervisorNicMode();
+            $isRoutedMode = $effectiveMode->isRouted();
 
             $ipv4 = isset($allocations[4]) ? $allocations[4]->ip_string : null;
             $ipv6 = isset($allocations[6]) ? $allocations[6]->ip_string : null;
@@ -183,7 +186,7 @@ class InstanceSpecBuilder
             sshInstallSpec: $sshInstallSpec,
             osAdapter: $isManual ? null : $osAdapter,
             instanceType: $vm->instance_type,
-            isRoutedMode: ! $isManual && $effectiveMode === 'routed',
+            isRoutedMode: $isRoutedMode,
             ipv6Address: $ipv6,
             dnsServers: $dnsServers,
             sshPasswordAuth: (bool) $vm->ssh_password_auth,
@@ -197,7 +200,7 @@ class InstanceSpecBuilder
             $config['cloud-init.vendor-data'] = $composed->vendorData;
         }
 
-        if (! $isManual && $guestAddresses !== [] && $effectiveMode !== 'routed' && $osAdapter->family() === 'bsd' && ! isset($config['cloud-init.user-data'])) {
+        if (! $isManual && $guestAddresses !== [] && ! $isRoutedMode && $osAdapter->family() === 'bsd' && ! isset($config['cloud-init.user-data'])) {
             $config['cloud-init.user-data'] = "#cloud-config\nmanage_etc_hosts: true\n";
         }
 
@@ -205,8 +208,8 @@ class InstanceSpecBuilder
             || ($composed->userData !== null && $composed->userData !== '')
             || ($accessMethod === 'cloud_init')
             || $isManual
-            || ($effectiveMode === 'routed' && ($profile?->has_cloud_init === true || $vm->instance_type === 'virtual-machine'))
-            || ($vm->instance_type === 'virtual-machine' && $profile !== null && ! $profile->canExec());
+            || ($isRoutedMode && ($profile?->has_cloud_init === true || $vm->instance_type->isVirtualMachine()))
+            || ($vm->instance_type->isVirtualMachine() && $profile !== null && ! $profile->canExec());
 
         $source = [
             'type' => 'image',
@@ -218,7 +221,7 @@ class InstanceSpecBuilder
 
         return [
             'name' => $vm->name,
-            'type' => $vm->instance_type === 'container' ? 'container' : 'virtual-machine',
+            'type' => $vm->instance_type->value,
             'source' => $source,
             'config' => $config,
             'devices' => $devices,
@@ -236,7 +239,7 @@ class InstanceSpecBuilder
     public function resolveImageAlias(
         Image $image,
         bool $requiresCloudInit = false,
-        string $instanceType = 'virtual-machine',
+        InstanceType|string $instanceType = InstanceType::VirtualMachine,
     ): string {
         $alias = $this->stripRemotePrefix($image->name);
 
@@ -245,10 +248,12 @@ class InstanceSpecBuilder
 
             if ($profile !== null) {
                 if (! $profile->has_cloud_init) {
+                    $typeLabel = $instanceType instanceof InstanceType ? $instanceType->value : $instanceType;
+
                     throw new ImageCloudInitRequiredException(sprintf(
                         "Image '%s' does not support cloud-init for type '%s'.",
                         $image->name,
-                        $instanceType,
+                        $typeLabel,
                     ));
                 }
 
@@ -288,7 +293,7 @@ class InstanceSpecBuilder
      *
      * @param  list<string>|null  $availableNetworks
      */
-    public function resolveParentInterface(string $configuredParent, string $networkMode, ?array $availableNetworks = null): string
+    public function resolveParentInterface(string $configuredParent, NetworkMode $networkMode, ?array $availableNetworks = null): string
     {
         if ($availableNetworks === null || $availableNetworks === []) {
             return $configuredParent;
@@ -301,7 +306,7 @@ class InstanceSpecBuilder
         throw new DomainException(sprintf(
             'Permanent network configuration error: Configured parent_interface "%s" for network mode "%s" was not found on the hypervisor host (available: %s).',
             $configuredParent,
-            $networkMode,
+            $networkMode->value,
             implode(', ', $availableNetworks)
         ));
     }
@@ -315,13 +320,13 @@ class InstanceSpecBuilder
         string $macAddress,
         string $ipAddress,
         ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
+        InstanceType $instanceType = InstanceType::VirtualMachine,
         string $imageName = '',
     ): string {
         $spec = new GuestNetworkSpec(
             mac: $macAddress,
             instanceType: $instanceType,
-            mode: 'routed',
+            mode: NetworkMode::Routed,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -350,13 +355,13 @@ class InstanceSpecBuilder
         int $prefix = 24,
         ?string $gateway = null,
         ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
+        InstanceType $instanceType = InstanceType::VirtualMachine,
         string $imageName = '',
     ): string {
         $spec = new GuestNetworkSpec(
             mac: $macAddress,
             instanceType: $instanceType,
-            mode: 'bridged',
+            mode: NetworkMode::Bridged,
             addresses: [
                 new GuestAddress(
                     family: 4,
@@ -409,7 +414,7 @@ class InstanceSpecBuilder
     /**
      * Ensure a non-manual pool has a non-empty parent_interface configured.
      */
-    protected function requireConfiguredParentInterface(?IpAllocation $allocation, string $networkMode): string
+    protected function requireConfiguredParentInterface(?IpAllocation $allocation, NetworkMode $networkMode): string
     {
         $configuredParent = $allocation !== null ? trim($allocation->pool->parent_interface) : '';
         if ($configuredParent === '') {
@@ -420,7 +425,7 @@ class InstanceSpecBuilder
             throw new DomainException(sprintf(
                 'Permanent network configuration error: %s uses network mode "%s" which requires a non-empty parent_interface.',
                 $poolContext,
-                $networkMode
+                $networkMode->value
             ));
         }
 
@@ -564,25 +569,25 @@ class InstanceSpecBuilder
      *
      * @param  array<4|6, IpAllocation>  $allocations
      */
-    private function assertConsistentAttachment(array $allocations): string
+    private function assertConsistentAttachment(array $allocations): NetworkMode
     {
         if ($allocations === []) {
-            return 'routed';
+            return NetworkMode::Routed;
         }
 
         $items = array_values($allocations);
-        $expectedMode = $items[0]->pool->network_mode ?: 'routed';
+        $expectedMode = $items[0]->pool->network_mode;
         $expectedParent = trim($items[0]->pool->parent_interface);
 
         foreach ($items as $allocation) {
-            $mode = $allocation->pool->network_mode ?: 'routed';
+            $mode = $allocation->pool->network_mode;
             $parent = trim($allocation->pool->parent_interface);
 
             if ($mode !== $expectedMode) {
                 throw new InvalidArgumentException(sprintf(
                     'All allocations for a VM must share the same network_mode (got "%s" and "%s").',
-                    $expectedMode,
-                    $mode,
+                    $expectedMode->value,
+                    $mode->value,
                 ));
             }
 
@@ -686,12 +691,12 @@ class InstanceSpecBuilder
      * @param  array<4|6, IpAllocation>  $allocations
      * @return list<GuestAddress>
      */
-    private function buildGuestAddresses(array $allocations, string $networkMode): array
+    private function buildGuestAddresses(array $allocations, NetworkMode $networkMode): array
     {
         $guestAddresses = [];
 
         foreach ($allocations as $family => $allocation) {
-            if ($networkMode === 'routed') {
+            if ($networkMode->isRouted()) {
                 $guestAddresses[] = new GuestAddress(
                     family: $family,
                     address: $allocation->ip_string,

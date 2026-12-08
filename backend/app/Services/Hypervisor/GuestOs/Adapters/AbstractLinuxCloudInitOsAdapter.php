@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Adapters;
 
+use App\Enums\Vm\InstanceType;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Support\Cast;
 use App\Support\Network\NetworkConstants;
@@ -31,7 +32,7 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
     }
 
     #[Override]
-    public function primaryInterfaceName(string $instanceType): string
+    public function primaryInterfaceName(InstanceType $instanceType): string
     {
         return 'eth0';
     }
@@ -40,7 +41,7 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
      * @return array<string, string>
      */
     #[Override]
-    public function extraInstanceConfig(string $instanceType): array
+    public function extraInstanceConfig(InstanceType $instanceType): array
     {
         // Avoid setting migration.stateful, which conflicts with the agent:config disk device.
         return [];
@@ -50,9 +51,9 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
      * @return array<string, array<string, string>>
      */
     #[Override]
-    public function extraDevices(string $instanceType): array
+    public function extraDevices(InstanceType $instanceType): array
     {
-        if ($instanceType === 'virtual-machine') {
+        if ($instanceType->isVirtualMachine()) {
             return [
                 'agent' => [
                     'type' => 'disk',
@@ -82,7 +83,7 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
                 $hasIpv6 = true;
             }
 
-            if ($spec->mode === 'routed') {
+            if ($spec->mode->isRouted()) {
                 if ($address->family === 4) {
                     array_push($routes, ...$this->routedRoutes());
                 } else {
@@ -115,7 +116,7 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
         $acceptRa = null;
         if ($hasIpv6) {
             // UNVERIFIED (Spike S2 / S4): Netplan IPv6 accept-ra semantics pending guest OS spike.
-            $acceptRa = $spec->mode === 'routed'
+            $acceptRa = $spec->mode->isRouted()
                 ? false
                 : $this->resolveIpv6AcceptRa();
         }
@@ -133,7 +134,7 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
     #[Override]
     public function mergeRoutedUserData(
         ?string $userData,
-        string $instanceType = 'virtual-machine',
+        InstanceType $instanceType = InstanceType::VirtualMachine,
         ?string $ipv6Address = null,
         int $ipv6Prefix = 128,
     ): string {
@@ -146,7 +147,7 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
     #[Override]
     public function buildVendorData(
         ?array $dnsServers = null,
-        string $instanceType = 'virtual-machine',
+        InstanceType $instanceType = InstanceType::VirtualMachine,
     ): ?string {
         return null;
     }
@@ -215,12 +216,12 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
         array $addresses,
         array $routes,
         ?array $dnsServers,
-        string $instanceType,
+        InstanceType $instanceType,
         ?bool $acceptRa = null,
     ): string {
         $eth0 = [];
 
-        if ($instanceType === 'virtual-machine') {
+        if ($instanceType->isVirtualMachine()) {
             $eth0['match'] = ['macaddress' => $macAddress];
             $eth0['set-name'] = 'eth0';
         }

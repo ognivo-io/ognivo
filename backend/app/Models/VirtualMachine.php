@@ -8,6 +8,7 @@ use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
 use App\Enums\Vm\AccessMethod;
 use App\Enums\Vm\AccessStatus;
+use App\Enums\Vm\InstanceType;
 use App\Events\AdminVirtualMachineStatusUpdated;
 use App\Events\VirtualMachineStatusUpdated;
 use App\Jobs\PurgeVmMetricsJob;
@@ -35,7 +36,7 @@ use Spatie\ModelStates\HasStates;
  * @property int|null $vps_plan_version_id
  * @property string $name
  * @property string $incus_project
- * @property string $instance_type
+ * @property InstanceType $instance_type
  * @property VmState $status
  * @property int $cpu_cores
  * @property int $ram_mb
@@ -122,6 +123,7 @@ final class VirtualMachine extends Model
             'user_id' => 'integer',
             'host_id' => 'integer',
             'vps_plan_version_id' => 'integer',
+            'instance_type' => InstanceType::class,
             'cpu_cores' => 'integer',
             'ram_mb' => 'integer',
             'disk_gb' => 'integer',

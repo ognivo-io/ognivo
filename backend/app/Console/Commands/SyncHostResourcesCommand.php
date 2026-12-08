@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Enums\Hypervisor\CapacitySource;
 use App\Models\Host;
 use App\Services\HostNodeService;
 use Illuminate\Console\Command;
@@ -44,7 +45,7 @@ final class SyncHostResourcesCommand extends Command
                 return self::FAILURE;
             }
 
-            if ($host->capacity_source === 'manual') {
+            if ($host->capacity_source->isManual()) {
                 $this->warn(sprintf('Host [%s] has manually configured capacity; skipping sync.', $host->name));
 
                 return self::SUCCESS;
@@ -69,7 +70,7 @@ final class SyncHostResourcesCommand extends Command
             }
         }
 
-        $hosts = Host::whereIn('capacity_source', ['discovered', 'unknown'])
+        $hosts = Host::whereIn('capacity_source', [CapacitySource::Discovered, CapacitySource::Unknown])
             ->where('is_active', true)
             ->get();
 

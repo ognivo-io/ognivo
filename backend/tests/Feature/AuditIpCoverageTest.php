@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Ipam\AllocateIpAction;
+use App\Actions\Ipam\EmergencyReleaseAction;
 use App\Audit\AuditContext;
 use App\Models\Host;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\IpManagementService;
 use App\States\Vm\Running;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
@@ -25,8 +26,6 @@ final class AuditIpCoverageTest extends TestCase
     private Host $host;
 
     private IpPool $pool;
-
-    private IpManagementService $ipService;
 
     protected function setUp(): void
     {
@@ -56,7 +55,6 @@ final class AuditIpCoverageTest extends TestCase
             'is_public' => true,
         ]);
 
-        $this->ipService = app(IpManagementService::class);
         app(AuditContext::class)->setRequestId('req-ip-test-4321');
     }
 
@@ -76,7 +74,7 @@ final class AuditIpCoverageTest extends TestCase
         ]);
 
         // 1. IP Allocated
-        $allocation = $this->ipService->allocateIp($this->pool, $vm, $this->tenant);
+        $allocation = app(AllocateIpAction::class)->handle($this->pool, $vm, $this->tenant);
 
         $allocRow = $this->assertAuditRow(
             action: 'ip.allocated',
@@ -91,7 +89,7 @@ final class AuditIpCoverageTest extends TestCase
         $this->assertSame($this->pool->id, $allocCtx['pool_id']);
 
         // 2. IP Released
-        $this->ipService->emergencyReleaseAllocation($allocation);
+        app(EmergencyReleaseAction::class)->handle($allocation);
 
         $releaseRow = $this->assertAuditRow(
             action: 'ip.released',

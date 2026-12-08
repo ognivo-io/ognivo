@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Adapters;
 
+use App\Enums\Vm\InstanceType;
 use App\Support\Cast;
 use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
@@ -37,9 +38,9 @@ final class RhelOsAdapter extends AbstractLinuxCloudInitOsAdapter
      * @return array<string, string>
      */
     #[Override]
-    public function extraInstanceConfig(string $instanceType): array
+    public function extraInstanceConfig(InstanceType $instanceType): array
     {
-        if ($this->disableSecureBoot && $instanceType === 'virtual-machine') {
+        if ($this->disableSecureBoot && $instanceType->isVirtualMachine()) {
             return ['security.secureboot' => 'false'];
         }
 
@@ -75,7 +76,7 @@ final class RhelOsAdapter extends AbstractLinuxCloudInitOsAdapter
                 $hasIpv6 = true;
             }
 
-            if ($spec->mode === 'routed') {
+            if ($spec->mode->isRouted()) {
                 if ($address->family === 4) {
                     array_push($routes, ...$this->routedRoutes());
                 } else {
@@ -107,7 +108,7 @@ final class RhelOsAdapter extends AbstractLinuxCloudInitOsAdapter
 
         $eth0 = [];
 
-        if ($spec->instanceType === 'virtual-machine') {
+        if ($spec->instanceType->isVirtualMachine()) {
             $eth0['match'] = ['macaddress' => $spec->mac];
             $eth0['set-name'] = 'eth0';
         }
@@ -120,7 +121,7 @@ final class RhelOsAdapter extends AbstractLinuxCloudInitOsAdapter
 
         if ($hasIpv6) {
             // UNVERIFIED (Spike S2): Dual-stack RHEL cloud-init config pending live Incus verification.
-            $eth0['accept-ra'] = $spec->mode === 'routed'
+            $eth0['accept-ra'] = $spec->mode->isRouted()
                 ? false
                 : Cast::bool(config('network.ipv6_accept_ra', false), false);
         }
@@ -154,9 +155,9 @@ final class RhelOsAdapter extends AbstractLinuxCloudInitOsAdapter
      * @param  array<string>|null  $dnsServers
      */
     #[Override]
-    public function buildVendorData(?array $dnsServers = null, string $instanceType = 'virtual-machine'): ?string
+    public function buildVendorData(?array $dnsServers = null, InstanceType $instanceType = InstanceType::VirtualMachine): ?string
     {
-        if ($instanceType !== 'container') {
+        if (! $instanceType->isContainer()) {
             return null;
         }
 

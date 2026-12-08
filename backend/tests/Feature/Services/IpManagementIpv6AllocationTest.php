@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Services;
 
+use App\Actions\Ipam\AllocateIpAction;
 use App\Audit\AuditAction;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
@@ -14,7 +15,6 @@ use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\IpManagementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -23,7 +23,7 @@ final class IpManagementIpv6AllocationTest extends TestCase
 {
     use RefreshDatabase;
 
-    private IpManagementService $service;
+    private AllocateIpAction $allocateIp;
 
     private Host $host;
 
@@ -33,7 +33,7 @@ final class IpManagementIpv6AllocationTest extends TestCase
     {
         parent::setUp();
 
-        $this->service = app(IpManagementService::class);
+        $this->allocateIp = app(AllocateIpAction::class);
 
         $this->host = Host::create([
             'name' => 'ipv6-alloc-host',
@@ -106,14 +106,14 @@ final class IpManagementIpv6AllocationTest extends TestCase
         ]);
 
         $vm1 = $this->createVm('vm-v4');
-        $allocV4 = $this->service->allocateIp($v4Pool, $vm1, $this->user);
+        $allocV4 = $this->allocateIp->handle($v4Pool, $vm1, $this->user);
         $this->assertSame('192.0.2.1', $allocV4->ip_string);
         $this->assertSame(4, $allocV4->ip_version);
 
         $vm2 = $this->createVm('vm-v6-64-a');
         $vm3 = $this->createVm('vm-v6-64-b');
-        $alloc64A = $this->service->allocateIp($v6Slash64, $vm2, $this->user);
-        $alloc64B = $this->service->allocateIp($v6Slash64, $vm3, $this->user);
+        $alloc64A = $this->allocateIp->handle($v6Slash64, $vm2, $this->user);
+        $alloc64B = $this->allocateIp->handle($v6Slash64, $vm3, $this->user);
         $this->assertSame('2001:db8:100::1', $alloc64A->ip_string);
         $this->assertSame('2001:db8:100::2', $alloc64B->ip_string);
         $this->assertSame(6, $alloc64A->ip_version);
@@ -121,13 +121,13 @@ final class IpManagementIpv6AllocationTest extends TestCase
 
         $vm4 = $this->createVm('vm-v6-127-a');
         $vm5 = $this->createVm('vm-v6-127-b');
-        $alloc127A = $this->service->allocateIp($v6Slash127, $vm4, $this->user);
-        $alloc127B = $this->service->allocateIp($v6Slash127, $vm5, $this->user);
+        $alloc127A = $this->allocateIp->handle($v6Slash127, $vm4, $this->user);
+        $alloc127B = $this->allocateIp->handle($v6Slash127, $vm5, $this->user);
         $this->assertSame('2001:db8:200::', $alloc127A->ip_string);
         $this->assertSame('2001:db8:200::1', $alloc127B->ip_string);
 
         $vm6 = $this->createVm('vm-v6-128');
-        $alloc128 = $this->service->allocateIp($v6Slash128, $vm6, $this->user);
+        $alloc128 = $this->allocateIp->handle($v6Slash128, $vm6, $this->user);
         $this->assertSame('2001:db8:300::5', $alloc128->ip_string);
     }
 
@@ -147,7 +147,7 @@ final class IpManagementIpv6AllocationTest extends TestCase
         ]);
 
         $vm1 = $this->createVm('vm-gw-global');
-        $alloc1 = $this->service->allocateIp($routedWithGlobalGw, $vm1, $this->user);
+        $alloc1 = $this->allocateIp->handle($routedWithGlobalGw, $vm1, $this->user);
 
         $this->assertSame('2001:db8:10::4', $alloc1->ip_string);
         $this->assertNotContains('2001:db8:10::1', $routedWithGlobalGw->fresh()?->excluded_ips ?? []);
@@ -165,7 +165,7 @@ final class IpManagementIpv6AllocationTest extends TestCase
         ]);
 
         $vm2 = $this->createVm('vm-gw-ll');
-        $alloc2 = $this->service->allocateIp($bridgedWithLinkLocalGw, $vm2, $this->user);
+        $alloc2 = $this->allocateIp->handle($bridgedWithLinkLocalGw, $vm2, $this->user);
 
         $this->assertSame('2001:db8:11::1', $alloc2->ip_string);
     }
@@ -209,7 +209,7 @@ final class IpManagementIpv6AllocationTest extends TestCase
         ]);
 
         $vm = $this->createVm('vm-reuse');
-        $alloc = $this->service->allocateIp($pool, $vm, $this->user);
+        $alloc = $this->allocateIp->handle($pool, $vm, $this->user);
 
         $this->assertSame($expiredRow->id, $alloc->id);
         $this->assertSame('2001:db8:20::2', $alloc->ip_string);
@@ -245,12 +245,12 @@ final class IpManagementIpv6AllocationTest extends TestCase
         $vmSmall = $this->createVm('vm-small');
         DB::flushQueryLog();
         DB::enableQueryLog();
-        $this->service->allocateIp($smallPool, $vmSmall, $this->user);
+        $this->allocateIp->handle($smallPool, $vmSmall, $this->user);
         $smallQueries = DB::getQueryLog();
 
         $vmLarge = $this->createVm('vm-large');
         DB::flushQueryLog();
-        $alloc = $this->service->allocateIp($pool, $vmLarge, $this->user);
+        $alloc = $this->allocateIp->handle($pool, $vmLarge, $this->user);
         $largeQueries = DB::getQueryLog();
         DB::disableQueryLog();
 
@@ -277,7 +277,7 @@ final class IpManagementIpv6AllocationTest extends TestCase
         ]);
 
         $expectedMac = '02:54:aa:bb:cc:dd';
-        $alloc = $this->service->allocateIp($pool, $vm, $this->user, $expectedMac);
+        $alloc = $this->allocateIp->handle($pool, $vm, $this->user, $expectedMac);
 
         $this->assertSame($expectedMac, $alloc->mac_address);
         $this->assertSame(6, $alloc->ip_version);
@@ -307,11 +307,11 @@ final class IpManagementIpv6AllocationTest extends TestCase
         ]);
 
         $vm1 = $this->createVm('vm-128-1');
-        $this->service->allocateIp($pool128, $vm1, $this->user);
+        $this->allocateIp->handle($pool128, $vm1, $this->user);
 
         $vm2 = $this->createVm('vm-128-2');
         try {
-            $this->service->allocateIp($pool128, $vm2, $this->user);
+            $this->allocateIp->handle($pool128, $vm2, $this->user);
             $this->fail('Expected IpPoolExhaustedException for exhausted /128 pool.');
         } catch (IpPoolExhaustedException) {
             $this->addToAssertionCount(1);
@@ -326,10 +326,10 @@ final class IpManagementIpv6AllocationTest extends TestCase
             'parent_interface' => 'eth0',
         ]);
 
-        $this->service->allocateIp($pool127, $this->createVm('vm-127-1'), $this->user);
-        $this->service->allocateIp($pool127, $this->createVm('vm-127-2'), $this->user);
+        $this->allocateIp->handle($pool127, $this->createVm('vm-127-1'), $this->user);
+        $this->allocateIp->handle($pool127, $this->createVm('vm-127-2'), $this->user);
 
         $this->expectException(IpPoolExhaustedException::class);
-        $this->service->allocateIp($pool127, $this->createVm('vm-127-3'), $this->user);
+        $this->allocateIp->handle($pool127, $this->createVm('vm-127-3'), $this->user);
     }
 }

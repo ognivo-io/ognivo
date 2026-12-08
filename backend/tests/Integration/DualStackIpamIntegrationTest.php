@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use App\Actions\Vm\ProvisionInstanceAction;
+use App\DTO\Network\ListIpAllocationsFilterDTO;
+use App\DTO\Vm\CreateVmDTO;
 use App\Enums\IpAllocationStatus;
 use App\Models\Host;
 use App\Models\Image;
@@ -13,10 +16,9 @@ use App\Models\IpPool;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
+use App\Queries\Ipam\ListUserAllocationsQuery;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\IpManagementService;
-use App\Services\VmProvisioningService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -107,9 +109,9 @@ test('dual-stack provisioning on MySQL 8.4 allocates 4-byte IPv4 and 16-byte IPv
     $vm = null;
 
     try {
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
-        $vm = $service->provision($user, [
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
+        $vm = $service->handle($user, CreateVmDTO::fromArray([
             'name' => 'ds-int-vm-'.$suffix,
             'cpu_cores' => 2,
             'ram_mb' => 2048,
@@ -118,7 +120,7 @@ test('dual-stack provisioning on MySQL 8.4 allocates 4-byte IPv4 and 16-byte IPv
             'instance_type' => 'virtual-machine',
             'host_id' => $host->id,
             'ip_families' => [4, 6],
-        ]);
+        ]))->instance;
 
         $v4Alloc = IpAllocation::query()
             ->where('virtual_machine_id', $vm->id)
@@ -439,10 +441,10 @@ test('VARBINARY(16) packed-byte ordering and lookup work with mixed 4-byte IPv4 
                 ->value('ip_string')
         )->toBe('2001:db8::a');
 
-        /** @var IpManagementService $service */
-        $service = app(IpManagementService::class);
+        /** @var ListUserAllocationsQuery $listAllocations */
+        $listAllocations = app(ListUserAllocationsQuery::class);
 
-        expect($service->listForUser($user)->pluck('ip_string')->all())->toBe([
+        expect($listAllocations->get($user, new ListIpAllocationsFilterDTO)->pluck('ip_string')->all())->toBe([
             '10.72.0.2',
             '10.72.0.9',
             '10.72.0.10',
@@ -453,7 +455,7 @@ test('VARBINARY(16) packed-byte ordering and lookup work with mixed 4-byte IPv4 
             '2001:db8::100',
         ]);
 
-        expect($service->listForUser($user, ['ip_version' => 6])->pluck('ip_string')->all())->toBe([
+        expect($listAllocations->get($user, new ListIpAllocationsFilterDTO(ipVersion: 6))->pluck('ip_string')->all())->toBe([
             '2001:db8::9',
             '2001:db8::a',
             '2001:db8::10',

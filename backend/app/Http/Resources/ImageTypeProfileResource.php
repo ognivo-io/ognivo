@@ -29,7 +29,7 @@ final class ImageTypeProfileResource extends JsonResource
         return [
             'id' => $profile->id,
             'image_id' => $profile->image_id,
-            'instance_type' => $profile->instance_type,
+            'instance_type' => $profile->instance_type->value,
             'has_cloud_init' => (bool) $profile->has_cloud_init,
             'cloud_init_alias_override' => $profile->cloud_init_alias_override,
             'has_agent' => (bool) $profile->has_agent,

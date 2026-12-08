@@ -29,7 +29,7 @@ final class HostCapacityGuard
      */
     public function hasKnownCapacity(Host $host): bool
     {
-        if ($host->capacity_source === 'unknown') {
+        if ($host->capacity_source->isUnknown()) {
             return false;
         }
 

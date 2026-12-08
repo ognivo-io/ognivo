@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\Vm\InstanceType;
 use App\States\VpsPlanVersion\Draft;
 use App\States\VpsPlanVersion\Published;
 use App\States\VpsPlanVersion\Superseded;
@@ -28,7 +29,7 @@ use Spatie\ModelStates\HasStates;
  * @property int $cpu_cores
  * @property int $ram_mb
  * @property int $disk_gb
- * @property string $instance_type
+ * @property InstanceType $instance_type
  * @property int|null $net_download_mbps
  * @property int|null $net_upload_mbps
  * @property string|null $change_summary
@@ -80,6 +81,7 @@ final class VpsPlanVersion extends Model
             'vps_plan_id' => 'integer',
             'version' => 'integer',
             'status' => VpsPlanVersionState::class,
+            'instance_type' => InstanceType::class,
             'cpu_cores' => 'integer',
             'ram_mb' => 'integer',
             'disk_gb' => 'integer',

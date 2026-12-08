@@ -765,7 +765,7 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
     #[Override]
     public function createConsoleSession(VirtualMachine $vm, string $type = 'console', int $width = 80, int $height = 24): array
     {
-        if ($vm->instance_type === 'container' && $type === 'vga') {
+        if ($vm->instance_type->isContainer() && $type === 'vga') {
             throw new \InvalidArgumentException('Containers do not support graphical VGA console.');
         }
 
@@ -892,7 +892,7 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
             }
 
             $agentRunning = true;
-            if ($vm->instance_type !== 'container') {
+            if (! $vm->instance_type->isContainer()) {
                 if (array_key_exists($vm->name, $this->instanceStates)) {
                     $agentRunning = (bool) ($this->instanceStates[$vm->name]['agent_running'] ?? true);
                 } else {
@@ -921,7 +921,7 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
             $netTx = $step * 131072;
 
             $project = $vm->incus_project !== '' ? $vm->incus_project : 'default';
-            $instanceType = $vm->instance_type === 'container' ? 'container' : 'virtual-machine';
+            $instanceType = $vm->instance_type->value;
 
             $result["{$project}/{$vm->name}"] = new RawInstanceMetricsDTO(
                 project: $project,
@@ -1540,7 +1540,7 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
             return false;
         }
 
-        if ($vm->instance_type !== 'container') {
+        if (! $vm->instance_type->isContainer()) {
             $state = $this->instanceStates[$vm->name] ?? null;
             if ($state === null) {
                 try {
@@ -1712,7 +1712,7 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
             cpuCores: max(1, (int) $vm->cpu_cores),
             ramMb: max(512, (int) $vm->ram_mb),
             diskGb: max(1, (int) $vm->disk_gb),
-            instanceType: $vm->instance_type === 'container' ? 'container' : 'virtual-machine',
+            instanceType: $vm->instance_type->value,
             network: null,
         );
     }

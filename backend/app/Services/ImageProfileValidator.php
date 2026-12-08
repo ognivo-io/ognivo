@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Enums\Image\CapabilitiesSource;
 use App\Enums\Image\SshServerMode;
+use App\Enums\Vm\InstanceType;
 use App\Models\Image;
 use App\Models\ImageTypeProfile;
 use App\Models\IpPool;
@@ -29,18 +30,18 @@ final class ImageProfileValidator
      *
      * @throws ValidationException
      */
-    public function validateProfileData(Image $image, string $instanceType, array $data): void
+    public function validateProfileData(Image $image, InstanceType|string $instanceType, array $data): void
     {
-        $normalizedType = $this->normalizeInstanceType($instanceType);
-        if (! in_array($normalizedType, ['container', 'virtual-machine'], true)) {
+        $resolvedType = InstanceType::tryFromNormalized($instanceType);
+        if ($resolvedType === null) {
             throw ValidationException::withMessages([
                 'instance_type' => ['Instance type must be container or virtual-machine.'],
             ]);
         }
 
         $hasCloudInit = Cast::bool($data['has_cloud_init'] ?? false);
-        $hasAgent = $normalizedType === 'virtual-machine' && Cast::bool($data['has_agent'] ?? false);
-        $canExec = $normalizedType === 'container' || $hasAgent;
+        $hasAgent = $resolvedType->isVirtualMachine() && Cast::bool($data['has_agent'] ?? false);
+        $canExec = $resolvedType->isContainer() || $hasAgent;
 
         $sshServer = $data['ssh_server'] ?? SshServerMode::Absent;
         if (! $sshServer instanceof SshServerMode) {
@@ -76,7 +77,7 @@ final class ImageProfileValidator
         }
 
         // Rule 2 (Spec 5.5, Decision U7): VMs require either cloud-init or incus-agent; no admin override.
-        if ($normalizedType === 'virtual-machine' && ! $hasCloudInit && ! $hasAgent) {
+        if ($resolvedType->isVirtualMachine() && ! $hasCloudInit && ! $hasAgent) {
             throw ValidationException::withMessages([
                 'has_cloud_init' => [
                     'Virtual machine profiles require either cloud-init (has_cloud_init) or incus-agent (has_agent) to provision access.',
@@ -116,18 +117,19 @@ final class ImageProfileValidator
      */
     public function validateProfileForCreation(
         Image $image,
-        string $instanceType,
+        InstanceType|string $instanceType,
         ?IpPool $ipv4Pool = null,
         ?IpPool $ipv6Pool = null,
         bool $hasTenantCloudInit = false,
     ): ImageTypeProfile {
-        $normalizedType = $this->normalizeInstanceType($instanceType);
-        $profile = $image->profileForType($normalizedType);
+        $resolvedType = InstanceType::tryFromNormalized($instanceType);
+        $typeLabel = $resolvedType !== null ? $resolvedType->value : (is_string($instanceType) ? $instanceType : '');
+        $profile = $resolvedType !== null ? $image->profileForType($resolvedType) : null;
 
         if ($profile === null || ! $profile->isUsable()) {
             throw ValidationException::withMessages([
                 'os_image' => [
-                    "Image \"{$image->name}\" has no usable capability profile for instance type \"{$normalizedType}\".",
+                    "Image \"{$image->name}\" has no usable capability profile for instance type \"{$typeLabel}\".",
                 ],
             ]);
         }
@@ -140,7 +142,7 @@ final class ImageProfileValidator
             'capabilities_source' => $profile->capabilities_source,
         ]);
 
-        if ($this->requiresCloudInit($normalizedType, $ipv4Pool, $ipv6Pool, $hasTenantCloudInit) && ! $profile->has_cloud_init) {
+        if ($this->requiresCloudInit($profile->instance_type, $ipv4Pool, $ipv6Pool, $hasTenantCloudInit) && ! $profile->has_cloud_init) {
             $message = "Image \"{$image->name}\" requires cloud-init (has_cloud_init) for the selected network mode or cloud-init configuration.";
             $exception = ValidationException::withMessages([
                 'os_image' => [$message],
@@ -182,16 +184,8 @@ final class ImageProfileValidator
     /**
      * Normalize instance type aliases such as 'vm' to 'virtual-machine'.
      */
-    private function normalizeInstanceType(string $instanceType): string
-    {
-        return $instanceType === 'vm' ? 'virtual-machine' : $instanceType;
-    }
-
-    /**
-     * Determine whether cloud-init is required for the requested instance type, IP pools, or tenant user-data.
-     */
     private function requiresCloudInit(
-        string $instanceType,
+        InstanceType $instanceType,
         ?IpPool $ipv4Pool,
         ?IpPool $ipv6Pool,
         bool $hasTenantCloudInit,
@@ -205,11 +199,11 @@ final class ImageProfileValidator
                 continue;
             }
 
-            if ($pool->network_mode === 'manual') {
+            if ($pool->network_mode->isManual()) {
                 return true;
             }
 
-            if ($instanceType === 'virtual-machine' && $pool->network_mode === 'routed') {
+            if ($instanceType->isVirtualMachine() && $pool->network_mode->isRouted()) {
                 return true;
             }
         }

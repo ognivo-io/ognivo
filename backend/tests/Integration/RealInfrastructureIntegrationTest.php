@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use App\Actions\Ipam\AllocateIpAction;
 use App\Enums\Hypervisor\OperationState;
 use App\Enums\Hypervisor\ResourceKind;
 use App\Enums\Hypervisor\ResourceUpdateStatus;
@@ -26,7 +27,6 @@ use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
 use App\Services\Hypervisor\Drivers\IncusDriver;
-use App\Services\IpManagementService;
 use App\Services\PanelCertificateService;
 use App\Services\VmSnapshotService;
 use App\States\Vm\Deleted;
@@ -269,8 +269,7 @@ test('delete VM with allocation through a real queue worker', function (): void 
     $anotherVm = null;
 
     try {
-        $ipService = app(IpManagementService::class);
-        $allocation = $ipService->allocateIp($pool, $vm, $user);
+        $allocation = app(AllocateIpAction::class)->handle($pool, $vm, $user);
 
         // Initial assertions: 1 IP allocated, VM has assigned network status
         expect($allocation->status)->toBe(IpAllocationStatus::Allocated);
@@ -314,13 +313,13 @@ test('delete VM with allocation through a real queue worker', function (): void 
             'os_image' => 'ubuntu:24.04',
         ]);
 
-        expect(fn () => $ipService->allocateIp($pool, $anotherVm, $user))
+        expect(fn () => app(AllocateIpAction::class)->handle($pool, $anotherVm, $user))
             ->toThrow(IpPoolExhaustedException::class);
 
         // Simulating cooldown expiration makes the IP reallocatable
         $freshAllocation->update(['released_at' => now()->subSeconds(301)]);
 
-        $newAllocation = $ipService->allocateIp($pool, $anotherVm, $user);
+        $newAllocation = app(AllocateIpAction::class)->handle($pool, $anotherVm, $user);
         expect($newAllocation->ip_string)->toBe('10.88.0.50');
         expect($newAllocation->status)->toBe(IpAllocationStatus::Allocated);
         expect($anotherVm->fresh()->ipv4_address)->toBe('10.88.0.50');
@@ -374,8 +373,7 @@ test('provisioning with empty network state through a real queue worker', functi
     ]);
 
     try {
-        $ipService = app(IpManagementService::class);
-        $allocation = $ipService->allocateIp($pool, $vm, $user);
+        $allocation = app(AllocateIpAction::class)->handle($pool, $vm, $user);
 
         // Configure fake hypervisor driver to return empty network state forever
         Cache::put("fake_driver:state:{$vm->name}", [
@@ -549,7 +547,7 @@ test('live container resize, spec discovery, assessment, and network limits on I
     $driver = app(IncusDriver::class, ['host' => $host]);
 
     try {
-        $allocation = app(IpManagementService::class)->allocateIp($pool, $vm, $user);
+        $allocation = app(AllocateIpAction::class)->handle($pool, $vm, $user);
         $vm->load('primaryAllocation.pool');
 
         expect($driver->createInstance($vm))->toBeTrue($driver->getLastError() ?? 'Incus createInstance failed.');

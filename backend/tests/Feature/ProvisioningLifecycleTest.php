@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Vm\ProvisionInstanceAction;
+use App\DTO\Vm\CreateVmDTO;
 use App\Enums\NetworkStatus;
 use App\Jobs\ProvisionVmJob;
 use App\Models\DriftReport;
@@ -17,7 +19,6 @@ use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Hypervisor\IncusEventSyncService;
 use App\Services\ProvisioningCompensator;
-use App\Services\VmProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Mockery;
@@ -106,10 +107,10 @@ final class ProvisioningLifecycleTest extends TestCase
     {
         Queue::fake();
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'web-srv-1',
             'cpu_cores' => 2,
             'ram_mb' => 4096,
@@ -117,7 +118,7 @@ final class ProvisioningLifecycleTest extends TestCase
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
             'instance_type' => 'virtual-machine',
-        ]);
+        ]))->instance;
 
         $this->assertEquals('203.0.113.2', $vm->ipv4_address);
         $this->assertSame(NetworkStatus::Assigned, $vm->network_status);
@@ -136,17 +137,17 @@ final class ProvisioningLifecycleTest extends TestCase
 
     public function test_provision_job_verifies_observed_network_and_completes(): void
     {
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'web-srv-observed',
             'cpu_cores' => 2,
             'ram_mb' => 2048,
             'disk_gb' => 20,
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
-        ]);
+        ]))->instance;
 
         $manager = app(HypervisorManager::class);
         $job = new ProvisionVmJob($vm->id);
@@ -161,17 +162,17 @@ final class ProvisioningLifecycleTest extends TestCase
     {
         Queue::fake([ProvisionVmJob::class]);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'web-srv-timeout',
             'cpu_cores' => 2,
             'ram_mb' => 2048,
             'disk_gb' => 20,
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
-        ]);
+        ]))->instance;
 
         $manager = app(HypervisorManager::class);
         /** @var FakeHypervisorDriver $driver */
@@ -198,17 +199,17 @@ final class ProvisioningLifecycleTest extends TestCase
     {
         Queue::fake([ProvisionVmJob::class]);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'vm-async-event',
             'cpu_cores' => 1,
             'ram_mb' => 1024,
             'disk_gb' => 10,
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
-        ]);
+        ]))->instance;
 
         $this->assertEquals('provisioning', (string) $vm->status);
 
@@ -232,17 +233,17 @@ final class ProvisioningLifecycleTest extends TestCase
 
     public function test_owner_can_retrieve_console_boot_log(): void
     {
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'vm-boot-log',
             'cpu_cores' => 1,
             'ram_mb' => 1024,
             'disk_gb' => 10,
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
-        ]);
+        ]))->instance;
 
         // Unauthorized user cannot access
         $otherUser = User::factory()->create();
@@ -261,17 +262,17 @@ final class ProvisioningLifecycleTest extends TestCase
     {
         Queue::fake([ProvisionVmJob::class]);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'vm-compensation-delete-fail',
             'cpu_cores' => 1,
             'ram_mb' => 1024,
             'disk_gb' => 10,
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
-        ]);
+        ]))->instance;
 
         $ip = $vm->ipv4_address;
         $this->assertNotNull($ip);
@@ -314,17 +315,17 @@ final class ProvisioningLifecycleTest extends TestCase
     {
         Queue::fake([ProvisionVmJob::class]);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'vm-delete-returns-false',
             'cpu_cores' => 1,
             'ram_mb' => 1024,
             'disk_gb' => 10,
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
-        ]);
+        ]))->instance;
 
         $ip = $vm->ipv4_address;
         $this->assertNotNull($ip);
@@ -354,17 +355,17 @@ final class ProvisioningLifecycleTest extends TestCase
 
         Queue::fake([ProvisionVmJob::class]);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'vm-failed-leak-test',
             'cpu_cores' => 1,
             'ram_mb' => 1024,
             'disk_gb' => 10,
             'os_image' => 'ubuntu/24.04',
             'host_id' => $this->host->id,
-        ]);
+        ]))->instance;
 
         $rawError = 'Hypervisor internal crash: connection to https://internal-node-42.cluster.lan:8443 token=secr3tKey failed with #0 /var/www/internal/Driver.php(52)';
         ProvisioningCompensator::compensate($vm, $rawError);

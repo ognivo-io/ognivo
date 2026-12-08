@@ -101,7 +101,7 @@ final class VmActionRequest extends FormRequest
                 return;
             }
 
-            if ($vm->instance_type === 'container' && $image->os_type !== 'linux') {
+            if ($vm->instance_type->isContainer() && ! $image->os_type->isLinux()) {
                 $validator->errors()->add(
                     'os_image',
                     'Containers (LXC) can only run Linux operating system images.',
@@ -114,7 +114,7 @@ final class VmActionRequest extends FormRequest
             if ($profile === null || ! $profile->isUsable()) {
                 $validator->errors()->add(
                     'os_image',
-                    Cast::string(__('messages.vm.image_profile_unusable', ['type' => $vm->instance_type])),
+                    Cast::string(__('messages.vm.image_profile_unusable', ['type' => $vm->instance_type->value])),
                 );
 
                 return;

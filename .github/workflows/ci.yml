@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -45,6 +47,15 @@ jobs:
 
       - name: Code style check (Pint)
         run: vendor/bin/pint --test
+
+      - name: Strict code style check (Pint strict on new/refactored layers)
+        run: vendor/bin/pint --test --config=pint-strict.json app/Actions app/Queries app/Pipelines app/DTO app/Services/Network/IpPoolConfigValidator.php app/Services/Network/PoolValidation app/Services/Network/ProvisioningPoolSelector.php app/Support/Network/MacAddressGenerator.php
+
+      - name: Baseline growth guard
+        run: php scripts/check-baseline-growth.php
+
+      - name: Track temporary refactor markers
+        run: echo "TODO(refactor-step-2) count:$(grep -rn 'TODO(refactor-step-2)' app | wc -l)"
 
       - name: Static analysis (PHPStan)
         run: vendor/bin/phpstan analyse --memory-limit=1G

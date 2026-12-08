@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Provisioning;
 
+use App\Actions\Ipam\AllocateIpAction;
+use App\Actions\Vm\ProvisionInstanceAction;
+use App\DTO\Vm\CreateVmDTO;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
 use App\Exceptions\Ipv6OnlyNotSupportedException;
@@ -19,8 +22,6 @@ use App\Models\VirtualMachine;
 use App\Services\HostSelector;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\IpManagementService;
-use App\Services\VmProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Queue;
@@ -174,10 +175,10 @@ final class DualStackProvisioningTest extends TestCase
         $this->assertSame([4, 6], $selector->availableIpFamilies($host));
         $this->assertTrue($selector->hostHasFreeIpPool($host, false, [4, 6]));
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'dual-stack-vm',
             'cpu_cores' => 2,
             'ram_mb' => 2048,
@@ -185,7 +186,7 @@ final class DualStackProvisioningTest extends TestCase
             'os_image' => 'ubuntu/24.04',
             'instance_type' => 'virtual-machine',
             'ip_families' => [6, 4],
-        ]);
+        ]))->instance;
 
         $vm->refresh();
 
@@ -236,18 +237,18 @@ final class DualStackProvisioningTest extends TestCase
         $this->createIpv4Pool($host);
         $this->createIpv6Pool($host);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
         try {
-            $service->provision($this->user, [
+            $service->handle($this->user, CreateVmDTO::fromArray([
                 'name' => 'ipv6-only-vm',
                 'cpu_cores' => 2,
                 'ram_mb' => 2048,
                 'disk_gb' => 20,
                 'os_image' => 'ubuntu/24.04',
                 'ip_families' => [6],
-            ]);
+            ]))->instance;
             $this->fail('Expected Ipv6OnlyNotSupportedException was not thrown.');
         } catch (Ipv6OnlyNotSupportedException $e) {
             $response = $e->render(Request::create('/api/v1/vms', 'POST'));
@@ -268,19 +269,19 @@ final class DualStackProvisioningTest extends TestCase
         $this->createIpv4Pool($host);
         $this->createIpv6Pool($host);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
         foreach ([[4, 4], [4, 5], []] as $invalidFamilies) {
             try {
-                $service->provision($this->user, [
+                $service->handle($this->user, CreateVmDTO::fromArray([
                     'name' => 'invalid-families-vm',
                     'cpu_cores' => 1,
                     'ram_mb' => 1024,
                     'disk_gb' => 10,
                     'os_image' => 'ubuntu/24.04',
                     'ip_families' => $invalidFamilies,
-                ]);
+                ]))->instance;
                 $this->fail('Expected ValidationException for invalid ip_families.');
             } catch (ValidationException $e) {
                 $this->assertArrayHasKey('ip_families', $e->errors());
@@ -303,12 +304,12 @@ final class DualStackProvisioningTest extends TestCase
         $this->assertSame([4], $selector->availableIpFamilies($host));
         $this->assertFalse($selector->hostHasFreeIpPool($host, false, [4, 6]));
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
         foreach ([null, $host->id] as $explicitHostId) {
             try {
-                $service->provision($this->user, [
+                $service->handle($this->user, CreateVmDTO::fromArray([
                     'name' => 'missing-v6-vm',
                     'cpu_cores' => 2,
                     'ram_mb' => 2048,
@@ -316,7 +317,7 @@ final class DualStackProvisioningTest extends TestCase
                     'os_image' => 'ubuntu/24.04',
                     'host_id' => $explicitHostId,
                     'ip_families' => [4, 6],
-                ]);
+                ]))->instance;
                 $this->fail('Expected Ipv6PoolUnavailableException was not thrown.');
             } catch (Ipv6PoolUnavailableException $e) {
                 $response = $e->render(Request::create('/api/v1/vms', 'POST'));
@@ -356,13 +357,13 @@ final class DualStackProvisioningTest extends TestCase
             'disk_gb' => 10,
             'os_image' => 'ubuntu/24.04',
         ]);
-        app(IpManagementService::class)->allocateIp($v6Pool, $otherVm, $this->user);
+        app(AllocateIpAction::class)->handle($v6Pool, $otherVm, $this->user);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
         try {
-            $service->provision($this->user, [
+            $service->handle($this->user, CreateVmDTO::fromArray([
                 'name' => 'exhausted-v6-vm',
                 'cpu_cores' => 2,
                 'ram_mb' => 2048,
@@ -370,7 +371,7 @@ final class DualStackProvisioningTest extends TestCase
                 'os_image' => 'ubuntu/24.04',
                 'host_id' => $host->id,
                 'ip_families' => [4, 6],
-            ]);
+            ]))->instance;
             $this->fail('Expected Ipv6PoolUnavailableException was not thrown.');
         } catch (Ipv6PoolUnavailableException) {
             // Expected
@@ -416,20 +417,20 @@ final class DualStackProvisioningTest extends TestCase
         $this->assertSame([4], $selector->availableIpFamilies($host));
         $this->assertFalse($selector->hostHasFreeIpPool($host, false, [4, 6]));
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
         $this->expectException(Ipv6PoolUnavailableException::class);
 
         try {
-            $service->provision($this->user, [
+            $service->handle($this->user, CreateVmDTO::fromArray([
                 'name' => 'incompatible-vm',
                 'cpu_cores' => 2,
                 'ram_mb' => 2048,
                 'disk_gb' => 20,
                 'os_image' => 'ubuntu/24.04',
                 'ip_families' => [4, 6],
-            ]);
+            ]))->instance;
         } finally {
             $this->assertSame(0, IpAllocation::count());
             $this->assertSame(0, VirtualMachine::count());
@@ -446,18 +447,18 @@ final class DualStackProvisioningTest extends TestCase
 
         $this->quota->update(['max_ips' => 1]);
 
-        /** @var VmProvisioningService $service */
-        $service = app(VmProvisioningService::class);
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
 
         try {
-            $service->provision($this->user, [
+            $service->handle($this->user, CreateVmDTO::fromArray([
                 'name' => 'quota-rejected-vm',
                 'cpu_cores' => 1,
                 'ram_mb' => 1024,
                 'disk_gb' => 10,
                 'os_image' => 'ubuntu/24.04',
                 'ip_families' => [4, 6],
-            ]);
+            ]))->instance;
             $this->fail('Expected ValidationException for exceeded IP quota.');
         } catch (ValidationException $e) {
             $this->assertArrayHasKey('ip_quota', $e->errors());
@@ -467,14 +468,14 @@ final class DualStackProvisioningTest extends TestCase
 
         $this->quota->update(['max_ips' => 2]);
 
-        $vm = $service->provision($this->user, [
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
             'name' => 'quota-allowed-vm',
             'cpu_cores' => 1,
             'ram_mb' => 1024,
             'disk_gb' => 10,
             'os_image' => 'ubuntu/24.04',
             'ip_families' => [4, 6],
-        ]);
+        ]))->instance;
 
         $this->assertNotNull($vm->ipv4_address);
         $this->assertNotNull($vm->ipv6_address);

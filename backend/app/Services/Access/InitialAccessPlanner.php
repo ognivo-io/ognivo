@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Access;
 
 use App\Enums\Image\SshServerMode;
+use App\Enums\Vm\InstanceType;
 use App\Models\Image;
 use App\Models\ImageTypeProfile;
 use App\Models\SshKey;
@@ -37,7 +38,7 @@ final class InitialAccessPlanner
     public function plan(
         Image $image,
         ImageTypeProfile $profile,
-        string $instanceType,
+        InstanceType $instanceType,
         int $ownerUserId,
         ?string $rawPasswordMode,
         mixed $rawPassword,

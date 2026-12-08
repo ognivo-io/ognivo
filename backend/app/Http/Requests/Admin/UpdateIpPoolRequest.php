@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Requests\Admin;
 
 use App\Enums\IpAllocationStatus;
+use App\Enums\Network\NetworkMode;
 use App\Models\IpPool;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\CheckPoolOverlapQuery;
 use App\Services\Network\IpPoolConfigValidator;
 use App\Support\Network\Cidr;
 use App\Support\Network\Exceptions\InvalidCidrException;
@@ -48,7 +49,7 @@ final class UpdateIpPoolRequest extends FormRequest
             'last_usable' => ['nullable', 'ip'],
             'cidr' => ['nullable', 'string', 'max:64'],
             'host_id' => ['nullable', 'integer', 'exists:hosts,id'],
-            'network_mode' => ['nullable', 'string', Rule::in(['routed', 'bridged', 'macvlan', 'manual'])],
+            'network_mode' => ['nullable', 'string', Rule::in(NetworkMode::values())],
             'parent_interface' => ['nullable', 'string', 'max:32'],
         ];
     }
@@ -101,21 +102,23 @@ final class UpdateIpPoolRequest extends FormRequest
                 if ($this->has('host_id') && $this->input('host_id') !== null && (int) $this->input('host_id') !== $pool->host_id) {
                     $v->errors()->add('host_id', 'Host node cannot be modified when allocations exist in the pool.');
                 }
-                if ($this->has('network_mode') && $this->input('network_mode') !== null && $this->input('network_mode') !== $pool->network_mode) {
+                if ($this->has('network_mode') && $this->input('network_mode') !== null && $this->input('network_mode') !== $pool->network_mode->value) {
                     $v->errors()->add('network_mode', 'Network mode cannot be modified when allocations exist in the pool.');
                 }
-                if ($this->has('gateway') && $effectiveGateway !== $pool->gateway && ($pool->network_mode === 'bridged' || $pool->network_mode === 'macvlan')) {
+                if ($this->has('gateway') && $effectiveGateway !== $pool->gateway && $pool->network_mode->isLayer2()) {
                     $v->errors()->add('gateway', 'Gateway cannot be modified when allocations exist in bridged or macvlan pools.');
                 }
             }
 
             $inputMode = $this->input('network_mode');
-            $effectiveMode = is_string($inputMode) && $inputMode !== '' ? $inputMode : $pool->network_mode;
+            $effectiveMode = is_string($inputMode) && $inputMode !== ''
+                ? NetworkMode::tryFrom($inputMode)
+                : $pool->network_mode;
             $resultingInterface = $this->exists('parent_interface')
                 ? $this->input('parent_interface')
                 : $pool->parent_interface;
 
-            if ($effectiveMode !== 'manual' && trim(is_string($resultingInterface) ? $resultingInterface : '') === '') {
+            if ($effectiveMode !== null && $effectiveMode->requiresParentInterface() && trim(is_string($resultingInterface) ? $resultingInterface : '') === '') {
                 $v->errors()->add('parent_interface', 'Parent interface is required when network mode is not manual.');
             }
 
@@ -142,7 +145,7 @@ final class UpdateIpPoolRequest extends FormRequest
             $effectiveFirst = (string) ($this->input('first_usable') ?: ($calculatedRange !== null ? $calculatedRange['first'] : $pool->first_usable));
             $effectiveLast = (string) ($this->input('last_usable') ?: ($calculatedRange !== null ? $calculatedRange['last'] : $pool->last_usable));
 
-            if (in_array($effectiveMode, ['routed', 'bridged', 'macvlan', 'manual'], true)) {
+            if ($effectiveMode !== null) {
                 $errors = IpPoolConfigValidator::validate(
                     $effectiveMode,
                     $effectiveCidr,
@@ -192,12 +195,12 @@ final class UpdateIpPoolRequest extends FormRequest
                 // Reported above by IpPoolConfigValidator::validate().
             }
 
-            if (in_array($effectiveMode, ['routed', 'bridged', 'macvlan', 'manual'], true) && ! $v->errors()->has('cidr')) {
+            if ($effectiveMode !== null && ! $v->errors()->has('cidr')) {
                 // Overlap check
                 $effectiveHostId = (int) ($this->input('host_id') ?: $pool->host_id);
                 $effectiveIsPublic = $this->has('is_public') ? (bool) $this->input('is_public') : $pool->is_public;
 
-                $conflictingPool = app(IpManagementService::class)->checkPoolOverlap($effectiveCidr, $effectiveHostId, $effectiveIsPublic, $pool->id);
+                $conflictingPool = app(CheckPoolOverlapQuery::class)->findConflict($effectiveCidr, $effectiveHostId, $effectiveIsPublic, $pool->id);
                 if ($conflictingPool !== null) {
                     $v->errors()->add('cidr', sprintf(
                         "Subnet '%s' overlaps with existing pool '%s' (ID #%d, CIDR %s).",

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Models\IpPool;
-use App\Services\IpManagementService;
+use App\Queries\Ipam\GetPoolUtilizationQuery;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Override;
@@ -27,7 +27,7 @@ final class TenantIpPoolResource extends JsonResource
     public function toArray(Request $request): array
     {
         $pool = $this->resource;
-        $utilization = $pool->utilization ?? app(IpManagementService::class)->getPoolUtilization($pool);
+        $utilization = $pool->utilization ?? app(GetPoolUtilizationQuery::class)->forPool($pool);
         $hasFree = $utilization['has_free'];
 
         return [

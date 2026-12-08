@@ -13,9 +13,9 @@ use App\Models\IpPool;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
+use App\Queries\Ipam\GetPoolUtilizationQuery;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Hypervisor\InstanceSpecBuilder;
-use App\Services\IpManagementService;
 use App\Services\PanelCertificateService;
 use App\States\Vm\Running;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -990,11 +990,11 @@ final class IpManagementTest extends TestCase
             'released_at' => now()->subSeconds(400),
         ]);
 
-        /** @var IpManagementService $service */
-        $service = app(IpManagementService::class);
+        /** @var GetPoolUtilizationQuery $utilizationQuery */
+        $utilizationQuery = app(GetPoolUtilizationQuery::class);
 
-        $directUtil = $service->getPoolUtilization($pool);
-        $service->attachUtilizationToPools([$pool]);
+        $directUtil = $utilizationQuery->forPool($pool);
+        $utilizationQuery->attachToPools([$pool]);
 
         $this->assertEquals(9, $directUtil['total']);
         $this->assertEquals(1, $directUtil['allocated']);

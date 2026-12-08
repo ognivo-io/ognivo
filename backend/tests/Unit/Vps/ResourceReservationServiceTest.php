@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Actions\Vm\ProvisionInstanceAction;
+use App\DTO\Vm\CreateVmDTO;
 use App\Models\Host;
 use App\Models\Image;
 use App\Models\IpPool;
@@ -12,7 +14,6 @@ use App\Models\VpsPlanChange;
 use App\Models\VpsPlanVersion;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\VmProvisioningService;
 use App\Services\Vps\ResourceReservationService;
 use App\States\Host\Ok as HostOk;
 use App\States\User\Active as UserActive;
@@ -169,7 +170,7 @@ it('sums host reservations and supports batch host queries', function (): void {
     expect($service->getHostReservationsForHostIds([]))->toBe([]);
 });
 
-it('includes active plan-change reservations in VmProvisioningService user quota checks', function (): void {
+it('includes active plan-change reservations in ProvisionInstanceAction user quota checks', function (): void {
     Queue::fake();
     HypervisorManager::fake(new FakeHypervisorDriver);
 
@@ -229,10 +230,10 @@ it('includes active plan-change reservations in VmProvisioningService user quota
         'new_resources' => ['cpu_cores' => 3, 'ram_mb' => 1024, 'disk_gb' => 10],
     ]);
 
-    $provisioning = app(VmProvisioningService::class);
+    $provisioning = app(ProvisionInstanceAction::class);
 
     // Requesting +2 CPU (3 + 2 = 5 > 4) must fail due to reservation
-    expect(fn () => $provisioning->provision($user, [
+    expect(fn () => $provisioning->handle($user, CreateVmDTO::fromArray([
         'name' => 'blocked-by-reservation',
         'cpu_cores' => 2,
         'ram_mb' => 1024,
@@ -240,13 +241,13 @@ it('includes active plan-change reservations in VmProvisioningService user quota
         'os_image' => 'ubuntu/24.04',
         'host_id' => $host->id,
         'instance_type' => 'container',
-    ]))->toThrow(ValidationException::class);
+    ]))->instance)->toThrow(ValidationException::class);
 
     // Once the change completes, reservation is released and provisioning succeeds
     $change->status->transitionTo(Applying::class);
     $change->status->transitionTo(Completed::class);
 
-    $vm = $provisioning->provision($user, [
+    $vm = $provisioning->handle($user, CreateVmDTO::fromArray([
         'name' => 'allowed-after-completion',
         'cpu_cores' => 2,
         'ram_mb' => 1024,
@@ -254,7 +255,7 @@ it('includes active plan-change reservations in VmProvisioningService user quota
         'os_image' => 'ubuntu/24.04',
         'host_id' => $host->id,
         'instance_type' => 'container',
-    ]);
+    ]))->instance;
 
     expect($vm->name)->toBe('allowed-after-completion');
 

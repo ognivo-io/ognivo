@@ -1,0 +1,29 @@
+parametersSchema:
+    strictPaths: listOf(string())
+
+parameters:
+    strictPaths:
+        - app/Actions
+        - app/Queries
+        - app/Pipelines
+        - app/DTO
+        - app/Services/Network/IpPoolConfigValidator.php
+        - app/Services/Network/PoolValidation
+        - app/Services/Network/ProvisioningPoolSelector.php
+        - app/Support/Network/MacAddressGenerator.php
+
+services:
+    -
+        class: App\PHPStan\Rules\NoElseRule
+        arguments:
+            strictPaths: %strictPaths%
+            baseDir: %currentWorkingDirectory%
+        tags:
+            - phpstan.rules.rule
+    -
+        class: App\PHPStan\Rules\MaxNestingDepthRule
+        arguments:
+            strictPaths: %strictPaths%
+            baseDir: %currentWorkingDirectory%
+        tags:
+            - phpstan.rules.rule

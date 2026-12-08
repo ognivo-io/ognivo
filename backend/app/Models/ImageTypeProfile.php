@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\Image\CapabilitiesSource;
 use App\Enums\Image\SshServerMode;
+use App\Enums\Vm\InstanceType;
 use Database\Factories\ImageTypeProfileFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -18,7 +19,7 @@ use Override;
  *
  * @property int $id
  * @property int $image_id
- * @property string $instance_type
+ * @property InstanceType $instance_type
  * @property bool $has_cloud_init
  * @property string|null $cloud_init_alias_override
  * @property bool $has_agent
@@ -64,6 +65,7 @@ final class ImageTypeProfile extends Model
     {
         return [
             'image_id' => 'integer',
+            'instance_type' => InstanceType::class,
             'has_cloud_init' => 'boolean',
             'has_agent' => 'boolean',
             'agent_requires_cdrom' => 'boolean',
@@ -88,7 +90,7 @@ final class ImageTypeProfile extends Model
      */
     public function canExec(): bool
     {
-        return $this->instance_type === 'container' || $this->has_agent;
+        return $this->instance_type->isContainer() || $this->has_agent;
     }
 
     /**
@@ -121,6 +123,6 @@ final class ImageTypeProfile extends Model
     public function isUsable(): bool
     {
         return $this->capabilities_source !== CapabilitiesSource::Unknown
-            && ($this->instance_type === 'container' || $this->has_cloud_init || $this->has_agent);
+            && ($this->instance_type->isContainer() || $this->has_cloud_init || $this->has_agent);
     }
 }

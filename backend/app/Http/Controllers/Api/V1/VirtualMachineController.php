@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Actions\Vm\ProvisionInstanceAction;
 use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\DTO\Vm\VmFilterDTO;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Vm\CreateVmRequest;
 use App\Http\Requests\Vm\VmActionRequest;
@@ -19,8 +21,8 @@ use App\Services\HostCapacityGuard;
 use App\Services\HostSelector;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\VmLifecycleService;
-use App\Services\VmProvisioningService;
 use App\Support\Cast;
+use Dedoc\Scramble\Attributes\QueryParameter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,7 +43,7 @@ use Spatie\RouteAttributes\Attributes\Prefix;
 final class VirtualMachineController extends Controller
 {
     public function __construct(
-        private readonly VmProvisioningService $provisioningService,
+        private readonly ProvisionInstanceAction $provisionInstanceAction,
         private readonly HypervisorManager $hypervisorManager,
         private readonly VmLifecycleService $lifecycleService,
         private ?ConsoleTicketService $consoleTicketService = null,
@@ -64,10 +66,15 @@ final class VirtualMachineController extends Controller
      * List virtual machines for the authenticated user (or all with filters if admin).
      */
     #[Get('', name: 'vms.index')]
+    #[QueryParameter('user_id', type: 'int')]
+    #[QueryParameter('host_id', type: 'int')]
+    #[QueryParameter('per_page', type: 'int', default: 10)]
     public function index(Request $request): AnonymousResourceCollection
     {
         /** @var User $user */
         $user = $request->user();
+        $isAdmin = $user->hasRole('admin');
+        $filter = VmFilterDTO::fromRequest($request, $isAdmin);
 
         $query = VirtualMachine::with([
             'host',
@@ -78,20 +85,18 @@ final class VirtualMachineController extends Controller
             'image',
         ]);
 
-        if (! $user->hasRole('admin')) {
+        if (! $isAdmin) {
             $query->where('user_id', $user->id);
-        } else {
-            if ($request->filled('user_id')) {
-                $query->where('user_id', $request->integer('user_id'));
-            }
+        } elseif ($filter->userId !== null) {
+            $query->where('user_id', $filter->userId);
         }
 
-        if ($request->filled('host_id')) {
-            $query->where('host_id', $request->integer('host_id'));
+        if ($filter->hostId !== null) {
+            $query->where('host_id', $filter->hostId);
         }
 
-        if ($request->filled('status')) {
-            $status = $request->string('status')->value();
+        if ($filter->status !== null) {
+            $status = $filter->status;
             if ($status === 'deleted') {
                 $query->where('status', 'deleted');
             } elseif (in_array($status, ['active', 'inactive', 'pending'], true)) {
@@ -104,12 +109,12 @@ final class VirtualMachineController extends Controller
             $query->where('status', '!=', 'deleted');
         }
 
-        if ($request->filled('instance_type')) {
-            $query->where('instance_type', $request->string('instance_type')->value());
+        if ($filter->instanceType !== null) {
+            $query->where('instance_type', $filter->instanceType);
         }
 
-        if ($request->filled('search')) {
-            $search = $request->string('search')->value();
+        if ($filter->search !== null) {
+            $search = $filter->search;
             $query->where(function (Builder $q) use ($search): void {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('incus_project', 'like', "%{$search}%")
@@ -121,8 +126,7 @@ final class VirtualMachineController extends Controller
             });
         }
 
-        $perPage = max(1, min(100, $request->integer('per_page', 10)));
-        $vms = $query->latest()->paginate($perPage);
+        $vms = $query->latest()->paginate($filter->perPage);
 
         if ($user->hasRole('admin')) {
             /** @var list<int> $hostIds */
@@ -181,16 +185,15 @@ final class VirtualMachineController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        $dto = $request->toDTO();
-        ['vm' => $vm, 'generated_password' => $generatedPassword] = $this->provisioningService->provisionWithAccess($user, $dto->toArray());
+        $provisioned = $this->provisionInstanceAction->handle($user, $request->toDTO());
 
         $payload = [
             'message' => __('messages.vm.provisioning_initiated'),
-            'virtual_machine' => new VirtualMachineResource($vm),
+            'virtual_machine' => new VirtualMachineResource($provisioned->instance),
         ];
 
-        if ($generatedPassword !== null) {
-            $payload['generated_password'] = $generatedPassword;
+        if ($provisioned->generatedPassword !== null) {
+            $payload['generated_password'] = $provisioned->generatedPassword;
 
             return response()->json($payload, 202)->header('Cache-Control', 'no-store');
         }
@@ -327,7 +330,7 @@ final class VirtualMachineController extends Controller
             return response()->json(['message' => 'Invalid console type. Supported types: console, vga.'], 422);
         }
 
-        if ($virtualMachine->instance_type === 'container' && $type === 'vga') {
+        if ($virtualMachine->instance_type->isContainer() && $type === 'vga') {
             return response()->json(['message' => 'Containers do not support graphical VGA console.'], 422);
         }
 

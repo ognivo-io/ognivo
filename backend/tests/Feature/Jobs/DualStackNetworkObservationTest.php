@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Jobs;
 
+use App\Actions\Ipam\AllocateIpAction;
 use App\Enums\NetworkStatus;
 use App\Events\AdminVirtualMachineStatusUpdated;
 use App\Events\VirtualMachineStatusUpdated;
@@ -19,9 +20,9 @@ use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\IpManagementService;
 use App\States\Vm\Provisioning;
 use App\States\Vm\Running;
+use App\Support\Network\MacAddressGenerator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Spatie\Permission\Models\Role;
@@ -141,10 +142,11 @@ final class DualStackNetworkObservationTest extends TestCase
             'os_image' => $osImage,
         ]);
 
-        $ipService = app(IpManagementService::class);
-        $mac = $ipService->generateMacAddress();
-        $v4Alloc = $ipService->allocateIp($v4Pool ?? $this->ipv4Pool, $vm, $this->user, $mac);
-        $v6Alloc = $ipService->allocateIp($v6Pool ?? $this->ipv6Pool, $vm, $this->user, $mac);
+        /** @var AllocateIpAction $allocateIp */
+        $allocateIp = app(AllocateIpAction::class);
+        $mac = app(MacAddressGenerator::class)->generate();
+        $v4Alloc = $allocateIp->handle($v4Pool ?? $this->ipv4Pool, $vm, $this->user, $mac);
+        $v6Alloc = $allocateIp->handle($v6Pool ?? $this->ipv6Pool, $vm, $this->user, $mac);
         $vm->refresh();
 
         return [$vm, $v4Alloc, $v6Alloc];

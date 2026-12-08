@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\Hypervisor\GuestOs;
 
+use App\Enums\Network\NetworkMode;
+use App\Enums\Vm\InstanceType;
 use App\Services\Hypervisor\GuestOs\Adapters\AbstractLinuxCloudInitOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\ArchOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\DebianOsAdapter;
@@ -119,8 +121,8 @@ final class NetplanAdaptersGoldenTest extends TestCase
                         'adapterClass' => $adapterClass,
                         'spec' => new GuestNetworkSpec(
                             mac: self::MAC,
-                            instanceType: $instanceType,
-                            mode: 'routed',
+                            instanceType: InstanceType::from($instanceType),
+                            mode: NetworkMode::Routed,
                             addresses: $stack['addresses'],
                             dnsServers: $stack['dns'],
                         ),
@@ -134,8 +136,8 @@ final class NetplanAdaptersGoldenTest extends TestCase
                             'adapterClass' => $adapterClass,
                             'spec' => new GuestNetworkSpec(
                                 mac: self::MAC,
-                                instanceType: $instanceType,
-                                mode: $mode,
+                                instanceType: InstanceType::from($instanceType),
+                                mode: NetworkMode::from($mode),
                                 addresses: $stack['addresses'],
                                 dnsServers: $stack['dns'],
                             ),
@@ -173,8 +175,8 @@ final class NetplanAdaptersGoldenTest extends TestCase
 
             $routedSpec = new GuestNetworkSpec(
                 mac: self::MAC,
-                instanceType: 'virtual-machine',
-                mode: 'routed',
+                instanceType: InstanceType::VirtualMachine,
+                mode: NetworkMode::Routed,
                 addresses: [
                     new GuestAddress(
                         family: 4,
@@ -193,8 +195,8 @@ final class NetplanAdaptersGoldenTest extends TestCase
 
             $bridgedSpec = new GuestNetworkSpec(
                 mac: self::MAC,
-                instanceType: 'container',
-                mode: 'bridged',
+                instanceType: InstanceType::Container,
+                mode: NetworkMode::Bridged,
                 addresses: [
                     new GuestAddress(
                         family: 4,
@@ -220,8 +222,8 @@ final class NetplanAdaptersGoldenTest extends TestCase
 
             $spec = new GuestNetworkSpec(
                 mac: self::MAC,
-                instanceType: 'virtual-machine',
-                mode: 'routed',
+                instanceType: InstanceType::VirtualMachine,
+                mode: NetworkMode::Routed,
                 addresses: [],
                 dnsServers: ['1.1.1.1'],
             );
@@ -238,8 +240,8 @@ final class NetplanAdaptersGoldenTest extends TestCase
             foreach (['bridged', 'macvlan'] as $mode) {
                 $spec = new GuestNetworkSpec(
                     mac: self::MAC,
-                    instanceType: 'virtual-machine',
-                    mode: $mode,
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::from($mode),
                     addresses: [
                         new GuestAddress(
                             family: 4,
@@ -291,8 +293,8 @@ YAML."\n", $yaml);
             foreach (['bridged', 'macvlan'] as $mode) {
                 $l2Spec = new GuestNetworkSpec(
                     mac: self::MAC,
-                    instanceType: 'virtual-machine',
-                    mode: $mode,
+                    instanceType: InstanceType::VirtualMachine,
+                    mode: NetworkMode::from($mode),
                     addresses: [
                         new GuestAddress(
                             family: 6,
@@ -328,8 +330,8 @@ YAML."\n", $adapter->buildNetworkConfig($l2Spec));
 
             $routedSpec = new GuestNetworkSpec(
                 mac: self::MAC,
-                instanceType: 'virtual-machine',
-                mode: 'routed',
+                instanceType: InstanceType::VirtualMachine,
+                mode: NetworkMode::Routed,
                 addresses: [
                     new GuestAddress(
                         family: 6,
@@ -373,8 +375,8 @@ YAML."\n", $adapter->buildNetworkConfig($routedSpec));
             foreach (['bridged', 'macvlan'] as $mode) {
                 $spec = new GuestNetworkSpec(
                     mac: self::MAC,
-                    instanceType: 'container',
-                    mode: $mode,
+                    instanceType: InstanceType::Container,
+                    mode: NetworkMode::from($mode),
                     addresses: [
                         new GuestAddress(
                             family: 4,
@@ -428,8 +430,8 @@ YAML."\n", $adapter->buildNetworkConfig($spec));
 
             $spec = new GuestNetworkSpec(
                 mac: self::MAC,
-                instanceType: 'container',
-                mode: 'routed',
+                instanceType: InstanceType::Container,
+                mode: NetworkMode::Routed,
                 addresses: [
                     new GuestAddress(
                         family: 6,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\Network\NetworkMode;
 use App\Models\Host;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
@@ -188,7 +189,7 @@ final class AdminIpPoolValidationTest extends TestCase
         $response->assertJsonPath('pool.parent_interface', null);
 
         $pool->refresh();
-        $this->assertSame('manual', $pool->network_mode);
+        $this->assertSame(NetworkMode::Manual, $pool->network_mode);
         $this->assertSame('', $pool->parent_interface);
     }
 
@@ -325,7 +326,7 @@ final class AdminIpPoolValidationTest extends TestCase
         $pool->refresh();
         $this->assertSame('10.197.0.0/24', $pool->cidr);
         $this->assertSame($this->host->id, $pool->host_id);
-        $this->assertSame('routed', $pool->network_mode);
+        $this->assertSame(NetworkMode::Routed, $pool->network_mode);
     }
 
     public function test_updating_routed_pool_with_allocations_to_empty_parent_interface_returns_422(): void
@@ -520,7 +521,7 @@ final class AdminIpPoolValidationTest extends TestCase
         ])->assertStatus(422)->assertJsonValidationErrors(['gateway']);
 
         $routedPoolWithoutGateway->refresh();
-        $this->assertSame('routed', $routedPoolWithoutGateway->network_mode);
+        $this->assertSame(NetworkMode::Routed, $routedPoolWithoutGateway->network_mode);
     }
 
     public function test_updating_bridged_pool_clearing_gateway_returns_422(): void
@@ -686,7 +687,7 @@ final class AdminIpPoolValidationTest extends TestCase
             ->assertJsonPath('pool.last_usable', '10.211.0.254');
 
         $pool->refresh();
-        $this->assertSame('routed', $pool->network_mode);
+        $this->assertSame(NetworkMode::Routed, $pool->network_mode);
         $this->assertSame('10.211.0.0/24', $pool->cidr);
         $this->assertSame('10.211.0.1', $pool->first_usable);
         $this->assertSame('10.211.0.254', $pool->last_usable);

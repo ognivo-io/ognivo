@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\DTO\Vps\UpdateVpsPlanDTO;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Vps\StoreVpsPlanRequest;
 use App\Http\Requests\Vps\UpdateVpsPlanRequest;
@@ -103,7 +104,7 @@ final class AdminVpsPlanController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        $updated = $this->planService->updateMetadata($plan, $request->validated(), $actor);
+        $updated = $this->planService->updateMetadata($plan, UpdateVpsPlanDTO::fromArray($request->validated()), $actor);
 
         return new AdminVpsPlanResource($updated);
     }

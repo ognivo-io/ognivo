@@ -94,7 +94,7 @@ final class HostNodeResource extends JsonResource
             'cpu_overcommit' => $cpuOvercommit,
             'ram_overcommit' => $ramOvercommit,
             'disk_overcommit' => $diskOvercommit,
-            'capacity_source' => $host->capacity_source ?? 'unknown',
+            'capacity_source' => $host->capacity_source->value,
             'capacity_synced_at' => $host->capacity_synced_at?->toISOString(),
             'metrics_health' => [
                 'last_success_at' => $host->metrics_last_success_at?->toISOString(),
@@ -110,7 +110,7 @@ final class HostNodeResource extends JsonResource
                 'disk_gb' => $maxInstance['disk'],
             ],
             'capacity' => [
-                'source' => $host->capacity_source ?? 'unknown',
+                'source' => $host->capacity_source->value,
                 'synced_at' => $host->capacity_synced_at?->toISOString(),
                 'cpu' => [
                     'total' => $host->total_cpu_cores,
