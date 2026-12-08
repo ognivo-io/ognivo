@@ -39,9 +39,15 @@ final class ArchOsAdapter extends AbstractLinuxCloudInitOsAdapter
     }
 
     #[Override]
-    public function sshInstallSpec(): ?SshInstallSpec
+    public function sshInstallSpec(): SshInstallSpec
     {
-        return null;
+        return new SshInstallSpec(
+            packages: ['openssh'],
+            installCommands: ['pacman -Sy --noconfirm openssh'],
+            enableStartCommands: ['systemctl enable --now sshd'],
+            verifyCommand: 'systemctl is-active --quiet sshd',
+            cloudInitRuncmd: ['systemctl enable --now sshd'],
+        );
     }
 
     /**
