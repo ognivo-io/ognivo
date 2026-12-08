@@ -101,6 +101,29 @@ final class AuthenticationHardeningTest extends TestCase
         $sixthResponse->assertStatus(429);
     }
 
+    public function test_register_requires_matching_password_confirmation(): void
+    {
+        Notification::fake();
+        $headers = $this->prepareStatefulHeaders();
+
+        $missingRes = $this->withHeaders($headers)->postJson('/api/v1/register', [
+            'name' => 'Test User',
+            'email' => 'missing-confirm@example.com',
+            'password' => 'StrongPassword123!',
+        ]);
+        $missingRes->assertStatus(422)
+            ->assertJsonValidationErrors(['password']);
+
+        $mismatchRes = $this->withHeaders($headers)->postJson('/api/v1/register', [
+            'name' => 'Test User',
+            'email' => 'mismatch-confirm@example.com',
+            'password' => 'StrongPassword123!',
+            'password_confirmation' => 'DifferentPassword123!',
+        ]);
+        $mismatchRes->assertStatus(422)
+            ->assertJsonValidationErrors(['password']);
+    }
+
     public function test_email_change_without_current_password_returns_422(): void
     {
         /** @var User $user */

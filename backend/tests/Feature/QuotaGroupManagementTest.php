@@ -88,6 +88,7 @@ final class QuotaGroupManagementTest extends TestCase
             'name' => 'New Customer',
             'email' => 'newcustomer@test.local',
             'password' => 'Password123!@#',
+            'password_confirmation' => 'Password123!@#',
         ]);
 
         $response->assertStatus(201);
