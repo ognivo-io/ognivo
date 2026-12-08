@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Server, Lock, Mail, User as UserIcon, AlertCircle, Loader2, ArrowRight, ArrowLeft, Eye, EyeOff, CheckCircle2 } from "lucide-react";
+import { Server, Mail, User as UserIcon, AlertCircle, Loader2, ArrowRight, ArrowLeft, CheckCircle2 } from "lucide-react";
 import { api, User } from "@/lib/api";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { sanitizeNextPath } from "@/lib/auth/sanitizeNextPath";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { LanguageToggle } from "@/components/layout/LanguageToggle";
+import { PasswordFields } from "./PasswordFields";
 
 interface AuthViewProps {
   onAuthSuccess: (user: User, roles: string[], sessionExpiresAt?: string | null) => void;
@@ -22,6 +23,7 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [registrationEnabled, setRegistrationEnabled] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -88,17 +90,24 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
     }).catch(console.error);
   }, []);
 
+  const mismatch = isRegister && passwordConfirmation.length > 0 && password !== passwordConfirmation;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (isRegister && password !== passwordConfirmation) {
+      setError(t("passwordsDoNotMatch"));
+      return;
+    }
     setLoading(true);
 
     try {
       if (isRegister) {
-        const res = await api.register(name, email, password);
+        const res = await api.register(name, email, password, passwordConfirmation);
         setVerificationSentMessage(res.message || t("verifyEmailPendingNotice"));
         setIsRegister(false);
         setPassword("");
+        setPasswordConfirmation("");
         return;
       }
 
@@ -211,6 +220,7 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
             <button
               onClick={() => {
                 setIsRegister(false);
+                setPasswordConfirmation("");
                 setError(null);
               }}
               className={`flex-1 pb-3 text-xs font-semibold tracking-wide transition border-b-2 ${
@@ -225,6 +235,7 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
               <button
                 onClick={() => {
                   setIsRegister(true);
+                  setPasswordConfirmation("");
                   setError(null);
                 }}
                 className={`flex-1 pb-3 text-xs font-semibold tracking-wide transition border-b-2 ${
@@ -301,12 +312,12 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
               </div>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
-                  {t("password")}
-                </label>
-                {!isRegister && (
+            <PasswordFields
+              password={password}
+              onPasswordChange={setPassword}
+              passwordLabel={t("password")}
+              passwordLabelRight={
+                !isRegister ? (
                   <button
                     type="button"
                     onClick={openForgot}
@@ -314,32 +325,20 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
                   >
                     {t("forgotPasswordLink")}
                   </button>
-                )}
-              </div>
-              <div className="relative">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 pl-9 pr-10 transition"
-                />
-                <Lock className="w-4 h-4 text-gray-400 dark:text-gray-500 absolute left-3 top-3" />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  title={showPassword ? t("hidePassword") : t("showPassword")}
-                  className="p-1 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 absolute right-2.5 top-2.5 transition"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
+                ) : undefined
+              }
+              showPassword={showPassword}
+              onToggleShowPassword={() => setShowPassword(!showPassword)}
+              autoComplete={isRegister ? "new-password" : "current-password"}
+              showConfirm={isRegister}
+              passwordConfirmation={passwordConfirmation}
+              onPasswordConfirmationChange={setPasswordConfirmation}
+              confirmPasswordLabel={t("confirmRegisterPassword")}
+            />
 
             <button
               type="submit"
-              disabled={loading || (isRegister && !registrationEnabled)}
+              disabled={loading || (isRegister && (!registrationEnabled || mismatch))}
               className="w-full mt-2 py-2.5 px-4 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 transition flex items-center justify-center space-x-2 shadow-lg shadow-blue-600/25"
             >
               {loading ? (

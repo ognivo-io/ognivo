@@ -13,6 +13,7 @@ export default {
   resetPasswordTitle: "Задаване на нова парола",
   resetPasswordDesc: "Изберете нова парола за акаунта си.",
   confirmNewPassword: "Потвърдете новата парола",
+  confirmRegisterPassword: "Потвърдете паролата",
   resetPasswordAction: "Смени паролата",
   passwordsDoNotMatch: "Паролите не съвпадат.",
   resetLinkInvalid: "Линкът за смяна е непълен. Моля, поискайте нов.",

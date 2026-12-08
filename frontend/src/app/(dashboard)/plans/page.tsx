@@ -5,9 +5,11 @@ import { AlertCircle, PackageOpen, RefreshCw } from "lucide-react";
 import { ApiError, VpsPlanCatalogItem, vpsPlansApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { VpsPlanCard } from "@/components/plans/VpsPlanCard";
+import { useDashboardModalActions } from "@/components/layout/useDashboardModals";
 
 export default function PlansCatalogPage() {
   const { t } = useI18n();
+  const modalActions = useDashboardModalActions();
   const [plans, setPlans] = useState<VpsPlanCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -101,9 +103,16 @@ export default function PlansCatalogPage() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {plans.map((plan) => (
-            <VpsPlanCard key={plan.id} plan={plan} />
+            <VpsPlanCard
+              key={plan.id}
+              plan={plan}
+              onSelect={(selectedPlan) => {
+                modalActions.setCreateModalInitialPlan(selectedPlan);
+                modalActions.setCreateModalOpen(true);
+              }}
+            />
           ))}
         </div>
       )}

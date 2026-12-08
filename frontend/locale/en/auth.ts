@@ -13,6 +13,7 @@ export default {
   resetPasswordTitle: "Set a new password",
   resetPasswordDesc: "Choose a new password for your account.",
   confirmNewPassword: "Confirm New Password",
+  confirmRegisterPassword: "Confirm Password",
   resetPasswordAction: "Reset Password",
   passwordsDoNotMatch: "Passwords do not match.",
   resetLinkInvalid: "The reset link is incomplete. Please request a new one.",

@@ -10,6 +10,7 @@ import {
   QuotaGroup,
   HostNode,
   SystemSettings,
+  VpsPlanCatalogItem,
 } from "@/lib/api";
 import { ConfirmModal, ConfirmVariant } from "@/components/ui/ConfirmModal";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -115,6 +116,8 @@ export interface DashboardModalsProps {
   // VM & Networking Modal States
   createModalOpen?: boolean;
   setCreateModalOpen?: (open: boolean) => void;
+  createModalInitialPlan?: VpsPlanCatalogItem | null;
+  setCreateModalInitialPlan?: (plan: VpsPlanCatalogItem | null) => void;
   consoleVm?: VirtualMachine | null;
   setConsoleVm?: (vm: VirtualMachine | null) => void;
   detailsVm?: { vm: VirtualMachine; initialTab?: string } | null;
@@ -186,6 +189,8 @@ export function DashboardModals(props: DashboardModalsProps) {
 
     createModalOpen = storeModals.createModalOpen,
     setCreateModalOpen = storeModals.setCreateModalOpen,
+    createModalInitialPlan = storeModals.createModalInitialPlan,
+    setCreateModalInitialPlan = storeModals.setCreateModalInitialPlan,
     consoleVm = storeModals.consoleVm,
     setConsoleVm = storeModals.setConsoleVm,
     detailsVm,
@@ -233,7 +238,11 @@ export function DashboardModals(props: DashboardModalsProps) {
       {createModalOpen && (
         <CreateVmModal
           isOpen={createModalOpen}
-          onClose={() => setCreateModalOpen(false)}
+          onClose={() => {
+            setCreateModalOpen(false);
+            setCreateModalInitialPlan(null);
+          }}
+          initialPlan={createModalInitialPlan}
           quotaData={quotaData}
           systemSettings={systemSettings}
           existingVms={vms

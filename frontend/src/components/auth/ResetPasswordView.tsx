@@ -2,11 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Server, Lock, AlertCircle, Loader2, CheckCircle2, ArrowLeft, Eye, EyeOff, KeyRound } from "lucide-react";
+import { Server, AlertCircle, Loader2, CheckCircle2, ArrowLeft, KeyRound } from "lucide-react";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { LanguageToggle } from "@/components/layout/LanguageToggle";
+import { PasswordFields } from "./PasswordFields";
 
 /**
  * Standalone screen opened from the password reset email link (/reset-password?token=...&email=...).
@@ -62,9 +63,6 @@ export function ResetPasswordView() {
     }
   };
 
-  const inputClass =
-    "w-full bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 pl-9 pr-10 transition";
-
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-gray-50 dark:bg-[#090d16] text-gray-900 dark:text-white transition-colors relative">
       <div className="absolute top-6 right-6 flex items-center space-x-3">
@@ -118,52 +116,18 @@ export function ResetPasswordView() {
               )}
 
               <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                    {t("newPassword")}
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      required
-                      autoFocus
-                      autoComplete="new-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className={inputClass}
-                    />
-                    <Lock className="w-4 h-4 text-gray-400 dark:text-gray-500 absolute left-3 top-3" />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="p-1 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 absolute right-2.5 top-2.5 transition"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                    {t("confirmNewPassword")}
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      required
-                      autoComplete="new-password"
-                      value={passwordConfirmation}
-                      onChange={(e) => setPasswordConfirmation(e.target.value)}
-                      placeholder="••••••••"
-                      className={`${inputClass} ${mismatch ? "border-red-500 focus:border-red-500" : ""}`}
-                    />
-                    <Lock className="w-4 h-4 text-gray-400 dark:text-gray-500 absolute left-3 top-3" />
-                  </div>
-                  {mismatch && (
-                    <p className="text-[11px] text-red-500 font-medium mt-1">{t("passwordsDoNotMatch")}</p>
-                  )}
-                </div>
+                <PasswordFields
+                  password={password}
+                  onPasswordChange={setPassword}
+                  passwordLabel={t("newPassword")}
+                  showPassword={showPassword}
+                  onToggleShowPassword={() => setShowPassword(!showPassword)}
+                  autoComplete="new-password"
+                  autoFocus
+                  passwordConfirmation={passwordConfirmation}
+                  onPasswordConfirmationChange={setPasswordConfirmation}
+                  confirmPasswordLabel={t("confirmNewPassword")}
+                />
 
                 <button
                   type="submit"

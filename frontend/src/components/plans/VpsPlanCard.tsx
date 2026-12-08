@@ -8,6 +8,7 @@ import { getSlotComponents } from "@/lib/registry/slotRegistry";
 
 export interface VpsPlanCardProps {
   plan: VpsPlanCatalogItem;
+  onSelect?: (plan: VpsPlanCatalogItem) => void;
 }
 
 /**
@@ -72,17 +73,42 @@ export function getPlanStatusTranslationKey(status: string): string {
   }
 }
 
-export function VpsPlanCard({ plan }: VpsPlanCardProps) {
+export function VpsPlanCard({ plan, onSelect }: VpsPlanCardProps) {
   const { t } = useI18n();
   const version = plan.current_version;
   const slotItems = getSlotComponents<{ plan: VpsPlanCatalogItem }>("vps.plan.card");
 
   const isVm = version?.instance_type === "virtual-machine";
 
+  const handleClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (!onSelect) return;
+    if ((e.target as HTMLElement | null)?.closest("button, a, input, select, textarea")) {
+      return;
+    }
+    onSelect(plan);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!onSelect) return;
+    if (e.key === "Enter" || e.key === " ") {
+      if ((e.target as HTMLElement | null)?.closest("button, a, input, select, textarea")) {
+        return;
+      }
+      e.preventDefault();
+      onSelect(plan);
+    }
+  };
+
   return (
     <article
       data-testid={`vps-plan-card-${plan.slug}`}
-      className="flex flex-col justify-between bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 shadow-sm hover:shadow-md hover:border-blue-500/40 dark:hover:border-blue-500/40 transition"
+      onClick={onSelect ? handleClick : undefined}
+      onKeyDown={onSelect ? handleKeyDown : undefined}
+      role={onSelect ? "button" : undefined}
+      tabIndex={onSelect ? 0 : undefined}
+      className={`flex flex-col justify-between bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 shadow-sm hover:shadow-md hover:border-blue-500/40 dark:hover:border-blue-500/40 transition ${
+        onSelect ? "cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/50" : ""
+      }`}
     >
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-3">
