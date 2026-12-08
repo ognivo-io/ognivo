@@ -14,6 +14,7 @@ use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlan;
 use App\Models\VpsPlanVersion;
+use App\States\Vm\Deleted;
 use App\States\Vm\Running;
 use App\States\Vm\Stopped;
 use App\States\Vm\Suspended;
@@ -729,7 +730,7 @@ final class AdminUserAndPoolManagementTest extends TestCase
             'name' => 'deleted-vm',
             'incus_project' => 'user-'.$this->customer->id,
             'instance_type' => 'virtual-machine',
-            'status' => \App\States\Vm\Deleted::class,
+            'status' => Deleted::class,
             'cpu_cores' => 1,
             'ram_mb' => 1024,
             'disk_gb' => 10,
