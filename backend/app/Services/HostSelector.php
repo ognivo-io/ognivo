@@ -369,6 +369,8 @@ class HostSelector
             ->get()
             ->keyBy('host_id');
 
+        $reserves = $this->capacityGuard->getHostReserves();
+
         $scored = [];
         foreach ($hosts as $host) {
             $usage = $usages->get($host->id);
@@ -383,14 +385,18 @@ class HostSelector
             $hasTotals = ($host->total_cpu_cores > 0 || $host->total_ram_mb > 0 || $host->total_storage_gb > 0);
 
             if ($hasTotals) {
+                $effectiveCpu = max(1.0, ((float) $host->total_cpu_cores * $cpuOvercommit) - (float) $reserves['cpu']);
+                $effectiveRam = max(1.0, ((float) $host->total_ram_mb * $ramOvercommit) - (float) $reserves['ram']);
+                $effectiveDisk = max(1.0, ((float) $host->total_storage_gb * $diskOvercommit) - (float) $reserves['disk']);
+
                 $cpuScore = $host->total_cpu_cores > 0
-                    ? ($committedCpu / ((float) $host->total_cpu_cores * $cpuOvercommit))
+                    ? ($committedCpu / $effectiveCpu)
                     : 0.0;
                 $ramScore = $host->total_ram_mb > 0
-                    ? ($committedRam / ((float) $host->total_ram_mb * $ramOvercommit))
+                    ? ($committedRam / $effectiveRam)
                     : 0.0;
                 $diskScore = $host->total_storage_gb > 0
-                    ? ($committedDisk / ((float) $host->total_storage_gb * $diskOvercommit))
+                    ? ($committedDisk / $effectiveDisk)
                     : 0.0;
 
                 $load = ($cpuScore + $ramScore + $diskScore) / 3.0;

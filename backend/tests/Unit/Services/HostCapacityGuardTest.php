@@ -458,4 +458,140 @@ final class HostCapacityGuardTest extends TestCase
         $this->assertFalse($this->guard->checkChange($host, $vmB, $vmBTarget)->allowed);
         $this->assertTrue($this->guard->checkChange($host, $vmB, $vmBTarget, excludeChangeId: $changeB->id)->allowed);
     }
+
+    public function test_single_instance_cpu_cap_subtracts_reserve_before_overcommit(): void
+    {
+        config([
+            'provisioning.host_cpu_reserve_cores' => 2,
+            'provisioning.host_ram_reserve_mb' => 1024,
+            'provisioning.host_disk_reserve_gb' => 10,
+        ]);
+
+        $user = User::factory()->create();
+
+        $host = Host::create([
+            'name' => 'reserve-overcommit-host',
+            'endpoint_url' => 'https://10.0.0.11:8443',
+            'total_cpu_cores' => 8,
+            'total_ram_mb' => 16384,
+            'total_storage_gb' => 200,
+            'cpu_overcommit' => 2.0,
+            'ram_overcommit' => 1.5,
+            'disk_overcommit' => 1.5,
+            'capacity_source' => 'discovered',
+        ]);
+
+        // Pool max: CPU = 8 * 2.0 - 2 = 14.0, RAM = 16384 * 1.5 - 1024 = 23552.0, Disk = 200 * 1.5 - 10 = 290.0
+        $this->assertSame([
+            'cpu' => 14.0,
+            'ram' => 23552.0,
+            'disk' => 290.0,
+        ], $this->guard->getMaxAllocatable($host));
+
+        // Single-instance physical cap subtracts reserve without overcommit: 8 - 2 = 6 vCPU
+        $this->assertSame([
+            'cpu' => 6,
+            'ram' => 15360,
+            'disk' => 190,
+        ], $this->guard->getSingleInstancePhysicalLimit($host));
+
+        $this->assertSame([
+            'cpu' => 6,
+            'ram' => 15360,
+            'disk' => 190,
+        ], $this->guard->getMaxAllocatableForSingleInstance($host));
+
+        $this->assertTrue($this->guard->canFit($host, 6, 4096, 50));
+        $this->assertFalse($this->guard->canFit($host, 7, 4096, 50));
+        $this->assertFalse($this->guard->canFit($host, 8, 4096, 50));
+
+        $vm = VirtualMachine::create([
+            'user_id' => $user->id,
+            'host_id' => $host->id,
+            'name' => 'reserve-resize-vm',
+            'incus_project' => 'default',
+            'instance_type' => 'virtual-machine',
+            'status' => 'running',
+            'cpu_cores' => 2,
+            'ram_mb' => 2048,
+            'disk_gb' => 20,
+            'os_image' => 'ubuntu:24.04',
+        ]);
+
+        $this->assertTrue($this->guard->checkChange($host, $vm, new InstanceResourceSpec(6, 2048, 20, 'virtual-machine'))->allowed);
+        $this->assertFalse($this->guard->checkChange($host, $vm, new InstanceResourceSpec(7, 2048, 20, 'virtual-machine'))->allowed);
+    }
+
+    public function test_small_node_underflow_protection_and_strict_reserve_validation(): void
+    {
+        config([
+            'provisioning.host_cpu_reserve_cores' => 4,
+            'provisioning.host_ram_reserve_mb' => 2048,
+            'provisioning.host_disk_reserve_gb' => 50,
+        ]);
+
+        $user = User::factory()->create();
+
+        // 2-core, 1024 MB RAM, 20 GB Disk node where reserves exceed physical capacity
+        $smallHost = Host::create([
+            'name' => 'tiny-dev-host',
+            'endpoint_url' => 'https://10.0.0.12:8443',
+            'total_cpu_cores' => 2,
+            'total_ram_mb' => 1024,
+            'total_storage_gb' => 20,
+            'cpu_overcommit' => 1.0,
+            'ram_overcommit' => 1.0,
+            'disk_overcommit' => 1.0,
+            'capacity_source' => 'discovered',
+        ]);
+
+        // Never returns negative values
+        $this->assertSame([
+            'cpu' => 0.0,
+            'ram' => 0.0,
+            'disk' => 0.0,
+        ], $this->guard->getMaxAllocatable($smallHost));
+
+        $this->assertSame([
+            'cpu' => 0,
+            'ram' => 0,
+            'disk' => 0,
+        ], $this->guard->getSingleInstancePhysicalLimit($smallHost));
+
+        $this->assertFalse($this->guard->hasAllocatableCapacity($smallHost));
+        $this->assertFalse($this->guard->canFit($smallHost, 1, 512, 5));
+
+        $vm = VirtualMachine::create([
+            'user_id' => $user->id,
+            'host_id' => $smallHost->id,
+            'name' => 'tiny-vm',
+            'incus_project' => 'default',
+            'instance_type' => 'container',
+            'status' => 'running',
+            'cpu_cores' => 1,
+            'ram_mb' => 512,
+            'disk_gb' => 5,
+            'os_image' => 'ubuntu:24.04',
+        ]);
+
+        $changeResult = $this->guard->checkChange($smallHost, $vm, new InstanceResourceSpec(2, 512, 5, 'container'));
+        $this->assertFalse($changeResult->allowed);
+        $this->assertSame(__('messages.host.reserve_exceeds_capacity'), $changeResult->message);
+
+        // Negative config reserves must be clamped to 0 (cannot inflate capacity)
+        config([
+            'provisioning.host_cpu_reserve_cores' => -2,
+            'provisioning.host_ram_reserve_mb' => -1024,
+            'provisioning.host_disk_reserve_gb' => -10,
+        ]);
+        $this->assertSame(['cpu' => 0, 'ram' => 0, 'disk' => 0], $this->guard->getHostReserves());
+        $this->assertSame(['cpu' => 2, 'ram' => 1024, 'disk' => 20], $this->guard->getSingleInstancePhysicalLimit($smallHost));
+
+        // Restore strict reserve exceeding capacity and verify check() throws explicit message
+        config(['provisioning.host_cpu_reserve_cores' => 2]);
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage(__('messages.host.reserve_exceeds_capacity'));
+
+        $this->guard->check($smallHost, 1, 512, 5);
+    }
 }

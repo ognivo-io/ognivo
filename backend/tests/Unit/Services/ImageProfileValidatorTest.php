@@ -130,10 +130,9 @@ final class ImageProfileValidatorTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_ssh_server_install_rejected_for_arch_bsd_and_unknown_images(): void
+    public function test_ssh_server_install_rejected_for_bsd_and_unknown_images(): void
     {
         $unsupportedImages = [
-            'images:archlinux',
             'images:freebsd/14.1',
             'custom:unknown-distro/1.0',
         ];
@@ -155,13 +154,16 @@ final class ImageProfileValidatorTest extends TestCase
         }
     }
 
-    public function test_ssh_server_install_accepted_for_debian_ubuntu_alpine_and_rocky(): void
+    public function test_ssh_server_install_accepted_for_supported_distros(): void
     {
         $supportedImages = [
             'images:debian/12',
             'ubuntu:24.04',
             'images:alpine/3.21',
             'images:rocky/9',
+            'images:opensuse/15.6',
+            'images:archlinux',
+            'images:gentoo/current',
         ];
 
         foreach ($supportedImages as $imageName) {

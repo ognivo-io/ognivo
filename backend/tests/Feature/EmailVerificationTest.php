@@ -80,6 +80,7 @@ final class EmailVerificationTest extends TestCase
             'name' => 'John Doe',
             'email' => 'john.doe@example.com',
             'password' => 'SecurePass123!@#',
+            'password_confirmation' => 'SecurePass123!@#',
         ]);
 
         $res->assertCreated();

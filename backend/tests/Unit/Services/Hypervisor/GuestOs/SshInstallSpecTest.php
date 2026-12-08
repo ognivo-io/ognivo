@@ -67,11 +67,48 @@ final class SshInstallSpecTest extends TestCase
         $this->assertSpecDoesNotModifySshdConfig($spec);
     }
 
+    public function test_suse_adapter_returns_verified_ssh_install_spec(): void
+    {
+        $spec = (new SuseOsAdapter)->sshInstallSpec();
+
+        $this->assertInstanceOf(SshInstallSpec::class, $spec);
+        $this->assertSame(['openssh-server'], $spec->packages);
+        $this->assertSame(['zypper --non-interactive install -y openssh-server'], $spec->installCommands);
+        $this->assertSame(['systemctl enable --now sshd'], $spec->enableStartCommands);
+        $this->assertSame('systemctl is-active --quiet sshd', $spec->verifyCommand);
+        $this->assertSame(['systemctl enable --now sshd'], $spec->cloudInitRuncmd);
+        $this->assertSpecDoesNotModifySshdConfig($spec);
+    }
+
+    public function test_arch_adapter_returns_verified_ssh_install_spec(): void
+    {
+        $spec = (new ArchOsAdapter)->sshInstallSpec();
+
+        $this->assertInstanceOf(SshInstallSpec::class, $spec);
+        $this->assertSame(['openssh'], $spec->packages);
+        $this->assertSame(['pacman -Sy --noconfirm openssh'], $spec->installCommands);
+        $this->assertSame(['systemctl enable --now sshd'], $spec->enableStartCommands);
+        $this->assertSame('systemctl is-active --quiet sshd', $spec->verifyCommand);
+        $this->assertSame(['systemctl enable --now sshd'], $spec->cloudInitRuncmd);
+        $this->assertSpecDoesNotModifySshdConfig($spec);
+    }
+
+    public function test_gentoo_adapter_returns_verified_ssh_install_spec(): void
+    {
+        $spec = (new GentooOsAdapter)->sshInstallSpec();
+
+        $this->assertInstanceOf(SshInstallSpec::class, $spec);
+        $this->assertSame(['net-misc/openssh'], $spec->packages);
+        $this->assertSame(['emerge --quiet net-misc/openssh'], $spec->installCommands);
+        $this->assertSame(['rc-update add sshd default', 'rc-service sshd start'], $spec->enableStartCommands);
+        $this->assertSame('rc-service sshd status', $spec->verifyCommand);
+        $this->assertSame(['rc-update add sshd default', 'rc-service sshd start'], $spec->cloudInitRuncmd);
+        $this->assertSpecDoesNotModifySshdConfig($spec);
+    }
+
     public function test_unsupported_adapters_return_null_ssh_install_spec(): void
     {
-        foreach ([new ArchOsAdapter, new BsdOsAdapter, new GentooOsAdapter, new SuseOsAdapter] as $adapter) {
-            $this->assertNull($adapter->sshInstallSpec());
-        }
+        $this->assertNull((new BsdOsAdapter)->sshInstallSpec());
     }
 
     private function assertSpecDoesNotModifySshdConfig(SshInstallSpec $spec): void

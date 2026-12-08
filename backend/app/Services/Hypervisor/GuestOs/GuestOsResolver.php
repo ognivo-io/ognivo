@@ -143,8 +143,10 @@ final class GuestOsResolver
 
         if (
             $normalizedVariant === null
-            && $source !== null
-            && str_contains(strtolower($source), 'cloud-images.ubuntu.com')
+            && (
+                ($source !== null && str_contains(strtolower($source), 'cloud-images.ubuntu.com'))
+                || $adapter instanceof SuseOsAdapter
+            )
         ) {
             return $adapter->defaultUsername();
         }

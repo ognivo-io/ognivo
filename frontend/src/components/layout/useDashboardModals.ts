@@ -7,10 +7,12 @@ import type {
   AdminUserItem,
   QuotaGroup,
   HostNode,
+  VpsPlanCatalogItem,
 } from "@/lib/api";
 
 export interface DashboardModalsState {
   createModalOpen: boolean;
+  createModalInitialPlan: VpsPlanCatalogItem | null;
   consoleVm: VirtualMachine | null;
   profileModalOpen: boolean;
   createUserModalOpen: boolean;
@@ -29,6 +31,7 @@ export interface DashboardModalsState {
 
 export interface DashboardModalsActions {
   setCreateModalOpen: Dispatch<SetStateAction<boolean>>;
+  setCreateModalInitialPlan: Dispatch<SetStateAction<VpsPlanCatalogItem | null>>;
   setConsoleVm: Dispatch<SetStateAction<VirtualMachine | null>>;
   setProfileModalOpen: Dispatch<SetStateAction<boolean>>;
   setCreateUserModalOpen: Dispatch<SetStateAction<boolean>>;
@@ -49,6 +52,7 @@ export type DashboardModalsReturn = DashboardModalsState & DashboardModalsAction
 
 const INITIAL_MODALS_STATE: DashboardModalsState = {
   createModalOpen: false,
+  createModalInitialPlan: null,
   consoleVm: null,
   profileModalOpen: false,
   createUserModalOpen: false,
@@ -67,6 +71,7 @@ const INITIAL_MODALS_STATE: DashboardModalsState = {
 
 const MODAL_STATE_KEYS: ReadonlyArray<keyof DashboardModalsState> = [
   "createModalOpen",
+  "createModalInitialPlan",
   "consoleVm",
   "profileModalOpen",
   "createUserModalOpen",
@@ -124,6 +129,7 @@ function updateModalField<K extends keyof DashboardModalsState>(
 
 const dashboardModalActions: DashboardModalsActions = {
   setCreateModalOpen: (v) => updateModalField("createModalOpen", v),
+  setCreateModalInitialPlan: (v) => updateModalField("createModalInitialPlan", v),
   setConsoleVm: (v) => updateModalField("consoleVm", v),
   setProfileModalOpen: (v) => updateModalField("profileModalOpen", v),
   setCreateUserModalOpen: (v) => updateModalField("createUserModalOpen", v),

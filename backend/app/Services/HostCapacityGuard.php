@@ -133,10 +133,29 @@ final class HostCapacityGuard
         $reserves = $this->getHostReserves();
 
         return [
-            'cpu' => ((float) $host->total_cpu_cores * $cpuOvercommit) - (float) $reserves['cpu'],
-            'ram' => ((float) $host->total_ram_mb * $ramOvercommit) - (float) $reserves['ram'],
-            'disk' => ((float) $host->total_storage_gb * $diskOvercommit) - (float) $reserves['disk'],
+            'cpu' => max(0.0, ((float) $host->total_cpu_cores * $cpuOvercommit) - (float) $reserves['cpu']),
+            'ram' => max(0.0, ((float) $host->total_ram_mb * $ramOvercommit) - (float) $reserves['ram']),
+            'disk' => max(0.0, ((float) $host->total_storage_gb * $diskOvercommit) - (float) $reserves['disk']),
         ];
+    }
+
+    /**
+     * Determine whether a host has positive allocatable capacity after subtracting host OS reserves.
+     */
+    public function hasAllocatableCapacity(Host $host): bool
+    {
+        if (! $this->hasKnownCapacity($host)) {
+            return false;
+        }
+
+        $physicalLimit = $this->getSingleInstancePhysicalLimit($host);
+        if ($physicalLimit['cpu'] <= 0 || $physicalLimit['ram'] <= 0 || $physicalLimit['disk'] <= 0) {
+            return false;
+        }
+
+        $max = $this->getMaxAllocatable($host);
+
+        return $max['cpu'] > 0.0 && $max['ram'] > 0.0 && $max['disk'] > 0.0;
     }
 
     /**
@@ -193,7 +212,7 @@ final class HostCapacityGuard
      */
     public function canFit(Host $host, int $requestedCpu, int $requestedRam, int $requestedDisk, bool $lock = false): bool
     {
-        if (! $this->hasKnownCapacity($host)) {
+        if (! $this->hasAllocatableCapacity($host)) {
             return false;
         }
 
@@ -222,12 +241,12 @@ final class HostCapacityGuard
     /**
      * @return array{cpu: int, ram: int, disk: int}
      */
-    private function getHostReserves(): array
+    public function getHostReserves(): array
     {
         return [
-            'cpu' => Cast::int(config('provisioning.host_cpu_reserve_cores', 0), 0),
-            'ram' => Cast::int(config('provisioning.host_ram_reserve_mb', 1024), 1024),
-            'disk' => Cast::int(config('provisioning.host_disk_reserve_gb', 0), 0),
+            'cpu' => max(0, Cast::int(config('provisioning.host_cpu_reserve_cores', 0), 0)),
+            'ram' => max(0, Cast::int(config('provisioning.host_ram_reserve_mb', 1024), 1024)),
+            'disk' => max(0, Cast::int(config('provisioning.host_disk_reserve_gb', 0), 0)),
         ];
     }
 
@@ -256,6 +275,14 @@ final class HostCapacityGuard
                 allowed: false,
                 reasonCode: 'HOST_CAPACITY_EXCEEDED',
                 message: Cast::string(__('messages.host.capacity_unknown')),
+            );
+        }
+
+        if (! $this->hasAllocatableCapacity($host)) {
+            return new CapacityCheckResult(
+                allowed: false,
+                reasonCode: 'HOST_CAPACITY_EXCEEDED',
+                message: Cast::string(__('messages.host.reserve_exceeds_capacity')),
             );
         }
 
@@ -305,6 +332,12 @@ final class HostCapacityGuard
         if (! $this->hasKnownCapacity($host)) {
             throw ValidationException::withMessages([
                 'host_id' => [__('messages.host.capacity_unknown')],
+            ]);
+        }
+
+        if (! $this->hasAllocatableCapacity($host)) {
+            throw ValidationException::withMessages([
+                'host_id' => [__('messages.host.reserve_exceeds_capacity')],
             ]);
         }
 

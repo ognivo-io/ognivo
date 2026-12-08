@@ -39,9 +39,15 @@ final class GentooOsAdapter extends AbstractLinuxCloudInitOsAdapter
     }
 
     #[Override]
-    public function sshInstallSpec(): ?SshInstallSpec
+    public function sshInstallSpec(): SshInstallSpec
     {
-        return null;
+        return new SshInstallSpec(
+            packages: ['net-misc/openssh'],
+            installCommands: ['emerge --quiet net-misc/openssh'],
+            enableStartCommands: ['rc-update add sshd default', 'rc-service sshd start'],
+            verifyCommand: 'rc-service sshd status',
+            cloudInitRuncmd: ['rc-update add sshd default', 'rc-service sshd start'],
+        );
     }
 
     #[Override]

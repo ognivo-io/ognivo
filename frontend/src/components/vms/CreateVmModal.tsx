@@ -68,6 +68,7 @@ interface CreateVmModalProps {
   existingVmNames?: string[];
   onSuccess: () => void;
   onPasswordRevealed?: (data: PasswordRevealData) => void;
+  initialPlan?: VpsPlanCatalogItem | null;
 }
 
 function generateIdempotencyKey(): string {
@@ -112,6 +113,7 @@ export function CreateVmModal({
   existingVmNames,
   onSuccess,
   onPasswordRevealed,
+  initialPlan = null,
 }: CreateVmModalProps) {
   const { t } = useI18n();
   const { user, isAdmin, allowTenantCloudInit: authAllowTenantCloudInit } = useAuth();
@@ -216,7 +218,7 @@ export function CreateVmModal({
         setError(null);
         setLoading(false);
         setUseCustomResources(false);
-        setSelectedPlanId(null);
+        setSelectedPlanId(initialPlan?.id ?? null);
         setPlansError(null);
         setManualOnlyOverrides({});
         setAutoSelectManualOnlyError(false);
@@ -238,7 +240,12 @@ export function CreateVmModal({
         setNetworkOpen(false);
         setAdvancedOpen(false);
         setOpenSessionId((prev) => prev + 1);
-        if (allowVm && !allowContainers) {
+        const preferredType = initialPlan?.current_version?.instance_type;
+        if (preferredType === "container" && allowContainers) {
+          setInstanceType("container");
+        } else if (preferredType === "virtual-machine" && allowVm) {
+          setInstanceType("virtual-machine");
+        } else if (allowVm && !allowContainers) {
           setInstanceType("virtual-machine");
         } else if (!allowVm && allowContainers) {
           setInstanceType("container");
@@ -247,7 +254,7 @@ export function CreateVmModal({
         }
       });
     }
-  }, [isOpen, allowVm, allowContainers]);
+  }, [isOpen, allowVm, allowContainers, initialPlan]);
 
   useEffect(() => {
     if (!isOpen || openSessionId === 0 || !sshKeysHasLoaded || sshKeysLoading) {
@@ -486,7 +493,7 @@ export function CreateVmModal({
       (h) =>
         (hostHasFreeMap[h.id] ?? true) &&
         h.max_instance &&
-        h.max_instance.cpu_cores >= 1
+        hostFitsMinimum(h)
     );
     if (eligibleHosts.length > 0) {
       nodeMaxCpu = Math.max(...eligibleHosts.map((h) => h.max_instance!.cpu_cores));
@@ -494,6 +501,10 @@ export function CreateVmModal({
         ...eligibleHosts.map((h) => Math.floor(h.max_instance!.ram_mb / 1024))
       );
       nodeMaxDiskGb = Math.max(...eligibleHosts.map((h) => h.max_instance!.disk_gb));
+    } else if (hosts.some((h) => (hostHasFreeMap[h.id] ?? true) && h.max_instance)) {
+      nodeMaxCpu = 0;
+      nodeMaxRamGb = 0;
+      nodeMaxDiskGb = 0;
     }
   }
 
@@ -511,36 +522,42 @@ export function CreateVmModal({
       : 2000;
 
   const effectiveMaxCpu = Math.max(
-    1,
+    0,
     Math.min(
       64,
       quotaMaxCpu,
-      ...(nodeMaxCpu !== null && nodeMaxCpu > 0 ? [nodeMaxCpu] : [])
+      ...(nodeMaxCpu !== null ? [nodeMaxCpu] : [])
     )
   );
   const effectiveMaxRamGb = Math.max(
-    1,
+    0,
     Math.min(
       128,
       quotaMaxRamGb,
-      ...(nodeMaxRamGb !== null && nodeMaxRamGb > 0 ? [nodeMaxRamGb] : [])
+      ...(nodeMaxRamGb !== null ? [nodeMaxRamGb] : [])
     )
   );
   const effectiveMaxDiskGb = Math.max(
-    5,
+    0,
     Math.min(
       2000,
       quotaMaxDiskGb,
-      ...(nodeMaxDiskGb !== null && nodeMaxDiskGb > 0 ? [nodeMaxDiskGb] : [])
+      ...(nodeMaxDiskGb !== null ? [nodeMaxDiskGb] : [])
     )
   );
 
   useEffect(() => {
     if (!isOpen) return;
     queueMicrotask(() => {
-      setCpuCores((prev) => Math.min(prev, effectiveMaxCpu));
-      setRamGb((prev) => Math.min(prev, effectiveMaxRamGb));
-      setDiskGb((prev) => Math.min(prev, effectiveMaxDiskGb));
+      setCpuCores((prev) =>
+        effectiveMaxCpu >= 1 ? Math.max(1, Math.min(prev, effectiveMaxCpu)) : 0
+      );
+      setRamGb((prev) =>
+        effectiveMaxRamGb >= 1 ? Math.max(1, Math.min(prev, effectiveMaxRamGb)) : 0
+      );
+      setDiskGb((prev) =>
+        effectiveMaxDiskGb >= 5 ? Math.max(5, Math.min(prev, effectiveMaxDiskGb)) : 0
+      );
     });
   }, [isOpen, effectiveMaxCpu, effectiveMaxRamGb, effectiveMaxDiskGb]);
 

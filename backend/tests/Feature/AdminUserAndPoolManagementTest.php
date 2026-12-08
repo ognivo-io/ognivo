@@ -14,6 +14,7 @@ use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlan;
 use App\Models\VpsPlanVersion;
+use App\States\Vm\Deleted;
 use App\States\Vm\Running;
 use App\States\Vm\Stopped;
 use App\States\Vm\Suspended;
@@ -287,6 +288,7 @@ final class AdminUserAndPoolManagementTest extends TestCase
             'name' => 'Blocked User',
             'email' => 'blocked@example.com',
             'password' => 'SecurePass123!#',
+            'password_confirmation' => 'SecurePass123!#',
         ]);
         $regRes->assertForbidden();
 
@@ -302,6 +304,7 @@ final class AdminUserAndPoolManagementTest extends TestCase
             'name' => 'Allowed User',
             'email' => 'allowed@example.com',
             'password' => 'SecurePass123!#',
+            'password_confirmation' => 'SecurePass123!#',
         ]);
         $allowRes->assertCreated();
         $allowRes->assertJsonMissingPath('token');
@@ -704,5 +707,42 @@ final class AdminUserAndPoolManagementTest extends TestCase
             'recipient_email' => 'test@example.com',
         ]);
         $testRes->assertStatus(403);
+    }
+
+    public function test_admin_users_list_and_show_exclude_deleted_workloads_from_count(): void
+    {
+        VirtualMachine::create([
+            'user_id' => $this->customer->id,
+            'host_id' => $this->host->id,
+            'name' => 'active-vm',
+            'incus_project' => 'user-'.$this->customer->id,
+            'instance_type' => 'virtual-machine',
+            'status' => Running::class,
+            'cpu_cores' => 1,
+            'ram_mb' => 1024,
+            'disk_gb' => 10,
+            'os_image' => 'ubuntu:24.04',
+        ]);
+
+        VirtualMachine::create([
+            'user_id' => $this->customer->id,
+            'host_id' => $this->host->id,
+            'name' => 'deleted-vm',
+            'incus_project' => 'user-'.$this->customer->id,
+            'instance_type' => 'virtual-machine',
+            'status' => Deleted::class,
+            'cpu_cores' => 1,
+            'ram_mb' => 1024,
+            'disk_gb' => 10,
+            'os_image' => 'ubuntu:24.04',
+        ]);
+
+        $listRes = $this->actingAs($this->admin)->getJson('/api/v1/admin/users?user_id='.$this->customer->id);
+        $listRes->assertOk();
+        $listRes->assertJsonPath('data.0.virtual_machines_count', 1);
+
+        $showRes = $this->actingAs($this->admin)->getJson('/api/v1/admin/users/'.$this->customer->id);
+        $showRes->assertOk();
+        $showRes->assertJsonPath('user.virtual_machines_count', 1);
     }
 }

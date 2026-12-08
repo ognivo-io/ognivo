@@ -22,11 +22,17 @@ export const authApi = {
   async register(
     name: string,
     email: string,
-    password: string
+    password: string,
+    passwordConfirmation: string
   ): Promise<{ user: User; message?: string }> {
     return request<{ user: User; message?: string }>("/register", {
       method: "POST",
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({
+        name,
+        email,
+        password,
+        password_confirmation: passwordConfirmation,
+      }),
     });
   },
 

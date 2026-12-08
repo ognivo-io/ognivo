@@ -209,4 +209,52 @@ final class HostSelectorCapacityTest extends TestCase
         ]);
         $this->assertNull($selectedTooLarge);
     }
+
+    public function test_select_and_validate_host_enforce_strict_reserve_and_single_instance_cap(): void
+    {
+        config([
+            'provisioning.host_cpu_reserve_cores' => 2,
+            'provisioning.host_ram_reserve_mb' => 1024,
+            'provisioning.host_disk_reserve_gb' => 10,
+        ]);
+
+        // 2-core node with 2-core reserve has 0 allocatable CPU
+        $exhaustedHost = $this->createHost('host-reserve-exhausted', cpu: 2, ram: 4096, disk: 100);
+
+        $this->assertNull($this->selector->select([
+            'os_image' => 'ubuntu:24.04',
+            'cpu_cores' => 1,
+            'ram_mb' => 1024,
+            'disk_gb' => 10,
+        ]));
+
+        // 8-core node with 2-core reserve and 2.0x overcommit caps single VM at 6 vCPU
+        $eligibleHost = $this->createHost('host-reserve-eligible', cpu: 8, ram: 8192, disk: 200);
+        $eligibleHost->update(['cpu_overcommit' => 2.0]);
+
+        $selectedSix = $this->selector->select([
+            'os_image' => 'ubuntu:24.04',
+            'cpu_cores' => 6,
+            'ram_mb' => 1024,
+            'disk_gb' => 10,
+        ]);
+        $this->assertNotNull($selectedSix);
+        $this->assertSame($eligibleHost->id, $selectedSix->id);
+
+        $this->assertNull($this->selector->select([
+            'os_image' => 'ubuntu:24.04',
+            'cpu_cores' => 7,
+            'ram_mb' => 1024,
+            'disk_gb' => 10,
+        ]));
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage(__('messages.host.reserve_exceeds_capacity'));
+
+        $this->selector->validateHost($exhaustedHost, [
+            'cpu_cores' => 1,
+            'ram_mb' => 1024,
+            'disk_gb' => 10,
+        ]);
+    }
 }

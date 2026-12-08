@@ -37,9 +37,15 @@ final class SuseOsAdapter extends AbstractLinuxCloudInitOsAdapter
     }
 
     #[Override]
-    public function sshInstallSpec(): ?SshInstallSpec
+    public function sshInstallSpec(): SshInstallSpec
     {
-        return null;
+        return new SshInstallSpec(
+            packages: ['openssh-server'],
+            installCommands: ['zypper --non-interactive install -y openssh-server'],
+            enableStartCommands: ['systemctl enable --now sshd'],
+            verifyCommand: 'systemctl is-active --quiet sshd',
+            cloudInitRuncmd: ['systemctl enable --now sshd'],
+        );
     }
 
     /**
