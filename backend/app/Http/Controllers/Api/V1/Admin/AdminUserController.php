@@ -174,7 +174,7 @@ final class AdminUserController extends Controller
     public function show(User $user): JsonResponse
     {
         return response()->json([
-            'user' => new AdminUserResource($user->load(['roles', 'quota', 'quotaGroup'])->loadCount(['virtualMachines', 'ipAllocations'])),
+            'user' => new AdminUserResource($user->load(['roles', 'quota', 'quotaGroup'])->loadCount(UserService::workloadCountRelations())),
         ]);
     }
 

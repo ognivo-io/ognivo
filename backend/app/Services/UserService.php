@@ -17,11 +17,13 @@ use App\Models\QuotaGroup;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserQuota;
+use App\Models\VirtualMachine;
 use App\Services\Hypervisor\HypervisorManager;
 use App\States\User\Active;
 use App\States\User\Deleting;
 use App\States\User\Suspended;
 use App\States\User\UserState;
+use App\States\Vm\Deleted as VmDeleted;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -52,6 +54,24 @@ final class UserService
     }
 
     /**
+     * Relation count definitions excluding deleted workloads.
+     *
+     * @return array<int|string, mixed>
+     */
+    public static function workloadCountRelations(): array
+    {
+        return [
+            'virtualMachines' => static function (Builder $query): Builder {
+                /** @var Builder<VirtualMachine> $typedQuery */
+                $typedQuery = $query;
+
+                return $typedQuery->where('status', '!=', VmDeleted::$name);
+            },
+            'ipAllocations',
+        ];
+    }
+
+    /**
      * Build the query for tenant users with workload counts and quota relations, optionally filtered.
      *
      * @param  array{user_id?: int|null, host_id?: int|null, status?: string|null, search?: string|null}  $filters
@@ -61,7 +81,7 @@ final class UserService
     {
         /** @var Builder<User> $query */
         $query = User::with(['roles:id,name', 'quota', 'quotaGroup'])
-            ->withCount(['virtualMachines', 'ipAllocations']);
+            ->withCount(self::workloadCountRelations());
 
         if (isset($filters['user_id'])) {
             $query->where('id', $filters['user_id']);
