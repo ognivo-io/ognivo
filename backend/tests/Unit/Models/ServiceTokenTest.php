@@ -2,113 +2,83 @@
 
 declare(strict_types=1);
 
+use App\Enums\Auth\TokenAbility;
 use App\Models\ServiceToken;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
 
-it('generates a service token with a sha256 hash and srv_ prefixed plain text token', function (): void {
-    $creator = User::factory()->create();
-    $expiresAt = Carbon::now()->addDays(30)->startOfSecond();
+test('service token generation creates hashed token with prefix and metadata', function (): void {
+    $admin = User::factory()->create();
 
     $result = ServiceToken::generate(
-        name: 'backup-daemon',
-        abilities: ['vms:read', 'snapshots:create'],
-        expiresAt: $expiresAt,
-        creator: $creator,
+        name: 'FOSSBilling Production',
+        abilities: [TokenAbility::VmsRead->value, TokenAbility::VmsProvision->value],
+        expiresAt: now()->addDays(30),
+        creator: $admin,
+        description: 'Primary billing integration',
+        rateLimitPerMinute: 120,
     );
 
     $token = $result['token'];
-    $plainTextToken = $result['plain_text_token'];
+    $plainText = $result['plain_text_token'];
 
-    expect($token)->toBeInstanceOf(ServiceToken::class)
-        ->and($token->exists)->toBeTrue()
-        ->and($token->name)->toBe('backup-daemon')
-        ->and($token->abilities)->toBe(['vms:read', 'snapshots:create'])
-        ->and($token->created_by_user_id)->toBe($creator->id)
-        ->and($token->createdBy)->not->toBeNull()
-        ->and($token->createdBy?->is($creator))->toBeTrue()
-        ->and($token->expires_at?->equalTo($expiresAt))->toBeTrue()
-        ->and($plainTextToken)->toStartWith('srv_')
-        ->and(strlen($plainTextToken))->toBe(44);
-
-    $secret = substr($plainTextToken, 4);
-    expect($secret)->toMatch('/^[0-9a-f]{40}$/')
-        ->and($token->token_hash)->toBe(hash('sha256', $secret))
-        ->and($token->toArray())->not->toHaveKey('token_hash');
+    expect($plainText)->toStartWith('srv_')
+        ->and($token->token_prefix)->toBe(substr($plainText, 0, 12))
+        ->and($token->description)->toBe('Primary billing integration')
+        ->and($token->rate_limit_per_minute)->toBe(120)
+        ->and($token->isValid())->toBeTrue()
+        ->and($token->isRevoked())->toBeFalse()
+        ->and($token->isExpired())->toBeFalse()
+        ->and(ServiceToken::findByPlainText($plainText)?->id)->toBe($token->id);
 });
 
-it('generates a service token with nullable expires_at and creator', function (): void {
-    $result = ServiceToken::generate(
-        name: 'monitoring-agent',
-        abilities: ['metrics:read'],
+test('revoked or expired service tokens fail lookup and validity checks', function (): void {
+    $admin = User::factory()->create();
+
+    $generated = ServiceToken::generate(
+        name: 'WHMCS Staging',
+        abilities: [TokenAbility::VmsRead->value],
+        creator: $admin,
     );
 
-    $token = $result['token'];
+    $token = $generated['token'];
+    $plainText = $generated['plain_text_token'];
 
-    expect($token->expires_at)->toBeNull()
-        ->and($token->created_by_user_id)->toBeNull()
-        ->and($token->createdBy)->toBeNull()
-        ->and($token->last_used_at)->toBeNull();
-});
+    $token->revoke($admin);
 
-it('checks abilities including wildcard support', function (): void {
-    $scopedToken = ServiceToken::factory()
-        ->withAbilities(['vms:read', 'hosts:read'])
-        ->create();
+    expect($token->isRevoked())->toBeTrue()
+        ->and($token->isValid())->toBeFalse()
+        ->and($token->revoked_by_user_id)->toBe($admin->id)
+        ->and(ServiceToken::findByPlainText($plainText))->toBeNull();
 
-    expect($scopedToken->hasAbility('vms:read'))->toBeTrue()
-        ->and($scopedToken->hasAbility('hosts:read'))->toBeTrue()
-        ->and($scopedToken->hasAbility('vms:delete'))->toBeFalse()
-        ->and($scopedToken->hasAbility('*'))->toBeFalse();
-
-    $wildcardToken = ServiceToken::factory()
-        ->withAbilities(['*'])
-        ->create();
-
-    expect($wildcardToken->hasAbility('vms:read'))->toBeTrue()
-        ->and($wildcardToken->hasAbility('vms:delete'))->toBeTrue()
-        ->and($wildcardToken->hasAbility('anything:else'))->toBeTrue();
-
-    $emptyToken = ServiceToken::factory()
-        ->withAbilities([])
-        ->create();
-
-    expect($emptyToken->hasAbility('vms:read'))->toBeFalse();
-});
-
-it('checks expiration date via isValid', function (): void {
-    $neverExpires = ServiceToken::factory()->create([
-        'expires_at' => null,
-    ]);
-
-    $futureToken = ServiceToken::factory()->create([
-        'expires_at' => Carbon::now()->addHour(),
-    ]);
-
-    $expiredToken = ServiceToken::factory()->expired()->create();
-
-    expect($neverExpires->isValid())->toBeTrue()
-        ->and($futureToken->isValid())->toBeTrue()
-        ->and($expiredToken->isValid())->toBeFalse();
-});
-
-it('nulls created_by_user_id when creator user is deleted', function (): void {
-    $creator = User::factory()->create();
-
-    $result = ServiceToken::generate(
-        name: 'ephemeral-creator-token',
-        abilities: ['vms:read'],
-        creator: $creator,
+    $expired = ServiceToken::generate(
+        name: 'Expired Integration',
+        abilities: [TokenAbility::PlansRead->value],
+        expiresAt: now()->subMinute(),
     );
 
-    $token = $result['token'];
-    $creator->delete();
-    $token->refresh();
+    expect($expired['token']->isExpired())->toBeTrue()
+        ->and($expired['token']->isValid())->toBeFalse()
+        ->and(ServiceToken::findByPlainText($expired['plain_text_token']))->toBeNull();
+});
 
-    expect($token->created_by_user_id)->toBeNull()
-        ->and($token->createdBy)->toBeNull();
+test('token ability enum exposes expected external integration scopes', function (): void {
+    $values = TokenAbility::values();
+
+    expect($values)->toContain(
+        'users:read',
+        'users:write',
+        'plans:read',
+        'vms:read',
+        'vms:provision',
+        'vms:lifecycle',
+        'vms:plan_change',
+        'vms:access',
+        'snapshots:read',
+        'snapshots:write',
+        'metrics:read',
+    )->not->toContain('*');
 });

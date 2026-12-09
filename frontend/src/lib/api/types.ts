@@ -755,6 +755,7 @@ export interface AuditFilters {
   outcome?: "success" | "denied" | "failed" | "";
   from?: string;
   to?: string;
+  actor_type?: string;
   actor_id?: number | null;
   tenant_user_id?: number | null;
   ip?: string;
@@ -1128,4 +1129,85 @@ export interface SshKeyItem {
   public_key: string;
   created_at: string;
   updated_at?: string;
+}
+
+export type ServiceTokenStatus = "active" | "revoked" | "expired";
+
+export interface ServiceTokenItem {
+  id: number;
+  name: string;
+  token_prefix: string | null;
+  description: string | null;
+  abilities: string[];
+  rate_limit_per_minute: number;
+  status: ServiceTokenStatus;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  created_at: string | null;
+  created_by_user_id: number | null;
+  revoked_by_user_id: number | null;
+}
+
+export interface CreateServiceTokenPayload {
+  name: string;
+  description?: string | null;
+  abilities: string[];
+  rate_limit_per_minute?: number;
+  expires_at?: string | null;
+}
+
+export interface UpdateServiceTokenPayload {
+  name?: string;
+  description?: string | null;
+  abilities?: string[];
+  rate_limit_per_minute?: number;
+  expires_at?: string | null;
+}
+
+export interface CreateServiceTokenResponse {
+  token: ServiceTokenItem;
+  plain_text_token: string;
+}
+
+export interface WebhookEndpointItem {
+  id: number;
+  name: string | null;
+  description: string | null;
+  url: string;
+  subscribed_events: string[];
+  is_active: boolean;
+  failure_count: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface WebhookDeliveryItem {
+  id: number;
+  event_name: string;
+  response_status: number | null;
+  attempt: number;
+  duration_ms: number | null;
+  status: string;
+  created_at: string | null;
+}
+
+export interface CreateWebhookEndpointPayload {
+  name?: string | null;
+  description?: string | null;
+  url: string;
+  subscribed_events: string[];
+}
+
+export interface UpdateWebhookEndpointPayload {
+  name?: string | null;
+  description?: string | null;
+  url?: string;
+  subscribed_events?: string[];
+  is_active?: boolean;
+}
+
+export interface CreateWebhookEndpointResponse {
+  data: WebhookEndpointItem;
+  secret: string;
 }

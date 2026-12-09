@@ -2,9 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Audit\AuditAction;
 use App\Audit\AuditContext;
+use App\Enums\Auth\TokenAbility;
 use App\Http\Middleware\AuthenticateServiceToken;
+use App\Http\Middleware\EnsureServiceTokenAbility;
+use App\Http\Middleware\IdempotencyMiddleware;
 use App\Http\Middleware\SetAuditContext;
+use App\Models\AuditLog;
 use App\Models\ServiceToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -205,4 +210,86 @@ it('supports AuditContext::forServiceToken directly', function (): void {
         ->and($auditContext->getActorId())->toBe($token->id)
         ->and($auditContext->getActorLabel())->toBe('service_token:ci-deployer')
         ->and($auditContext->getImpersonatorId())->toBeNull();
+});
+
+it('rejects revoked service tokens with 401 and records a redacted audit entry', function (): void {
+    $generated = ServiceToken::generate(
+        name: 'revoked-whmcs',
+        abilities: [TokenAbility::VmsRead->value],
+    );
+    $token = $generated['token'];
+    $plainTextToken = $generated['plain_text_token'];
+    $token->revoke();
+
+    $request = Request::create('/api/v1/external/vms', 'GET', [], [], [], [
+        'REMOTE_ADDR' => '192.0.2.10',
+        'HTTP_AUTHORIZATION' => 'Bearer '.$plainTextToken,
+    ]);
+
+    $response = (new AuthenticateServiceToken)->handle($request, fn (): Response => response()->json(['ok' => true]), 'required');
+
+    expect($response->getStatusCode())->toBe(401);
+
+    $audit = AuditLog::query()->where('action', AuditAction::ServiceTokenAuthFailed->value)->latest('id')->first();
+    expect($audit)->not->toBeNull()
+        ->and($audit?->context['reason'] ?? null)->toBe('revoked')
+        ->and(json_encode($audit?->context))->not->toContain($plainTextToken);
+});
+
+it('enforces required abilities via EnsureServiceTokenAbility and logs denial', function (): void {
+    $token = ServiceToken::factory()->withAbilities([TokenAbility::VmsRead->value])->create();
+    $middleware = new EnsureServiceTokenAbility;
+
+    $allowedReq = Request::create('/api/v1/external/vms', 'GET');
+    $allowedReq->attributes->set('service_token', $token);
+    $allowedResp = $middleware->handle($allowedReq, fn (): Response => response()->json(['ok' => true]), TokenAbility::VmsRead->value);
+    expect($allowedResp->getStatusCode())->toBe(200);
+
+    $deniedReq = Request::create('/api/v1/external/vms', 'POST');
+    $deniedReq->attributes->set('service_token', $token);
+    $deniedResp = $middleware->handle($deniedReq, fn (): Response => response()->json(['ok' => true]), TokenAbility::VmsProvision->value);
+    expect($deniedResp->getStatusCode())->toBe(403);
+
+    $audit = AuditLog::query()->where('action', AuditAction::ServiceTokenAbilityDenied->value)->latest('id')->first();
+    expect($audit)->not->toBeNull();
+});
+
+it('supports isolated idempotency keys per service token', function (): void {
+    $tokenA = ServiceToken::factory()->create();
+    $tokenB = ServiceToken::factory()->create();
+    $middleware = new IdempotencyMiddleware;
+
+    $calls = 0;
+    $handler = function () use (&$calls): Response {
+        $calls++;
+
+        return response()->json(['call' => $calls], 201);
+    };
+
+    $reqA1 = Request::create('/api/v1/external/vms', 'POST', [], [], [], [
+        'HTTP_IDEMPOTENCY_KEY' => 'same-key-123',
+        'CONTENT_TYPE' => 'application/json',
+    ], json_encode(['plan_id' => 1]));
+    $reqA1->attributes->set('service_token', $tokenA);
+
+    $reqA2 = Request::create('/api/v1/external/vms', 'POST', [], [], [], [
+        'HTTP_IDEMPOTENCY_KEY' => 'same-key-123',
+        'CONTENT_TYPE' => 'application/json',
+    ], json_encode(['plan_id' => 1]));
+    $reqA2->attributes->set('service_token', $tokenA);
+
+    $reqB = Request::create('/api/v1/external/vms', 'POST', [], [], [], [
+        'HTTP_IDEMPOTENCY_KEY' => 'same-key-123',
+        'CONTENT_TYPE' => 'application/json',
+    ], json_encode(['plan_id' => 1]));
+    $reqB->attributes->set('service_token', $tokenB);
+
+    $respA1 = $middleware->handle($reqA1, $handler);
+    $respA2 = $middleware->handle($reqA2, $handler);
+    $respB = $middleware->handle($reqB, $handler);
+
+    expect($calls)->toBe(2)
+        ->and($respA1->getContent())->toBe('{"call":1}')
+        ->and($respA2->getContent())->toBe('{"call":1}')
+        ->and($respB->getContent())->toBe('{"call":2}');
 });

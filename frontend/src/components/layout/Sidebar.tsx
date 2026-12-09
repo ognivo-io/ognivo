@@ -17,6 +17,7 @@ import {
   Camera,
   Package,
   KeyRound,
+  Plug,
 } from "lucide-react";
 import { User } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -361,6 +362,26 @@ export function Sidebar({
                       }`}
                     />
                     <span>{t("menuManageVpsPlans")}</span>
+                  </div>
+                </Link>
+
+                {/* Integrations Tab */}
+                <Link
+                  href="/integrations"
+                  onClick={() => handleNavClick("integrations")}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs font-semibold transition ${
+                    activeTab === "integrations"
+                      ? "bg-purple-600 text-white shadow-md shadow-purple-600/25"
+                      : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-900"
+                  }`}
+                >
+                  <div className="flex items-center space-x-3">
+                    <Plug
+                      className={`w-4 h-4 ${
+                        activeTab === "integrations" ? "text-white" : "text-purple-400"
+                      }`}
+                    />
+                    <span>{t("nav.integrations")}</span>
                   </div>
                 </Link>
 

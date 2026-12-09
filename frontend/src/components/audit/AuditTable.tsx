@@ -53,6 +53,12 @@ export function formatAuditType(type?: string | null): string {
       return "Snapshot";
     case "quotagroup":
       return "Quota Group";
+    case "servicetoken":
+    case "service_token":
+      return "Service Token";
+    case "webhookendpoint":
+    case "webhook_endpoint":
+      return "Webhook Endpoint";
     default:
       // Strip any lingering namespace or internal prefix
       return clean.replace(/^App[_\\]/, "");
@@ -307,8 +313,13 @@ export function AuditTable({
                   <td className="px-3 py-3 whitespace-nowrap">
                     {isAdmin && adminEntry ? (
                       <div>
-                        <div className="font-medium text-gray-900 dark:text-gray-200">
-                          {adminEntry.actor_label || formatAuditType(adminEntry.actor_type)}
+                        <div className="flex items-center gap-1.5 font-medium text-gray-900 dark:text-gray-200">
+                          <span>{adminEntry.actor_label || formatAuditType(adminEntry.actor_type)}</span>
+                          {adminEntry.actor_type === "system" && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                              API
+                            </span>
+                          )}
                         </div>
                         {adminEntry.actor_id && (
                           <div className="text-[10px] font-mono text-gray-400">

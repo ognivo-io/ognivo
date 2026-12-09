@@ -5,16 +5,18 @@ Mutating API integrations (such as provisioning workflows, plan changes, billing
 Currently attached endpoints:
 - `POST /api/v1/vms` (`vms.store`) — with `idempotency:redact=generated_password`
 - `POST /api/v1/vms/{vm}/plan-change` (`vms.plan-change.store`)
+- `POST /api/v1/vms/{virtualMachine}/access/password` (`vms.access.password`) — with `idempotency:redact=generated_password`
+- `POST /api/v1/external/vms`, `POST /api/v1/external/vms/{virtualMachine}/action`, `POST /api/v1/external/vms/{virtualMachine}/access/password` — scoped by `(service_token_id, key)`
 
 ---
 
-## Per-User Scoping
+## Per-Actor Scoping
 
-Idempotency keys are scoped by authenticated user (`user_id` resolved from `$request->user()`) and the `Idempotency-Key` value:
+Idempotency keys are scoped by authenticated actor (`user_id` resolved from `$request->user()`, or `service_token_id` resolved from `$request->attributes->get('service_token')`) and the `Idempotency-Key` value:
 
-- Authenticated requests look up and store records matching `(user_id, key)`. Two different users sending the same `Idempotency-Key` (even with the same or different payloads) do not collide, trigger `422`, or replay each other's responses.
-- Unauthenticated requests (requests where `$request->user()` is not an authenticated `User`) are **not stored**; the middleware passes them directly through `$next($request)` without reading or writing `idempotency_keys`.
-- Record creation is atomic against the composite unique index `idempotency_keys_user_id_key_unique` on `(user_id, key)` so concurrent duplicate requests cannot race into double execution.
+- Interactive user requests match `(user_id, key)` and external integration requests match `(service_token_id, key)`. Two different users or service tokens sending the same `Idempotency-Key` do not collide or replay each other's responses.
+- Unauthenticated requests are **not stored**; the middleware passes them directly through `$next($request)` without reading or writing `idempotency_keys`.
+- Record creation is atomic against the composite unique indexes `idempotency_keys_user_id_key_unique` and `idempotency_keys_service_token_id_key_unique` so concurrent duplicate requests cannot race into double execution.
 
 ---
 

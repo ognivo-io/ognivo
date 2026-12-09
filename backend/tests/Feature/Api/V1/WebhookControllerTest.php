@@ -96,6 +96,8 @@ test('admin can list webhook endpoints without exposing secrets', function (): v
             'data' => [
                 '*' => [
                     'id',
+                    'name',
+                    'description',
                     'url',
                     'subscribed_events',
                     'is_active',

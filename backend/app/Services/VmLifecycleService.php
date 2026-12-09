@@ -80,8 +80,9 @@ class VmLifecycleService
         ?string $osImage = null,
         ?array $cloudInit = null,
         ?VmActionDTO $dto = null,
+        bool $authorizedByServiceToken = false,
     ): void {
-        $this->handleActionRequestWithResult($vm, $action, $force, $user, $osImage, $cloudInit, $dto);
+        $this->handleActionRequestWithResult($vm, $action, $force, $user, $osImage, $cloudInit, $dto, $authorizedByServiceToken);
     }
 
     /**
@@ -99,34 +100,37 @@ class VmLifecycleService
         ?string $osImage = null,
         ?array $cloudInit = null,
         ?VmActionDTO $dto = null,
+        bool $authorizedByServiceToken = false,
     ): ?string {
         if ($dto !== null) {
             $osImage ??= $dto->osImage;
             $cloudInit ??= $dto->cloudInit;
         }
 
-        $gateResponse = Gate::forUser($user)->inspect('executeAction', $vm);
-        if ($gateResponse->denied()) {
-            $this->logger()->recordIndependent(new AuditEntry(
-                action: AuditAction::VmActionDenied,
-                outcome: AuditOutcome::Denied,
-                subject: $vm,
-                tenantUserId: $vm->user_id,
-                visibility: 'tenant',
-                context: [
-                    'action' => $action,
-                    'reason' => 'policy_denial',
-                ],
-            ));
+        if (! $authorizedByServiceToken) {
+            $gateResponse = Gate::forUser($user)->inspect('executeAction', $vm);
+            if ($gateResponse->denied()) {
+                $this->logger()->recordIndependent(new AuditEntry(
+                    action: AuditAction::VmActionDenied,
+                    outcome: AuditOutcome::Denied,
+                    subject: $vm,
+                    tenantUserId: $vm->user_id,
+                    visibility: 'tenant',
+                    context: [
+                        'action' => $action,
+                        'reason' => 'policy_denial',
+                    ],
+                ));
 
-            abort(403, $gateResponse->message() ?? 'Forbidden');
+                abort(403, $gateResponse->message() ?? 'Forbidden');
+            }
         }
 
         if (! $this->canPerformAction($vm, $action)) {
             $this->denyInvalidStateTransition($vm, $action);
         }
 
-        $isAdmin = $user !== null && $user->hasRole('admin');
+        $isAdmin = $authorizedByServiceToken || ($user !== null && $user->hasRole('admin'));
         $actualForce = ($action === 'delete') ? ($isAdmin && $force) : $force;
 
         $activePlanChange = VpsPlanChange::query()

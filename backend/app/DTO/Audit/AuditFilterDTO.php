@@ -12,6 +12,8 @@ use Illuminate\Support\Str;
  */
 final readonly class AuditFilterDTO
 {
+    public ?string $actorType;
+
     public ?int $actorId;
 
     public ?int $tenantUserId;
@@ -42,6 +44,7 @@ final readonly class AuditFilterDTO
 
     public function __construct(
         ?int $actorId = null,
+        ?string $actorType = null,
         ?int $tenantUserId = null,
         ?string $category = null,
         ?string $action = null,
@@ -57,6 +60,7 @@ final readonly class AuditFilterDTO
         ?string $ipBinary = null,
         // Optional snake_case parameter aliases for named argument construction
         ?int $actor_id = null,
+        ?string $actor_type = null,
         ?int $tenant_user_id = null,
         ?string $subject_type = null,
         ?string $subject_id = null,
@@ -64,6 +68,7 @@ final readonly class AuditFilterDTO
         ?int $per_page = null,
     ) {
         $this->actorId = $actorId ?? $actor_id;
+        $this->actorType = $actorType ?? $actor_type;
         $this->tenantUserId = $tenantUserId ?? $tenant_user_id;
         $this->category = $category;
         $this->action = $action;
@@ -107,6 +112,7 @@ final readonly class AuditFilterDTO
 
         return new self(
             actorId: Cast::intOrNull($data['actor_id'] ?? $data['actorId'] ?? null),
+            actorType: Cast::stringOrNull($data['actor_type'] ?? $data['actorType'] ?? null),
             tenantUserId: Cast::intOrNull($data['tenant_user_id'] ?? $data['tenantUserId'] ?? null),
             category: Cast::stringOrNull($data['category'] ?? null),
             action: Cast::stringOrNull($data['action'] ?? null),
@@ -129,6 +135,7 @@ final readonly class AuditFilterDTO
     {
         return array_filter([
             'actor_id' => $this->actorId,
+            'actor_type' => $this->actorType,
             'tenant_user_id' => $this->tenantUserId,
             'category' => $this->category,
             'action' => $this->action,
@@ -148,6 +155,7 @@ final readonly class AuditFilterDTO
     {
         return match ($name) {
             'actor_id' => $this->actorId,
+            'actor_type' => $this->actorType,
             'tenant_user_id' => $this->tenantUserId,
             'subject_type' => $this->subjectType,
             'subject_id' => $this->subjectId,

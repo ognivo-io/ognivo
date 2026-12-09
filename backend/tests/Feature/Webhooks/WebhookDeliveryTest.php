@@ -10,10 +10,12 @@ use App\States\Webhook\Failed;
 use App\States\Webhook\Pending;
 use App\States\Webhook\Retrying;
 use App\States\Webhook\Success;
+use App\Support\Security\WebhookUrlGuard;
 use Illuminate\Contracts\Queue\Job as QueueJobContract;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 
@@ -88,6 +90,27 @@ it('dispatches DeliverWebhookJob for matching active endpoints when a domain eve
     Queue::assertPushed(DeliverWebhookJob::class, static function (DeliverWebhookJob $job) use ($exactEndpoint): bool {
         return $job->delivery->webhook_endpoint_id === $exactEndpoint->id;
     });
+});
+
+it('encrypts webhook secrets at rest and blocks private SSRF URLs', function (): void {
+    config(['webhooks.allow_private_endpoints' => false]);
+
+    $rawSecret = 'whsec_super_secret_value_123456';
+    $endpoint = WebhookEndpoint::query()->create([
+        'name' => 'FOSSBilling Hook',
+        'url' => 'https://hooks.example.test/encrypted',
+        'secret' => $rawSecret,
+        'subscribed_events' => ['instance.created'],
+    ]);
+
+    $dbSecret = DB::table('webhook_endpoints')
+        ->where('id', $endpoint->id)
+        ->value('secret');
+
+    expect($dbSecret)->not->toBe($rawSecret)
+        ->and($endpoint->fresh()?->secret)->toBe($rawSecret)
+        ->and(WebhookUrlGuard::isAllowed('http://169.254.169.254/latest/meta-data'))->toBeFalse()
+        ->and(WebhookUrlGuard::isAllowed('https://127.0.0.1/hook'))->toBeFalse();
 });
 
 it('configures exponential backoff and retry count on DeliverWebhookJob', function (): void {

@@ -63,6 +63,8 @@ The development example (`.env.development.example`) differs from the production
 | `APP_ENV` | `production` | `production` | Runtime environment (`local` or `production`). `production` enables `app:check-production-config` on container start |
 | `APP_KEY` | *(none)* | generated | Primary AES-256-CBC key encrypting mTLS keys, host tokens, and the stored SMTP password |
 | `APP_PREVIOUS_KEYS` | *(none)* | commented out | Comma-separated previous `APP_KEY` values (full value including the `base64:` prefix) used during key rotation. Must stay set until `php artisan app:reencrypt-secrets --status` reports `0` secrets on a previous key and exits `0` |
+| `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS` | `true` | `true` | Enabled by default (`true`) for effortless setup with self-hosted, same-host, Docker, or LAN billing receivers (FOSSBilling, WHMCS). Set to `false` in hardened production environments to enforce `https://` and block SSRF to loopback, link-local, or private network addresses |
+| `WEBHOOK_TIMEOUT_SECONDS` | `10` | `10` | HTTP request timeout (seconds) for outbound webhook deliveries |
 | `APP_DEBUG` | `false` | `false` | Must be `false` in production (enforced on boot) |
 | `APP_URL` | `http://localhost` | `https://panel.example.com` | Canonical public URL of the panel. Also the default for `REVERB_ALLOWED_ORIGINS` |
 | `APP_LOCALE` | `en` | commented out (`en`) | Default locale (`en` or `bg`) for code running outside an HTTP request: queue workers (e.g. queued emails) and console commands. API responses choose the locale per request (`?lang=`, `X-Locale`, then `Accept-Language`) and fall back to `en`, independent of this value |

@@ -27,6 +27,7 @@ import vpsPlans from './vpsPlans.ts'
 import rowActions from './rowActions.ts'
 import sshKeys from './sshKeys.ts'
 import instanceAccess from './instanceAccess.ts'
+import integrations from './integrations.ts'
 
 const messages = {
   ...brandHeader,
@@ -58,6 +59,7 @@ const messages = {
   ...rowActions,
   ...sshKeys,
   ...instanceAccess,
+  ...integrations,
 }
 
 export type Messages = typeof messages

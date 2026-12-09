@@ -1,0 +1,78 @@
+# External Integration API Guide (FOSSBilling & WHMCS)
+
+Ognivo provides an isolated, stateless REST API under `/api/v1/external/*` for external billing, provisioning, and orchestration systems such as **FOSSBilling** and **WHMCS**.
+
+> [!NOTE]
+> First-party browser sessions continue to use `httpOnly` session cookies and `X-XSRF-TOKEN` exclusively. External clients authenticate with scoped `Authorization: Bearer srv_<secret>` service tokens, which cannot be used on first-party browser routes.
+
+---
+
+## 1. Creating Scoped Service Tokens
+
+1. Sign in to Ognivo as an administrator and open **Integrations** (`/integrations`).
+2. Create a dedicated **Service Token** per external system (for example, `FOSSBilling Production` and `WHMCS Billing`). Do not share one token across multiple external platforms.
+3. Assign only the required explicit [`TokenAbility`](#-tokenability-scopes) scopes (wildcard `'*'` is rejected), set an appropriate per-token rate limit (`rate_limit_per_minute`, 10–6000 req/min), and optionally set an expiration date.
+4. Copy the generated `srv_<secret>` token from the one-time reveal modal immediately — it is stored as a SHA-256 hash and cannot be retrieved again.
+
+---
+
+## 2. Authentication & Headers
+
+Send the token in the `Authorization` header on every request:
+
+```http
+Authorization: Bearer srv_<40-hex-characters>
+Accept: application/json
+Content-Type: application/json
+```
+
+For mutating provisioning, lifecycle, or password-reset requests, include an `Idempotency-Key` header (up to 128 characters, scoped per `service_token_id`):
+
+```http
+Idempotency-Key: fb-order-1042-provision
+```
+
+---
+
+## 3. `TokenAbility` Scopes
+
+| Scope | Endpoints |
+| --- | --- |
+| `plans:read` | `GET /api/v1/external/plans` |
+| `images:read` | `GET /api/v1/external/images` |
+| `hosts:read` | `GET /api/v1/external/hosts` |
+| `ips:read` | `GET /api/v1/external/ips` |
+| `users:read` | `GET /api/v1/external/users`, `GET /api/v1/external/users/{user}` |
+| `users:write` | `POST /api/v1/external/users`, `PUT /api/v1/external/users/{user}`, `POST /api/v1/external/users/{user}/status`, `DELETE /api/v1/external/users/{user}` (cannot create/modify/delete `admin` users) |
+| `vms:read` | `GET /api/v1/external/vms`, `GET /api/v1/external/vms/{virtualMachine}` |
+| `vms:provision` | `POST /api/v1/external/vms` |
+| `vms:lifecycle` | `POST /api/v1/external/vms/{virtualMachine}/action` (`start`, `stop`, `restart`, `suspend`, `delete`, `reinstall`) |
+| `vms:plan_change` | `POST /api/v1/external/vms/{virtualMachine}/plan-change` |
+| `vms:access` | `POST /api/v1/external/vms/{virtualMachine}/access/password` |
+| `snapshots:read` | `GET /api/v1/external/vms/{virtualMachine}/snapshots` |
+| `snapshots:write` | `POST /api/v1/external/vms/{virtualMachine}/snapshots`, `POST .../restore`, `DELETE .../{snapshot}` |
+| `metrics:read` | `GET /api/v1/external/vms/{virtualMachine}/metrics` |
+
+Interactive OpenAPI 3.1 documentation for these endpoints is served at `/docs/external-api` (JSON spec at `/docs/external-api.json`).
+
+---
+
+## 4. Rate Limiting & Error Handling
+
+Each `ServiceToken` has an independent per-minute rate limit (`service_tokens.rate_limit_per_minute`, default `60`).
+
+- **`401 Unauthorized`**: Missing, malformed, unknown, expired, or revoked `srv_` token.
+- **`403 Forbidden`**: Authenticated token lacks the required `TokenAbility` scope, or attempted to mutate an `admin` account.
+- **`422 Unprocessable Entity`**: Validation failed or `Idempotency-Key` payload mismatch.
+- **`429 Too Many Requests`**: Per-token rate limit exceeded. Respect the `Retry-After` response header before retrying.
+
+---
+
+## 5. Outbound Webhooks
+
+To receive asynchronous lifecycle notifications (such as `instance.created`, `instance.deleted`, or `vps.plan_change.completed`), register an outbound webhook endpoint under `/integrations` -> **Outbound Webhooks**:
+
+- Webhook signing secrets (`webhook_endpoints.secret`) are encrypted at rest and are completely separate from API `ServiceToken` credentials.
+- Every delivery includes `X-Ognivo-Event`, `X-Ognivo-Delivery`, `X-Ognivo-Timestamp`, and `X-Ognivo-Signature: sha256=<hex>`.
+- Always verify `X-Ognivo-Signature` against the exact raw HTTP request body bytes using constant-time comparison (`hash_equals` / `hmac.compare_digest` / `crypto.timingSafeEqual`).
+- By default, `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS` is `true` so self-hosted, same-host, Docker, and LAN billing receivers (FOSSBilling, WHMCS) work out of the box without extra configuration. In hardened production environments where all webhook receivers are public internet endpoints, explicitly set `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS=false` to enforce `https://` and block loopback, link-local, and private network addresses (`WebhookUrlGuard`).

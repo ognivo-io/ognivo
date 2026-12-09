@@ -27,7 +27,8 @@ export type TabType =
   | "activity"
   | "audit"
   | "nodes"
-  | "adminPlans";
+  | "adminPlans"
+  | "integrations";
 
 export function resolveTabFromPathname(
   pathname: string,
@@ -52,6 +53,8 @@ export function resolveTabFromPathname(
       return isAdmin ? "nodes" : "vms";
     case "/admin/plans":
       return isAdmin ? "adminPlans" : "plans";
+    case "/integrations":
+      return isAdmin ? "integrations" : "vms";
     case "/instances":
     case "/workloads":
     case "/workload":
@@ -223,6 +226,7 @@ export function useDashboardNavigation({
         audit: "/audit",
         nodes: "/nodes",
         adminPlans: "/admin/plans",
+        integrations: "/integrations",
       };
       if (pathMap[tab]) {
         router.push(pathMap[tab]);

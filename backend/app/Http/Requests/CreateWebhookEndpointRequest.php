@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Requests;
 
+use App\Support\Cast;
+use App\Support\Security\WebhookUrlGuard;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -22,7 +25,19 @@ final class CreateWebhookEndpointRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'url' => ['required', 'url', 'max:500'],
+            'name' => ['nullable', 'string', 'max:100'],
+            'description' => ['nullable', 'string', 'max:500'],
+            'url' => [
+                'required',
+                'url',
+                'max:500',
+                static function (string $attribute, mixed $value, Closure $fail): void {
+                    $error = WebhookUrlGuard::validate(Cast::string($value));
+                    if ($error !== null) {
+                        $fail($error);
+                    }
+                },
+            ],
             'subscribed_events' => ['required', 'array', 'min:1'],
             'subscribed_events.*' => ['required', 'string', 'max:100'],
         ];

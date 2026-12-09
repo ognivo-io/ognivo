@@ -133,6 +133,7 @@ Namespace: `App\Events\Access\`
 | --- | --- | --- |
 | `access.user_role_assigned` | `UserRoleAssigned` | `user_id` (`int`), `role` (`string`) |
 | `access.service_token_created` | `ServiceTokenCreated` | `token_id` (`int`), `name` (`string`), `abilities` (`array<int, string>`) |
+| `access.service_token_revoked` | `ServiceTokenRevoked` | `token_id` (`int`), `name` (`string`), `token_prefix` (`string\|null`), `revoked_by_user_id` (`int\|null`) |
 | `system.maintenance_window_scheduled` | `MaintenanceWindowScheduled` | `title` (`string`), `starts_at` (`string`), `ends_at` (`string`) |
 
 > **Note:** `MaintenanceWindowScheduled` resides in the `App\Events\Access` namespace while returning `"system.maintenance_window_scheduled"` from `getEventName()`. Always filter webhooks and listeners by `getEventName()` or the class FQCN.

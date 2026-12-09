@@ -60,7 +60,7 @@ It is an open-source alternative to hosting panels such as SolusVM and Virtualiz
 | VPS Plans & Plan Changes  | Versioned VPS plan catalog (`draft` / `published` / `archived`, immutable versions), online upgrades/downgrades, network speed limits, reconciliation                           | Alpha        |
 | Audit log                 | Separate audit DB connection, `INSERT`/`SELECT`-only grants in production, SHA-256 hash chain with HMAC seals, PII pseudonymisation                                             | Alpha        |
 | Real-time UI              | Laravel Reverb WebSockets, drift detection, English and Bulgarian UI, light/dark/system themes                                                                                  | Alpha        |
-| Extensions & Integrations | 17 stable domain events, plus 14 experimental VPS plan events, pluggable service contracts (DNS, billing, notification, backup), webhooks with HMAC-SHA256, service tokens, UI slot/nav registry, and idempotency keys | Alpha        |
+| Extensions & Integrations | 17 stable domain events, plus 14 experimental VPS plan events, pluggable service contracts (DNS, billing, notification, backup), webhooks with HMAC-SHA256 & SSRF guard, scoped `srv_` service tokens & `/api/v1/external/*` API for FOSSBilling/WHMCS, UI slot/nav registry, and idempotency keys | Alpha        |
 | LXD driver                | Best-effort compatibility, see [Supported versions](#supported-versions)                                                                                                        | Experimental |
 
 Details for each area live in [`docs/`](docs/README.md).

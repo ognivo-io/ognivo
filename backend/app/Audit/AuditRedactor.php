@@ -34,6 +34,11 @@ final class AuditRedactor
         'ticket',
         'api_key',
         'cookie',
+        'plain_text_token',
+        'bearer_token',
+        'signing_secret',
+        'webhook_secret',
+        'token_hash',
     ];
 
     /**
@@ -96,9 +101,10 @@ final class AuditRedactor
                 }
                 $result[$keyStr] = self::cleanRecursive($subArray, $hiddenKeys);
             } elseif (is_string($value)) {
-                $result[$keyStr] = mb_strlen($value) > self::MAX_STRING_LENGTH
-                    ? mb_substr($value, 0, self::MAX_STRING_LENGTH)
-                    : $value;
+                $scrubbed = preg_replace('/\bsrv_[A-Za-z0-9._\-]+/', '[REDACTED]', $value) ?? $value;
+                $result[$keyStr] = mb_strlen($scrubbed) > self::MAX_STRING_LENGTH
+                    ? mb_substr($scrubbed, 0, self::MAX_STRING_LENGTH)
+                    : $scrubbed;
             } else {
                 $result[$keyStr] = $value;
             }
