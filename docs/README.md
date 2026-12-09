@@ -42,6 +42,7 @@ Welcome to the **Ognivo** technical documentation. All guides are organized into
 - **[Service Contracts](extensions/service-contracts.md)** - Core extension interfaces (`DnsProviderInterface`, `NotificationChannelInterface`, `BillingProviderInterface`, `BackupTargetInterface`) plus `@experimental` `VpsPlanChangeAuthorizerInterface` and `VpsProvisioningAuthorizerInterface` authorizer contracts and container binding.
 - **[Frontend Slots & Theming](extensions/frontend-slots.md)** - UI slot registry (`slotRegistry.ts`, including `@experimental` `vps.plan.card` and `vps.plan.change.preview` slots), navigation registry, and theme token customizations.
 - **[Webhooks & Service Tokens](extensions/webhooks-and-tokens.md)** - HMAC-SHA256 webhook delivery, retry policies, and `srv_` service tokens with scoped abilities and system audit logging.
+- **[External Integration API (FOSSBilling & WHMCS)](integrations/external-api.md)** - Scoped Bearer `ServiceToken` authentication, `/api/v1/external/*` endpoints, `TokenAbility` scopes, per-token rate limits, and `/docs/external-api`.
 - **[Idempotency Engine](extensions/idempotency.md)** - `Idempotency-Key` header, request fingerprinting, atomic locks, and replay responses.
 - **[Stability Policy](extensions/stability-policy.md)** - SemVer contract freeze from 1.0.0, deprecation cycle, and breaking change guarantees.
 
