@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Audit\AuditRedactor;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CreateWebhookEndpointRequest;
+use App\Http\Requests\UpdateWebhookEndpointRequest;
 use App\Jobs\DeliverWebhookJob;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
@@ -19,12 +22,13 @@ use Illuminate\Support\Facades\DB;
 use Spatie\RouteAttributes\Attributes\Delete;
 use Spatie\RouteAttributes\Attributes\Get;
 use Spatie\RouteAttributes\Attributes\Middleware;
+use Spatie\RouteAttributes\Attributes\Patch;
 use Spatie\RouteAttributes\Attributes\Post;
 use Spatie\RouteAttributes\Attributes\Prefix;
 use Spatie\RouteAttributes\Attributes\WhereNumber;
 
 /**
- * Controller managing administrative CRUD, delivery history, and test pings for webhook endpoints.
+ * Controller managing administrative CRUD, delivery history, secret rotation, and test pings for webhook endpoints.
  */
 #[Prefix('webhooks')]
 #[Middleware(['auth:sanctum', 'active', 'admin'])]
@@ -43,6 +47,8 @@ final class WebhookController extends Controller
         $endpoints = WebhookEndpoint::query()
             ->select([
                 'id',
+                'name',
+                'description',
                 'url',
                 'subscribed_events',
                 'is_active',
@@ -67,6 +73,8 @@ final class WebhookController extends Controller
         /** @var array<string, mixed> $validated */
         $validated = $request->validated();
 
+        $name = Cast::stringOrNull($validated['name'] ?? null);
+        $description = Cast::stringOrNull($validated['description'] ?? null);
         $url = trim(Cast::string($validated['url'] ?? ''));
 
         /** @var list<string> $subscribedEvents */
@@ -81,20 +89,23 @@ final class WebhookController extends Controller
         $secret = bin2hex(random_bytes(32));
 
         /** @var WebhookEndpoint $endpoint */
-        $endpoint = DB::transaction(function () use ($url, $secret, $subscribedEvents): WebhookEndpoint {
+        $endpoint = DB::transaction(function () use ($name, $description, $url, $secret, $subscribedEvents): WebhookEndpoint {
             /** @var WebhookEndpoint $created */
             $created = WebhookEndpoint::query()->create([
+                'name' => $name,
+                'description' => $description,
                 'url' => $url,
                 'secret' => $secret,
                 'subscribed_events' => $subscribedEvents,
             ]);
 
             $this->auditLogger->record(new AuditEntry(
-                action: 'webhook.created',
+                action: AuditAction::WebhookCreated,
                 outcome: AuditOutcome::Success,
                 subject: $created,
                 visibility: 'admin',
                 context: [
+                    'name' => $created->name,
                     'url' => $created->url,
                     'subscribed_events' => $created->subscribed_events,
                 ],
@@ -106,7 +117,108 @@ final class WebhookController extends Controller
         return response()->json([
             'data' => $endpoint,
             'secret' => $secret,
-        ], 201);
+        ], 201)->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * Update an existing webhook endpoint's metadata, URL, subscribed events, or active state.
+     */
+    #[Patch('{id}', name: 'webhooks.update')]
+    #[WhereNumber('id')]
+    public function update(UpdateWebhookEndpointRequest $request, int $id): JsonResponse
+    {
+        /** @var WebhookEndpoint $endpoint */
+        $endpoint = WebhookEndpoint::query()->findOrFail($id);
+
+        /** @var array<string, mixed> $validated */
+        $validated = $request->validated();
+        $before = [
+            'name' => $endpoint->name,
+            'description' => $endpoint->description,
+            'url' => $endpoint->url,
+            'subscribed_events' => $endpoint->subscribed_events,
+            'is_active' => $endpoint->is_active,
+        ];
+
+        DB::transaction(function () use ($endpoint, $validated, $before): void {
+            if (array_key_exists('name', $validated)) {
+                $endpoint->name = Cast::stringOrNull($validated['name']);
+            }
+            if (array_key_exists('description', $validated)) {
+                $endpoint->description = Cast::stringOrNull($validated['description']);
+            }
+            if (array_key_exists('url', $validated)) {
+                $endpoint->url = trim(Cast::string($validated['url']));
+            }
+            if (array_key_exists('subscribed_events', $validated) && is_array($validated['subscribed_events'])) {
+                $events = [];
+                foreach ($validated['subscribed_events'] as $event) {
+                    $events[] = trim(Cast::string($event));
+                }
+                $endpoint->subscribed_events = $events;
+            }
+            if (array_key_exists('is_active', $validated)) {
+                $endpoint->is_active = (bool) $validated['is_active'];
+            }
+
+            $endpoint->save();
+
+            $after = [
+                'name' => $endpoint->name,
+                'description' => $endpoint->description,
+                'url' => $endpoint->url,
+                'subscribed_events' => $endpoint->subscribed_events,
+                'is_active' => $endpoint->is_active,
+            ];
+
+            $this->auditLogger->record(new AuditEntry(
+                action: AuditAction::WebhookUpdated,
+                outcome: AuditOutcome::Success,
+                subject: $endpoint,
+                visibility: 'admin',
+                context: [
+                    'url' => $endpoint->url,
+                    'changes' => AuditRedactor::diff($before, $after),
+                ],
+            ));
+        });
+
+        return response()->json([
+            'data' => $endpoint->fresh(),
+        ]);
+    }
+
+    /**
+     * Rotate the signing secret for a webhook endpoint and return the new plain-text secret once.
+     */
+    #[Post('{id}/rotate-secret', name: 'webhooks.rotate_secret')]
+    #[WhereNumber('id')]
+    public function rotateSecret(int $id): JsonResponse
+    {
+        /** @var WebhookEndpoint $endpoint */
+        $endpoint = WebhookEndpoint::query()->findOrFail($id);
+        $newSecret = bin2hex(random_bytes(32));
+
+        DB::transaction(function () use ($endpoint, $newSecret): void {
+            $endpoint->secret = $newSecret;
+            $endpoint->save();
+
+            $this->auditLogger->record(new AuditEntry(
+                action: AuditAction::WebhookSecretRotated,
+                outcome: AuditOutcome::Success,
+                subject: $endpoint,
+                visibility: 'admin',
+                context: [
+                    'name' => $endpoint->name,
+                    'url' => $endpoint->url,
+                ],
+            ));
+        });
+
+        return response()->json([
+            'data' => $endpoint->fresh(),
+            'secret' => $newSecret,
+        ])->header('Cache-Control', 'no-store');
     }
 
     /**
@@ -123,7 +235,7 @@ final class WebhookController extends Controller
             $endpoint->delete();
 
             $this->auditLogger->record(new AuditEntry(
-                action: 'webhook.deleted',
+                action: AuditAction::WebhookDeleted,
                 outcome: AuditOutcome::Success,
                 subject: $endpoint,
                 visibility: 'admin',
@@ -196,6 +308,17 @@ final class WebhookController extends Controller
         ]);
 
         DeliverWebhookJob::dispatch($delivery);
+
+        $this->auditLogger->record(new AuditEntry(
+            action: AuditAction::WebhookTestDispatched,
+            outcome: AuditOutcome::Success,
+            subject: $endpoint,
+            visibility: 'admin',
+            context: [
+                'url' => $endpoint->url,
+                'delivery_id' => $delivery->id,
+            ],
+        ));
 
         return response()->json([
             'message' => 'Test webhook queued successfully.',

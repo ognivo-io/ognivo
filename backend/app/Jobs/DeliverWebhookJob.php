@@ -9,6 +9,8 @@ use App\Models\WebhookDelivery;
 use App\States\Webhook\Failed;
 use App\States\Webhook\Retrying;
 use App\States\Webhook\Success;
+use App\Support\Cast;
+use App\Support\Security\WebhookUrlGuard;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -66,15 +68,30 @@ final class DeliverWebhookJob implements ShouldQueue
         $body = json_encode($this->delivery->payload, JSON_THROW_ON_ERROR);
         $signature = 'sha256='.$endpoint->signPayload($body);
 
+        if (! WebhookUrlGuard::isAllowed($endpoint->url)) {
+            $this->recordFailure(
+                responseStatus: null,
+                responseBody: 'Blocked webhook delivery to disallowed or private endpoint URL.',
+                attempt: $attempt,
+                durationMs: 0,
+            );
+            $endpoint->increment('failure_count');
+
+            return;
+        }
+
         $startNs = (float) hrtime(true);
+        $timeoutSeconds = max(1, Cast::int(config('webhooks.timeout_seconds', 10), 10));
 
         try {
             /** @var Response $response */
-            $response = Http::timeout(10)
+            $response = Http::timeout($timeoutSeconds)
+                ->withoutRedirecting()
                 ->withHeaders([
                     'Content-Type' => 'application/json',
                     'X-Ognivo-Event' => $this->delivery->event_name,
                     'X-Ognivo-Signature' => $signature,
+                    'X-Ognivo-Timestamp' => (string) now()->timestamp,
                     'X-Ognivo-Delivery' => (string) $this->delivery->id,
                 ])
                 ->withBody($body, 'application/json')

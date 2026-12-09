@@ -14,6 +14,8 @@ use Override;
  * Model representing a configured external webhook endpoint.
  *
  * @property int $id
+ * @property string|null $name
+ * @property string|null $description
  * @property string $url
  * @property string $secret
  * @property list<string> $subscribed_events
@@ -41,6 +43,8 @@ final class WebhookEndpoint extends Model
      * @var list<string>
      */
     protected $fillable = [
+        'name',
+        'description',
         'url',
         'secret',
         'subscribed_events',
@@ -66,6 +70,7 @@ final class WebhookEndpoint extends Model
     protected function casts(): array
     {
         return [
+            'secret' => 'encrypted',
             'subscribed_events' => 'array',
             'is_active' => 'boolean',
             'failure_count' => 'integer',

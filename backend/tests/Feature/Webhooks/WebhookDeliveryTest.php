@@ -90,6 +90,27 @@ it('dispatches DeliverWebhookJob for matching active endpoints when a domain eve
     });
 });
 
+it('encrypts webhook secrets at rest and blocks private SSRF URLs', function (): void {
+    config(['webhooks.allow_private_endpoints' => false]);
+
+    $rawSecret = 'whsec_super_secret_value_123456';
+    $endpoint = WebhookEndpoint::query()->create([
+        'name' => 'FOSSBilling Hook',
+        'url' => 'https://hooks.example.test/encrypted',
+        'secret' => $rawSecret,
+        'subscribed_events' => ['instance.created'],
+    ]);
+
+    $dbSecret = Illuminate\Support\Facades\DB::table('webhook_endpoints')
+        ->where('id', $endpoint->id)
+        ->value('secret');
+
+    expect($dbSecret)->not->toBe($rawSecret)
+        ->and($endpoint->fresh()?->secret)->toBe($rawSecret)
+        ->and(\App\Support\Security\WebhookUrlGuard::isAllowed('http://169.254.169.254/latest/meta-data'))->toBeFalse()
+        ->and(\App\Support\Security\WebhookUrlGuard::isAllowed('https://127.0.0.1/hook'))->toBeFalse();
+});
+
 it('configures exponential backoff and retry count on DeliverWebhookJob', function (): void {
     $endpoint = WebhookEndpoint::query()->create([
         'url' => 'https://hooks.example.test/config',
