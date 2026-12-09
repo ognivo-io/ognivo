@@ -13,6 +13,7 @@ use Override;
  *
  * @property int $id
  * @property int|null $user_id
+ * @property int|null $service_token_id
  * @property string $key
  * @property string $request_hash
  * @property int|null $response_status
@@ -33,6 +34,7 @@ final class IdempotencyKey extends Model
      */
     protected $fillable = [
         'user_id',
+        'service_token_id',
         'key',
         'request_hash',
         'response_status',
@@ -53,6 +55,7 @@ final class IdempotencyKey extends Model
     {
         return [
             'user_id' => 'integer',
+            'service_token_id' => 'integer',
             'response_status' => 'integer',
             'response_headers' => 'array',
             'secrets_redacted' => 'boolean',
