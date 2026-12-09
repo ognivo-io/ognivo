@@ -16,6 +16,7 @@ import { imagesApi } from "./images";
 import { auditApi } from "./audit";
 import { vpsPlansApi } from "./vpsPlans";
 import { sshKeysApi } from "./sshKeys";
+import { integrationsApi } from "./integrations";
 
 export * from "./types";
 export * from "./client";
@@ -30,6 +31,7 @@ export * from "./images";
 export * from "./audit";
 export * from "./vpsPlans";
 export * from "./sshKeys";
+export * from "./integrations";
 
 /**
  * Global API Client object maintaining complete backward compatibility.
@@ -46,4 +48,5 @@ export const api = {
   ...auditApi,
   ...vpsPlansApi,
   ...sshKeysApi,
+  ...integrationsApi,
 };

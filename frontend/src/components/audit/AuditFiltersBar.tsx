@@ -20,6 +20,8 @@ const CATEGORIES = [
   { value: "console", label: "Console" },
   { value: "impersonation", label: "Impersonation" },
   { value: "audit", label: "Audit" },
+  { value: "service_token", label: "Service Token" },
+  { value: "webhook", label: "Webhook" },
 ];
 
 const OUTCOMES = [
@@ -51,6 +53,7 @@ export function AuditFiltersBar({
     !!filters.outcome ||
     !!filters.from ||
     !!filters.to ||
+    !!filters.actor_type ||
     !!filters.actor_id ||
     !!filters.tenant_user_id ||
     !!filters.ip ||
@@ -207,9 +210,29 @@ export function AuditFiltersBar({
         </div>
       </div>
 
-      {/* Admin Expanded Filters (Actor Search, Tenant Search, IP) */}
+      {/* Admin Expanded Filters (Actor Type, Actor Search, Tenant Search, IP) */}
       {isAdmin && expanded && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-gray-100 dark:border-gray-800/60 animate-fadeIn">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-gray-100 dark:border-gray-800/60 animate-fadeIn">
+          {/* Actor Type Filter */}
+          <div>
+            <label className="block text-[11px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider mb-1">
+              {t("integrations.auditActorType")}
+            </label>
+            <div className="relative">
+              <select
+                value={filters.actor_type || ""}
+                onChange={(e) => handleChange("actor_type", e.target.value)}
+                className="w-full pl-3 pr-8 py-2 bg-gray-50 dark:bg-gray-900/60 border border-gray-200 dark:border-gray-700/80 rounded-xl text-xs text-gray-900 dark:text-gray-100 font-medium focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition appearance-none"
+              >
+                <option value="">{t("integrations.auditActorTypeAll")}</option>
+                <option value="user">{t("integrations.auditActorTypeUser")}</option>
+                <option value="system">{t("integrations.auditActorTypeSystem")}</option>
+                <option value="console_proxy">{t("integrations.auditActorTypeProxy")}</option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          </div>
+
           {/* Actor User Search */}
           <div>
             <label className="block text-[11px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider mb-1">
