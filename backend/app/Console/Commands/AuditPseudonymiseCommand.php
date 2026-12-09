@@ -49,7 +49,10 @@ final class AuditPseudonymiseCommand extends Command
         /** @var Collection<int, AuditLog> $rows */
         $rows = AuditLog::on($maintConn)
             ->where(function (Builder $q) use ($userId): void {
-                $q->where('actor_id', $userId)
+                $q->where(function (Builder $aq) use ($userId): void {
+                    $aq->where('actor_type', 'user')
+                        ->where('actor_id', $userId);
+                })
                     ->orWhere('tenant_user_id', $userId)
                     ->orWhere(function (Builder $sq) use ($userId): void {
                         $sq->whereIn('subject_type', ['user', 'App\\Models\\User'])

@@ -93,6 +93,18 @@ $actions = [
     'instance.access.sshd_installed' => 'Инсталиран OpenSSH сървър в инстанцията',
     'instance.access.password_reset' => 'Сменена парола на инстанция',
     'instance.access.ssh_keys_changed' => 'Обновени SSH ключове на инстанция',
+
+    'service_token.created' => 'Създаден API сервизен токен',
+    'service_token.updated' => 'Обновен API сервизен токен',
+    'service_token.revoked' => 'Отнет API сервизен токен',
+    'service_token.auth_failed' => 'Неуспешна автентикация с API сервизен токен',
+    'service_token.ability_denied' => 'Отказано право на API сервизен токен',
+
+    'webhook.created' => 'Създаден webhook endpoint',
+    'webhook.updated' => 'Обновен webhook endpoint',
+    'webhook.deleted' => 'Изтрит webhook endpoint',
+    'webhook.secret_rotated' => 'Подменен секретен ключ на webhook',
+    'webhook.test_dispatched' => 'Изпратена тестова webhook доставка',
 ];
 
 $nested = [];

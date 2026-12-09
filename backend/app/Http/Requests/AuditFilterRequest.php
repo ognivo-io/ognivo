@@ -25,6 +25,7 @@ final class AuditFilterRequest extends FormRequest
     {
         return [
             'actor_id' => ['nullable', 'integer'],
+            'actor_type' => ['nullable', 'string', 'max:50'],
             'tenant_user_id' => ['nullable', 'integer'],
             'category' => ['nullable', 'string', 'max:50'],
             'action' => ['nullable', 'string', 'max:100'],

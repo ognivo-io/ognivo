@@ -93,6 +93,18 @@ $actions = [
     'instance.access.sshd_installed' => 'OpenSSH server installed inside instance',
     'instance.access.password_reset' => 'Instance password reset',
     'instance.access.ssh_keys_changed' => 'Instance SSH keys updated',
+
+    'service_token.created' => 'API service token created',
+    'service_token.updated' => 'API service token updated',
+    'service_token.revoked' => 'API service token revoked',
+    'service_token.auth_failed' => 'API service token authentication failed',
+    'service_token.ability_denied' => 'API service token permission denied',
+
+    'webhook.created' => 'Outbound webhook endpoint created',
+    'webhook.updated' => 'Outbound webhook endpoint updated',
+    'webhook.deleted' => 'Outbound webhook endpoint deleted',
+    'webhook.secret_rotated' => 'Webhook signing secret rotated',
+    'webhook.test_dispatched' => 'Test webhook delivery dispatched',
 ];
 
 $nested = [];

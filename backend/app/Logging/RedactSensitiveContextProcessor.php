@@ -48,9 +48,13 @@ final class RedactSensitiveContextProcessor implements ProcessorInterface
                 continue;
             }
 
-            $result[$key] = is_array($value)
-                ? $this->scrubArray($value)
-                : $value;
+            if (is_array($value)) {
+                $result[$key] = $this->scrubArray($value);
+            } elseif (is_string($value)) {
+                $result[$key] = preg_replace('/\bsrv_[A-Za-z0-9._\-]+/', '[REDACTED]', $value) ?? $value;
+            } else {
+                $result[$key] = $value;
+            }
         }
 
         return $result;

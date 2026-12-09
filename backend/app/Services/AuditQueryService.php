@@ -41,7 +41,11 @@ final class AuditQueryService
             $query->where('visibility', $forcedVisibility);
         }
 
-        // Actor ID filter
+        // Actor type and ID filters
+        if ($filters->actorType !== null && $filters->actorType !== '') {
+            $query->where('actor_type', $filters->actorType);
+        }
+
         if ($filters->actorId !== null) {
             $query->where('actor_id', $filters->actorId);
         }

@@ -110,6 +110,20 @@ enum AuditAction: string
     case InstanceAccessPasswordReset = 'instance.access.password_reset';
     case InstanceAccessSshKeysChanged = 'instance.access.ssh_keys_changed';
 
+    // Service Tokens
+    case ServiceTokenCreated = 'service_token.created';
+    case ServiceTokenUpdated = 'service_token.updated';
+    case ServiceTokenRevoked = 'service_token.revoked';
+    case ServiceTokenAuthFailed = 'service_token.auth_failed';
+    case ServiceTokenAbilityDenied = 'service_token.ability_denied';
+
+    // Webhooks
+    case WebhookCreated = 'webhook.created';
+    case WebhookUpdated = 'webhook.updated';
+    case WebhookDeleted = 'webhook.deleted';
+    case WebhookSecretRotated = 'webhook.secret_rotated';
+    case WebhookTestDispatched = 'webhook.test_dispatched';
+
     /**
      * Get the translation key for the action.
      */
