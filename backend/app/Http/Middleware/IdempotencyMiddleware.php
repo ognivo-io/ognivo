@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Models\IdempotencyKey;
+use App\Models\ServiceToken;
 use App\Models\User;
 use App\Support\Cast;
 use Closure;
@@ -57,15 +58,22 @@ final class IdempotencyMiddleware
         }
 
         $user = $request->user();
-        if (! ($user instanceof User) || ! $user->exists) {
+        $serviceToken = $request->attributes->get('service_token');
+
+        if ($user instanceof User && $user->exists) {
+            $ownerColumn = 'user_id';
+            $ownerId = Cast::int($user->id);
+        } elseif ($serviceToken instanceof ServiceToken && $serviceToken->exists) {
+            $ownerColumn = 'service_token_id';
+            $ownerId = Cast::int($serviceToken->id);
+        } else {
             return $next($request);
         }
 
-        $userId = Cast::int($user->id);
         $redactedFields = $this->parseRedactedFields($options);
         $checksum = $this->computeRequestChecksum($request);
 
-        $acquired = $this->acquireOrResolveRecord($userId, $idempotencyKey, $checksum);
+        $acquired = $this->acquireOrResolveRecord($ownerColumn, $ownerId, $idempotencyKey, $checksum);
         if ($acquired instanceof Response) {
             return $acquired;
         }
@@ -217,12 +225,13 @@ final class IdempotencyMiddleware
      * Atomically acquire an idempotency record for execution or resolve an existing conflict/mismatch/replay response.
      */
     private function acquireOrResolveRecord(
-        int $userId,
+        string $ownerColumn,
+        int $ownerId,
         string $idempotencyKey,
         string $checksum
     ): IdempotencyKey|Response {
         IdempotencyKey::query()
-            ->where('user_id', $userId)
+            ->where($ownerColumn, $ownerId)
             ->where(['key' => $idempotencyKey])
             ->where('expires_at', '<=', now())
             ->delete();
@@ -230,7 +239,7 @@ final class IdempotencyMiddleware
         for ($attempt = 0; $attempt < 2; $attempt++) {
             try {
                 return IdempotencyKey::query()->create([
-                    'user_id' => $userId,
+                    $ownerColumn => $ownerId,
                     'key' => $idempotencyKey,
                     'request_hash' => $checksum,
                     'secrets_redacted' => false,
@@ -243,7 +252,7 @@ final class IdempotencyMiddleware
                 }
 
                 $existing = IdempotencyKey::query()
-                    ->where('user_id', $userId)
+                    ->where($ownerColumn, $ownerId)
                     ->where(['key' => $idempotencyKey])
                     ->first();
 

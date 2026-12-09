@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Middleware\AuthenticateServiceToken;
 use App\Http\Middleware\EnforceSessionLifetimes;
+use App\Http\Middleware\EnsureServiceTokenAbility;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\ForbidImpersonationActions;
@@ -13,6 +15,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 
@@ -57,11 +60,14 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(SubstituteBindings::class, EnforceSessionLifetimes::class);
         $middleware->prependToPriorityList(SubstituteBindings::class, SetImpersonationContext::class);
         $middleware->prependToPriorityList(SubstituteBindings::class, SetAuditContext::class);
+        $middleware->prependToPriorityList(ThrottleRequests::class, AuthenticateServiceToken::class);
         $middleware->alias([
             'admin' => EnsureUserIsAdmin::class,
             'active' => EnsureUserIsActive::class,
             'impersonation' => SetImpersonationContext::class,
             'idempotency' => IdempotencyMiddleware::class,
+            'service_token' => AuthenticateServiceToken::class,
+            'token.ability' => EnsureServiceTokenAbility::class,
         ]);
     })
     ->withBindings([

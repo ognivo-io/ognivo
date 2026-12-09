@@ -12,6 +12,7 @@ use App\Listeners\AuditLockoutListener;
 use App\Listeners\HostStateChangedListener;
 use App\Listeners\SnapshotStateChangedListener;
 use App\Listeners\VmStateChangedListener;
+use App\Models\ServiceToken;
 use App\Models\SshKey;
 use App\Models\SystemSetting;
 use App\Models\User;
@@ -164,8 +165,13 @@ final class AppServiceProvider extends ServiceProvider
             $maxAttempts = Cast::int(config('app.rate_limits.vm_actions', 10), 10);
             $decayMinutes = Cast::int(config('app.rate_limits.vm_actions_decay_minutes', 1), 1);
 
-            // Isolate rate limiting per tenant ID (or IP address fallback)
-            $key = $user !== null ? 'user:'.$user->id : 'ip:'.$request->ip();
+            // Isolate rate limiting per tenant ID, service token ID, or IP fallback
+            $serviceToken = $request->attributes->get('service_token');
+            $key = match (true) {
+                $user !== null => 'user:'.$user->id,
+                $serviceToken instanceof ServiceToken => 'service_token:'.$serviceToken->id,
+                default => 'ip:'.$request->ip(),
+            };
 
             return Limit::perMinutes($decayMinutes, $maxAttempts)
                 ->by($key)
@@ -200,8 +206,13 @@ final class AppServiceProvider extends ServiceProvider
         RateLimiter::for('vm-metrics', static function (Request $request): Limit {
             /** @var User|null $user */
             $user = $request->user();
+            $serviceToken = $request->attributes->get('service_token');
             $maxAttempts = max(1, Cast::int(config('metrics.rate_limit_per_minute', 60), 60));
-            $key = $user !== null ? 'metrics:user:'.$user->id : 'metrics:ip:'.Cast::string($request->ip());
+            $key = match (true) {
+                $user !== null => 'metrics:user:'.$user->id,
+                $serviceToken instanceof ServiceToken => 'metrics:service_token:'.$serviceToken->id,
+                default => 'metrics:ip:'.Cast::string($request->ip()),
+            };
 
             return Limit::perMinute($maxAttempts)
                 ->by($key)
@@ -225,9 +236,12 @@ final class AppServiceProvider extends ServiceProvider
             }
 
             $maxAttempts = max(1, Cast::int(config('app.rate_limits.plan_change_preview', 30), 30));
-            $key = $user !== null
-                ? 'plan-change-preview:user:'.$user->id
-                : 'plan-change-preview:ip:'.Cast::string($request->ip());
+            $serviceToken = $request->attributes->get('service_token');
+            $key = match (true) {
+                $user !== null => 'plan-change-preview:user:'.$user->id,
+                $serviceToken instanceof ServiceToken => 'plan-change-preview:service_token:'.$serviceToken->id,
+                default => 'plan-change-preview:ip:'.Cast::string($request->ip()),
+            };
 
             return Limit::perMinute($maxAttempts)
                 ->by($key)
@@ -236,6 +250,28 @@ final class AppServiceProvider extends ServiceProvider
 
                     return response()->json([
                         'message' => __('messages.vm.rate_limit_exceeded', ['seconds' => $retryAfter]),
+                        'retry_after' => $retryAfter,
+                    ], 429, $headers);
+                });
+        });
+
+        // Configure per-token rate limiter for external ServiceToken API requests
+        RateLimiter::for('service-token-api', static function (Request $request): Limit {
+            $serviceToken = $request->attributes->get('service_token');
+            $maxAttempts = $serviceToken instanceof ServiceToken
+                ? max(1, $serviceToken->rate_limit_per_minute)
+                : 60;
+            $key = $serviceToken instanceof ServiceToken
+                ? 'service_token:'.$serviceToken->id
+                : 'service_token:ip:'.Cast::string($request->ip());
+
+            return Limit::perMinute($maxAttempts)
+                ->by($key)
+                ->response(static function (Request $request, array $headers): JsonResponse {
+                    $retryAfter = Cast::int($headers['Retry-After'] ?? 60, 60);
+
+                    return response()->json([
+                        'message' => 'Service token rate limit exceeded.',
                         'retry_after' => $retryAfter,
                     ], 429, $headers);
                 });

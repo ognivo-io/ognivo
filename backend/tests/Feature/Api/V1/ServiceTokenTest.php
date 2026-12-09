@@ -2,10 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Audit\AuditAction;
 use App\Audit\AuditOutcome;
+use App\Enums\Auth\TokenAbility;
+use App\Events\Access\ServiceTokenCreated;
+use App\Events\Access\ServiceTokenRevoked;
 use App\Models\ServiceToken;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
 use Tests\Feature\AuditAssertionTrait;
@@ -58,12 +63,12 @@ test('non-admin users receive 403 for service token endpoints', function (): voi
 test('admin can list service tokens without exposing token_hash', function (): void {
     $first = ServiceToken::factory()->create([
         'name' => 'backup-daemon',
-        'abilities' => ['vms:read', 'snapshots:create'],
+        'abilities' => [TokenAbility::VmsRead->value, TokenAbility::SnapshotsWrite->value],
         'created_by_user_id' => $this->admin->id,
     ]);
     $second = ServiceToken::factory()->create([
         'name' => 'metrics-scraper',
-        'abilities' => ['metrics:read'],
+        'abilities' => [TokenAbility::MetricsRead->value],
         'expires_at' => Carbon::now()->addDays(7),
         'created_by_user_id' => $this->admin->id,
     ]);
@@ -79,11 +84,17 @@ test('admin can list service tokens without exposing token_hash', function (): v
                 '*' => [
                     'id',
                     'name',
+                    'token_prefix',
+                    'description',
                     'abilities',
+                    'rate_limit_per_minute',
+                    'status',
                     'last_used_at',
                     'expires_at',
+                    'revoked_at',
                     'created_at',
                     'created_by_user_id',
+                    'revoked_by_user_id',
                 ],
             ],
         ]);
@@ -95,14 +106,17 @@ test('admin can list service tokens without exposing token_hash', function (): v
         ->and(collect($items)->pluck('id')->all())->toBe([$second->id, $first->id]);
 });
 
-test('admin can create a service token and receives one-time srv_ plain text token and audit log', function (): void {
+test('admin can create a service token and receives one-time srv_ plain text token, no-store header, event, and audit log', function (): void {
+    Event::fake([ServiceTokenCreated::class]);
     $expiresAt = Carbon::now()->addDays(30)->startOfSecond();
 
     Sanctum::actingAs($this->admin);
 
     $response = $this->postJson('/api/v1/service-tokens', [
         'name' => 'automation-service',
+        'description' => 'FOSSBilling integration',
         'abilities' => ['vms:read', 'hosts:read'],
+        'rate_limit_per_minute' => 120,
         'expires_at' => $expiresAt->toIso8601String(),
     ]);
 
@@ -111,7 +125,11 @@ test('admin can create a service token and receives one-time srv_ plain text tok
             'token' => [
                 'id',
                 'name',
+                'token_prefix',
+                'description',
                 'abilities',
+                'rate_limit_per_minute',
+                'status',
                 'expires_at',
                 'created_at',
                 'created_by_user_id',
@@ -124,11 +142,17 @@ test('admin can create a service token and receives one-time srv_ plain text tok
     /** @var array<string, mixed> $tokenPayload */
     $tokenPayload = $response->json('token');
 
-    expect($plainTextToken)->toStartWith('srv_')
+    expect((string) $response->headers->get('Cache-Control'))->toContain('no-store')
+        ->and($plainTextToken)->toStartWith('srv_')
         ->and($tokenPayload)->not->toHaveKey('token_hash')
         ->and($tokenPayload['name'])->toBe('automation-service')
+        ->and($tokenPayload['description'])->toBe('FOSSBilling integration')
         ->and($tokenPayload['abilities'])->toBe(['vms:read', 'hosts:read'])
+        ->and($tokenPayload['rate_limit_per_minute'])->toBe(120)
+        ->and($tokenPayload['status'])->toBe('active')
         ->and($tokenPayload['created_by_user_id'])->toBe($this->admin->id);
+
+    Event::assertDispatched(ServiceTokenCreated::class);
 
     $createdToken = ServiceToken::query()->find($tokenPayload['id']);
     expect($createdToken)->not->toBeNull()
@@ -159,12 +183,49 @@ test('service token creation validates required fields and constraints', functio
 
     $this->postJson('/api/v1/service-tokens', [
         'name' => str_repeat('a', 101),
-        'abilities' => [str_repeat('b', 51)],
+        'abilities' => ['*'],
     ])->assertUnprocessable()
         ->assertJsonValidationErrors(['name', 'abilities.0']);
 });
 
-test('admin can revoke a service token and records audit log', function (): void {
+test('admin can update an active service token and cannot update a revoked one', function (): void {
+    $token = ServiceToken::factory()->create([
+        'name' => 'whmcs-prod',
+        'abilities' => [TokenAbility::VmsRead->value],
+        'rate_limit_per_minute' => 60,
+        'created_by_user_id' => $this->admin->id,
+    ]);
+
+    Sanctum::actingAs($this->admin);
+
+    $response = $this->patchJson("/api/v1/service-tokens/{$token->id}", [
+        'name' => 'whmcs-eu-1',
+        'description' => 'Updated billing connector',
+        'abilities' => [TokenAbility::VmsRead->value, TokenAbility::VmsProvision->value],
+        'rate_limit_per_minute' => 240,
+    ]);
+
+    $response->assertOk()
+        ->assertJsonPath('token.name', 'whmcs-eu-1')
+        ->assertJsonPath('token.rate_limit_per_minute', 240);
+
+    $this->assertAuditRow(
+        action: AuditAction::ServiceTokenUpdated->value,
+        outcome: AuditOutcome::Success->value,
+        tenantUserId: null,
+        visibility: 'admin',
+    );
+
+    $token->revoke($this->admin);
+
+    $this->patchJson("/api/v1/service-tokens/{$token->id}", [
+        'name' => 'should-fail',
+    ])->assertConflict();
+});
+
+test('admin can soft-revoke a service token and records event and audit log', function (): void {
+    Event::fake([ServiceTokenRevoked::class]);
+
     $token = ServiceToken::factory()->create([
         'name' => 'deprecated-runner',
         'created_by_user_id' => $this->admin->id,
@@ -174,8 +235,14 @@ test('admin can revoke a service token and records audit log', function (): void
 
     $response = $this->deleteJson("/api/v1/service-tokens/{$token->id}");
 
-    $response->assertOk();
-    $this->assertDatabaseMissing('service_tokens', ['id' => $token->id]);
+    $response->assertOk()
+        ->assertJsonPath('token.status', 'revoked');
+
+    $token->refresh();
+    expect($token->revoked_at)->not->toBeNull()
+        ->and($token->revoked_by_user_id)->toBe($this->admin->id);
+
+    Event::assertDispatched(ServiceTokenRevoked::class);
 
     $auditRow = $this->assertAuditRow(
         action: 'service_token.revoked',
