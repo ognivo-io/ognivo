@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\OpenApi;
 
+use App\Support\Cast;
 use Dedoc\Scramble\Extensions\OperationExtension;
 use Dedoc\Scramble\Support\Generator\Operation;
 use Dedoc\Scramble\Support\Generator\Response as OpenApiResponse;
@@ -50,14 +51,15 @@ final class ServiceTokenSecurityExtension extends OperationExtension
 
         if ($abilities !== []) {
             $scopeBadge = '**Required Token Ability:** `'.implode('`, `', array_unique($abilities)).'`';
-            $existingDescription = trim((string) $operation->description);
+            $existingDescription = trim($operation->description);
             $operation->description($existingDescription !== '' ? $existingDescription."\n\n".$scopeBadge : $scopeBadge);
         }
 
+        /** @var list<string> $existingCodes */
         $existingCodes = [];
         foreach ($operation->responses ?? [] as $response) {
-            if (property_exists($response, 'code')) {
-                $existingCodes[(string) $response->code] = true;
+            if ($response instanceof OpenApiResponse) {
+                $existingCodes[] = Cast::string($response->code);
             }
         }
 
@@ -66,7 +68,7 @@ final class ServiceTokenSecurityExtension extends OperationExtension
             403 => 'Forbidden (ServiceToken lacks the required TokenAbility scope).',
             429 => 'Too Many Requests (per-token rate limit exceeded; see Retry-After header).',
         ] as $code => $description) {
-            if (! isset($existingCodes[(string) $code])) {
+            if (! in_array((string) $code, $existingCodes, true)) {
                 $operation->addResponse(OpenApiResponse::make($code)->setDescription($description));
             }
         }

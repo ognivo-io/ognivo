@@ -10,10 +10,12 @@ use App\States\Webhook\Failed;
 use App\States\Webhook\Pending;
 use App\States\Webhook\Retrying;
 use App\States\Webhook\Success;
+use App\Support\Security\WebhookUrlGuard;
 use Illuminate\Contracts\Queue\Job as QueueJobContract;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 
@@ -101,14 +103,14 @@ it('encrypts webhook secrets at rest and blocks private SSRF URLs', function ():
         'subscribed_events' => ['instance.created'],
     ]);
 
-    $dbSecret = Illuminate\Support\Facades\DB::table('webhook_endpoints')
+    $dbSecret = DB::table('webhook_endpoints')
         ->where('id', $endpoint->id)
         ->value('secret');
 
     expect($dbSecret)->not->toBe($rawSecret)
         ->and($endpoint->fresh()?->secret)->toBe($rawSecret)
-        ->and(\App\Support\Security\WebhookUrlGuard::isAllowed('http://169.254.169.254/latest/meta-data'))->toBeFalse()
-        ->and(\App\Support\Security\WebhookUrlGuard::isAllowed('https://127.0.0.1/hook'))->toBeFalse();
+        ->and(WebhookUrlGuard::isAllowed('http://169.254.169.254/latest/meta-data'))->toBeFalse()
+        ->and(WebhookUrlGuard::isAllowed('https://127.0.0.1/hook'))->toBeFalse();
 });
 
 it('configures exponential backoff and retry count on DeliverWebhookJob', function (): void {

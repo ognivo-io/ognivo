@@ -226,7 +226,7 @@ final class ServiceToken extends Model
      */
     public function revoke(?User $revokedBy = null): void
     {
-        $this->revoked_at = now();
+        $this->revoked_at = Carbon::now();
         $this->revoked_by_user_id = $revokedBy?->id;
         $this->save();
     }

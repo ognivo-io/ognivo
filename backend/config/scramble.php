@@ -1,5 +1,6 @@
 <?php
 
+use App\OpenApi\ServiceTokenSecurityExtension;
 use Dedoc\Scramble\Http\Middleware\RestrictedDocsAccess;
 use Dedoc\Scramble\OpenApiVersion;
 use Dedoc\Scramble\SecurityDocumentation\MiddlewareAuthSecurityStrategy;
@@ -189,7 +190,7 @@ return [
     ],
 
     'extensions' => [
-        \App\OpenApi\ServiceTokenSecurityExtension::class,
+        ServiceTokenSecurityExtension::class,
     ],
 
     /*

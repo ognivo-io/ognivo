@@ -154,7 +154,7 @@ final class ExternalUserController extends Controller
             'status' => ['required', 'string', Rule::in(['active', 'inactive', 'suspended'])],
         ]);
 
-        $updated = $this->userService->updateStatus($user, Cast::string($validated['status']));
+        $updated = $this->userService->updateStatus(null, $user, Cast::string($validated['status']));
 
         return response()->json([
             'data' => new AdminUserResource($updated),
@@ -173,7 +173,7 @@ final class ExternalUserController extends Controller
             ], 403);
         }
 
-        $this->userService->delete($user);
+        $this->userService->delete(null, $user);
 
         return response()->json([
             'message' => 'User deletion scheduled successfully.',

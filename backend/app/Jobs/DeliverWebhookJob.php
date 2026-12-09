@@ -91,7 +91,7 @@ final class DeliverWebhookJob implements ShouldQueue
                     'Content-Type' => 'application/json',
                     'X-Ognivo-Event' => $this->delivery->event_name,
                     'X-Ognivo-Signature' => $signature,
-                    'X-Ognivo-Timestamp' => (string) now()->timestamp,
+                    'X-Ognivo-Timestamp' => (string) time(),
                     'X-Ognivo-Delivery' => (string) $this->delivery->id,
                 ])
                 ->withBody($body, 'application/json')

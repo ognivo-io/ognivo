@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\External;
 
 use App\DTO\Vm\CreateVmDTO;
+use App\Support\Cast;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -24,7 +25,7 @@ final class ExternalProvisionVmRequest extends FormRequest
      */
     public function rules(): array
     {
-        $userId = $this->input('user_id');
+        $userId = Cast::int($this->input('user_id'));
         $hostId = $this->input('host_id');
 
         $nameRules = [
@@ -35,7 +36,7 @@ final class ExternalProvisionVmRequest extends FormRequest
             'regex:/^[a-z0-9][a-z0-9\-]+[a-z0-9]$/',
         ];
 
-        if ($hostId !== null && $userId !== null) {
+        if ($hostId !== null && $userId > 0) {
             $nameRules[] = Rule::unique('virtual_machines')->where(
                 fn (Builder $query): Builder => $query
                     ->where('user_id', $userId)

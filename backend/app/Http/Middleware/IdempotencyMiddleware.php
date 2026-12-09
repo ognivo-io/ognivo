@@ -238,14 +238,17 @@ final class IdempotencyMiddleware
 
         for ($attempt = 0; $attempt < 2; $attempt++) {
             try {
-                return IdempotencyKey::query()->create([
-                    $ownerColumn => $ownerId,
+                $attributes = [
+                    'user_id' => $ownerColumn === 'user_id' ? $ownerId : null,
+                    'service_token_id' => $ownerColumn === 'service_token_id' ? $ownerId : null,
                     'key' => $idempotencyKey,
                     'request_hash' => $checksum,
                     'secrets_redacted' => false,
                     'locked_at' => now(),
                     'expires_at' => now()->addHours(24),
-                ]);
+                ];
+
+                return IdempotencyKey::query()->create($attributes);
             } catch (UniqueConstraintViolationException|QueryException $e) {
                 if (! $this->isDuplicateKeyException($e)) {
                     throw $e;

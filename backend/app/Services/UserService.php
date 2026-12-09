@@ -354,9 +354,9 @@ final class UserService
     /**
      * Update only the status of a user account and suspend workloads if suspended.
      */
-    public function updateStatus(User $admin, User $user, string $status): User
+    public function updateStatus(?User $admin, User $user, string $status): User
     {
-        if ($admin->id === $user->id && $status !== Active::$name) {
+        if ($admin !== null && $admin->id === $user->id && $status !== Active::$name) {
             $msg = __('messages.admin.cannot_suspend_self');
             abort(422, is_string($msg) ? $msg : 'Cannot suspend your own account.');
         }
@@ -407,7 +407,7 @@ final class UserService
     /**
      * Delete a tenant user and safely unbind associated cloud assets.
      */
-    public function delete(User $admin, User $user): void
+    public function delete(?User $admin, User $user): void
     {
         $auditContext = app(AuditContext::class);
         $isImpersonated = $auditContext->getImpersonatorId() !== null;
@@ -428,7 +428,7 @@ final class UserService
             abort(403, 'Deleting accounts is forbidden while impersonating.');
         }
 
-        if ($admin->id === $user->id) {
+        if ($admin !== null && $admin->id === $user->id) {
             $msg = __('messages.admin.cannot_delete_self');
             abort(422, is_string($msg) ? $msg : 'Cannot delete self.');
         }

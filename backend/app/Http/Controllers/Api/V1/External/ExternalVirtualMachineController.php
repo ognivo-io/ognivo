@@ -101,7 +101,7 @@ final class ExternalVirtualMachineController extends Controller
 
         $payload = [
             'message' => Cast::string(__('messages.vm.provisioning_started')),
-            'virtual_machine' => new VirtualMachineResource($provisioned->vm),
+            'virtual_machine' => new VirtualMachineResource($provisioned->instance),
         ];
 
         if ($provisioned->generatedPassword !== null) {
@@ -316,9 +316,15 @@ final class ExternalVirtualMachineController extends Controller
         $maxPoints = $validated['max_points'];
 
         $cacheKey = sprintf('vm-metrics:%d:%s:%s:%d', $virtualMachine->id, $range, implode(',', $metrics), $maxPoints);
+        $ttlSeconds = match ($range) {
+            '1h', '6h' => $this->metricsConfig->intervalSeconds(),
+            '24h' => 300,
+            default => 3600,
+        };
+        /** @var array<string, mixed> $payload */
         $payload = Cache::remember(
             $cacheKey,
-            $this->metricsConfig->cacheTtlSeconds(),
+            $ttlSeconds,
             fn (): array => $this->metricsQuery->query($virtualMachine, $range, $metrics, $maxPoints),
         );
 

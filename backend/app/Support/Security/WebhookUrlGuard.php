@@ -19,8 +19,8 @@ final class WebhookUrlGuard
             return 'The webhook URL is malformed.';
         }
 
-        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-        $host = (string) ($parts['host'] ?? '');
+        $scheme = strtolower($parts['scheme'] ?? '');
+        $host = $parts['host'] ?? '';
         if ($host === '') {
             return 'The webhook URL must include a valid host.';
         }

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\External;
 
 use App\Http\Controllers\Controller;
-use App\Models\HostNode;
+use App\Models\Host;
 use App\Models\Image;
 use App\Models\IpPool;
 use App\Services\Vps\VpsPlanCatalogService;
@@ -58,8 +58,8 @@ final class ExternalCatalogController extends Controller
     #[Get('hosts', name: 'external.hosts.index', middleware: ['token.ability:hosts:read'])]
     public function hosts(): JsonResponse
     {
-        $hosts = HostNode::query()
-            ->select(['id', 'name', 'status', 'cpu_cores', 'ram_mb', 'disk_gb'])
+        $hosts = Host::query()
+            ->select(['id', 'name', 'region', 'status', 'is_active'])
             ->orderBy('id')
             ->get();
 
