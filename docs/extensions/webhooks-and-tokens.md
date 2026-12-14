@@ -6,7 +6,7 @@ Ognivo Core provides signed outbound webhooks for event-driven external integrat
 
 ## Outbound Webhooks
 
-All 17 stable domain events, plus the 14 experimental VPS plan events (all [Domain Events](./events-catalog.md) implementing `OgnivoEventInterface`), are automatically forwarded to matching active webhook endpoints by `App\Listeners\WebhookEventSubscriber` via queued `App\Jobs\DeliverWebhookJob` jobs. Because domain events implement `ShouldDispatchAfterCommit`, webhooks are only queued once the originating database transaction commits.
+All 18 stable domain events, plus the 14 experimental VPS plan events (all [Domain Events](./events-catalog.md) implementing `OgnivoEventInterface`), are automatically forwarded to matching active webhook endpoints by `App\Listeners\WebhookEventSubscriber` via queued `App\Jobs\DeliverWebhookJob` jobs. Because domain events implement `ShouldDispatchAfterCommit`, webhooks are only queued once the originating database transaction commits.
 
 ### Subscription Matching
 
@@ -25,7 +25,7 @@ Only endpoints with `is_active = true` receive deliveries.
 All webhook management endpoints live under `/api/v1/webhooks` (`App\Http\Controllers\Api\V1\WebhookController`) and require `auth:sanctum`, `active`, and `admin` middleware:
 
 > [!NOTE]
-> The browser UI authenticates via `httpOnly` session cookies (`X-XSRF-TOKEN` on state-changing requests). Personal Bearer tokens are currently disabled — the HTTP API serves the first-party web interface only.
+> The browser UI authenticates via `httpOnly` session cookies (`X-XSRF-TOKEN` on state-changing requests). Personal Sanctum Bearer tokens are disabled; external machine clients use `srv_` service tokens strictly under `/api/v1/external/*`.
 
 | Method & Path | Description |
 | --- | --- |
@@ -192,7 +192,7 @@ Creating a service token also emits the [`access.service_token_created`](./event
 `App\Http\Middleware\AuthenticateServiceToken` (`service_token:required`) and `EnsureServiceTokenAbility` (`token.ability:<scope>`) protect the external integration routes under `/api/v1/external/*` (see the [External Integration API Guide](../integrations/external-api.md) and `/docs/external-api`). Personal Sanctum Bearer tokens remain disabled for first-party browser routes.
 
 1. Extracts `<secret>` after `srv_` and computes `hash('sha256', $secret)`.
-2. Looks up the matching `ServiceToken` by `token_hash` and checks `isValid()` (`expires_at === null || expires_at->isFuture()`).
+2. Looks up the matching `ServiceToken` by `token_hash` and checks `isValid()` (`revoked_at === null` and `expires_at === null || expires_at->isFuture()`).
 3. Returns `401 Unauthenticated.` if missing, malformed, unknown, or expired.
 4. Updates `last_used_at` silently, attaches the model to `$request->attributes->set('service_token', $token)` and `app()->instance(ServiceToken::class, $token)`.
 5. Configures `App\Audit\AuditContext::forServiceToken($token)`:

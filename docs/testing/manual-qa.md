@@ -30,7 +30,7 @@ Open the development panel at **`http://localhost`**.
 
 ### Scenario E: Quota Groups & Multi-Tenant Synchronization
 1. Log in as Administrator and navigate to **Users & Quotas** (`/users`).
-2. Click **Quota Groups & Plans** to inspect `Standard Tier` (`★ Default`), `Developer Tier`, and `Performance Unlimited`.
+2. Click **Quota Groups & Plans** to inspect `Standard Tier` (`★ Default`), `Developer Tier`, and `Performance Tier`.
 3. Edit any Quota Group and save: all tenants assigned to that group immediately receive the updated resource boundaries.
 4. In the Create/Edit User modal, verify that individual quota inputs are locked while a preset Quota Group is selected, and unlock only when **No Group (Custom)** is chosen.
 
@@ -113,11 +113,17 @@ Verify all 12 checks in both **Light** and **Dark** themes and in both **English
 5. **Reinstall parity (`ReinstallVmModal`):**
    - Open **Reinstall Instance** on an existing instance and confirm the same two-card selector (`reinstall-vm-access-method-password`, `reinstall-vm-access-method-ssh`) and inline **Add SSH key** form (`reinstall-vm-add-ssh-key-form`) are rendered, pre-selecting the instance's attached keys (or `resolveDefaultAccessSelection` when none are attached).
 
+### Scenario M: VPS Plans, Online Plan Changes, Metrics, Dual-Stack IPv6 & Integrations
+1. **VPS Plans & Online Plan Changes (`/admin/plans`, `/plans`):** Create and publish a VPS plan in **Admin → VPS Plans** (`/admin/plans`), provision an instance from `/plans`, and submit an online plan change from **VM Details** (`ChangePlanModal` preview + `202` async execution).
+2. **Instance Historical Metrics:** Open **VM Details → Metrics** on a running instance and verify `1h`–`30d` SVG charts render without errors (`METRICS_ENABLED=true`).
+3. **Dual-Stack IPv6 IPAM:** Create an IPv6 pool paired with a compatible IPv4 pool on the same host/mode, verify the **Network** section appears in **Deploy Instance**, and inspect non-free / exact IPv6 lookups in **PoolDetailModal**.
+4. **External Integrations (`/integrations`):** Create a scoped `srv_` Service Token (verify one-time reveal and `403` on missing ability), test `GET /api/v1/external/plans` with `Authorization: Bearer srv_<secret>`, and verify `/docs/external-api` loads.
+
 ---
 
 ## 2. API Verification via `curl`
 
-Ognivo's API serves the first-party web interface only. It uses cookie-based Sanctum stateful sessions rather than API tokens: there is no endpoint to obtain a token, and `Authorization: Bearer ...` headers are rejected with `401`.
+Ognivo's first-party web API uses cookie-based Sanctum stateful sessions rather than user API tokens (`Authorization: Bearer ...` headers are rejected with `401` on first-party routes; external billing integrations use scoped `srv_` `ServiceToken`s strictly under `/api/v1/external/*`).
 
 - **Session cookies & security:** `POST /api/v1/login` sets an `httpOnly`, `SameSite=Strict` session cookie (`ognivo_session` in development, `__Host-ognivo_session` in production) and returns `{ "user": ... }` with no token. A cookie jar holds a live authenticated session—never share it, and delete `"$JAR"` (`rm -f "$JAR"`) when finished.
 - **`Origin` header:** Stateful requests require an `Origin` (or `Referer`) header whose host matches `SANCTUM_STATEFUL_DOMAINS` (which includes `localhost` in development) so Sanctum treats the request as stateful.
@@ -203,8 +209,8 @@ api DELETE /vms/1/snapshots/1
 - **`401` / `403` later in a session:** Sessions expire after the 24-hour absolute cap or 120 minutes of inactivity; sign in again with `POST /api/v1/login`.
 
 ### 2.5 Interactive OpenAPI Documentation
-- **Swagger / Scramble UI:** `http://localhost/docs/api`
-- **OpenAPI v3.1 JSON Spec:** `http://localhost/docs/api.json`
+- **First-Party Web API (Scramble UI):** `http://localhost/docs/api` (`http://localhost/docs/api.json`)
+- **External Integration API (Scramble UI):** `http://localhost/docs/external-api` (`http://localhost/docs/external-api.json`)
 
 **Access Control & Interactive Try-It:** Access is governed by the `viewApiDocs` authorization gate and Scramble environment flags. In `production`, `SCRAMBLE_ALLOW_PUBLIC=false` is the default, restricting `/docs/api` and `/docs/api.json` to authenticated users with the `admin` role (only `local` and `testing` environments allow public access when enabled). The interactive "Try it out" panel is also disabled by default (`SCRAMBLE_TRY_IT_ENABLED=false`).
 
@@ -247,7 +253,7 @@ Before cutting a release or changing guest provisioning behavior, verify all fou
 
 | Matrix Row | Target Profile & Workload | Expected Provisioning Path & Checks |
 | :--- | :--- | :--- |
-| **1. Container (`exec`)** | `container` (`debian/12` or `ubuntu/24.04`, `ssh_server = install`, `default_user = root`) | `access_method = exec`, `access_status = applied`; one-time `generated_password` returned once (`Cache-Control: no-store`, `password_already_revealed: true` on `Idempotency-Key` replay); `$6$` hash applied via `/run` + `chpasswd -e`; SSH key placed inside `# BEGIN OGNIVO MANAGED KEYS` while preserving manual keys; `sshd` installed without editing `/etc/ssh/sshd_config`; post-create password reset, SSH key sync, and `exec` Web Console all succeed. |
+| **1. Container (`exec`)** | `container` (`debian/12` or `ubuntu/24.04`, `ssh_server = install`, non-root `default_user` such as `debian`/`ubuntu`) | `access_method = exec`, `access_status = applied`; one-time `generated_password` returned once (`Cache-Control: no-store`, `password_already_revealed: true` on `Idempotency-Key` replay); `$6$` hash applied via `/run` + `chpasswd -e`; SSH key placed inside `# BEGIN OGNIVO MANAGED KEYS` while preserving manual keys; `sshd` installed and `/etc/ssh/sshd_config.d/00-ognivo-access.conf` verified via `sshd -T` (leaving `/etc/ssh/sshd_config` directives intact aside from prepending `Include`); post-create password reset, SSH key sync, and `exec` Web Console all succeed. |
 | **2. Agent VM (`exec`)** | `virtual-machine` (`has_agent = true`, e.g. `alpine/3.21` or `ubuntu/24.04`, `ssh_server = install`) | `access_method = exec`, `access_status = applied`; `agent:config` attached (`agent_requires_cdrom` when required); `isAgentReady()` waits for `processes > 0` across any early first-boot reboot; password (`$6$`), SSH key block (plus `!` -> `*` shadow unlock per `SC-7`), and OpenSSH install succeed; `capabilities.can_reset_password = true` and `can_manage_keys = true`. |
 | **3. Agentless VM (`cloud_init` fallback)** | `virtual-machine` (`has_agent = false`, `has_cloud_init = true`, e.g. `ubuntu/24.04/cloud`) | `access_method = cloud_init`, `access_status = applied_unverified`; `cloud-init.user-data` carries `$6$` hash, SSH keys, and `packages`/`runcmd` (or `cloud-init.vendor-data` when tenant `user-data` is non-YAML); serial `console` login succeeds with provisioned password; `capabilities.unavailable_reason = "no_agent"` disables post-create password/key actions. |
 | **4. Reinstall + Failure/Retry** | Reinstall with changed `password_mode` / `ssh_key_ids`; simulated `AccessProvisionJob` failure | `reinstall` increments `credential_revision`, resets `access_status = pending`, clears old progress, and dispatches `AccessProvisionJob` after `ReinstallVmJob::completeReinstall()`. Failed `exec` provisioning surfaces `access_status = failed` + `access_error`, recovers via `POST /api/v1/vms/{vm}/access/retry` (`202`), and returns `422 ACCESS_MATERIAL_EXPIRED` once `ACCESS_MATERIAL_TTL_MINUTES` elapses. |

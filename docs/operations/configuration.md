@@ -61,7 +61,7 @@ The development example (`.env.development.example`) differs from the production
 | :--- | :--- | :--- | :--- |
 | `APP_NAME` | `Ognivo` | `"Ognivo"` | Application name shown in UI and emails |
 | `APP_ENV` | `production` | `production` | Runtime environment (`local` or `production`). `production` enables `app:check-production-config` on container start |
-| `APP_KEY` | *(none)* | generated | Primary AES-256-CBC key encrypting mTLS keys, host tokens, and the stored SMTP password |
+| `APP_KEY` | *(none)* | generated | Primary AES-256-CBC key encrypting mTLS keys, host tokens, webhook signing secrets, ephemeral access provisions, and the stored SMTP password |
 | `APP_PREVIOUS_KEYS` | *(none)* | commented out | Comma-separated previous `APP_KEY` values (full value including the `base64:` prefix) used during key rotation. Must stay set until `php artisan app:reencrypt-secrets --status` reports `0` secrets on a previous key and exits `0` |
 | `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS` | `true` | `true` | Enabled by default (`true`) for effortless setup with self-hosted, same-host, Docker, or LAN billing receivers (FOSSBilling, WHMCS). Set to `false` in hardened production environments to enforce `https://` and block SSRF to loopback, link-local, or private network addresses |
 | `WEBHOOK_TIMEOUT_SECONDS` | `10` | `10` | HTTP request timeout (seconds) for outbound webhook deliveries |
@@ -92,7 +92,7 @@ The development example (`.env.development.example`) differs from the production
 
 | Queue | Worker(s) | Timeout | Jobs |
 | :--- | :--- | :--- | :--- |
-| `high` | `queue-worker` | `120s` | User-initiated VM actions (`ExecuteVmActionJob`, low latency) |
+| `high` | `queue-worker` | `120s` | User-initiated VM actions (`ExecuteVmActionJob`), guest access provisioning (`AccessProvisionJob`), and online VPS plan changes (`ApplyVpsPlanChangeJob`, `ReconcileVpsPlanChangeJob`) |
 | `metrics` | `queue-worker` | `15s` | Scheduled host telemetry (`CollectHostMetricsJob`) |
 | `default` | `queue-worker`, `queue-worker-heavy` | — | Webhook delivery, metrics cleanup, and panel certificate alerts (`DeliverWebhookJob`, `PurgeVmMetricsJob`, `WarnExpiringPanelCertificateJob`) |
 | `heavy` | `queue-worker-heavy` | `600s` | Long-running instance provisioning, reinstalls, snapshots, and tenant deletions (`ProvisionVmJob`, `ReinstallVmJob`, `CreateSnapshotJob`, `RestoreSnapshotJob`, `DeleteSnapshotJob`, `SuspendUserWorkloadsJob`, `DeleteUserWorkloadsJob`) |
@@ -150,6 +150,20 @@ Read by `HostSelector` (placement) and `HostCapacityGuard` (hard capacity limits
 | `ACCESS_MATERIAL_TTL_MINUTES` | `30` | `30` | Lifetime in minutes for ephemeral encrypted guest password hashes stored in `access_provisions` before expiration and purge |
 | `PASSWORD_HASH_ROUNDS` | `100000` | `100000` | SHA-512 crypt (`$6$rounds=...`) cost used by `GuestPasswordHasher` (clamped to `1000`–`999999999`) |
 | `ACCESS_PROVISION_SWEEP_SECONDS` | `120` | `120` | Age threshold in seconds after which stale `pending` guest access provisions are re-dispatched by `VmReconciliationService` |
+| `ACCESS_LOCK_TTL_SECONDS` | `660` | *(code default)* | Redis lock TTL in seconds for `GuestAccessLock` serializing guest access mutations |
+| `SSH_INSTALL_BUDGET_SECONDS` | `240` | *(code default)* | Retry time budget in seconds for `GuestAccessService::ensureSshServer()` |
+
+### VPS Plans & Reconciliation
+Read from `backend/config/vps.php`. Details: [VPS Plan Change Reconciliation Runbook](vps-plan-reconciliation.md#5-configuration-reference-backendconfigvpsphp).
+
+| Variable | Code default | In `.env.production.example` | Description |
+| :--- | :--- | :--- | :--- |
+| `VPS_AUTHORIZER_TIMEOUT_SECONDS` | `3` | `3` | Max seconds for synchronous provisioning/plan-change authorizer calls |
+| `VPS_AUTHORIZATION_TIMEOUT_MINUTES` | `60` | `60` | Timeout in minutes before `awaiting_authorization` plan changes are cancelled |
+| `VPS_RESOURCE_UPDATE_WAIT_SECONDS` | `30` | `30` | Sync hypervisor wait seconds before falling back to async operation polling |
+| `VPS_APPLY_DEADLINE_MINUTES` | `20` | `20` | Overall deadline in minutes for `ApplyVpsPlanChangeJob` |
+| `VPS_PENDING_STALE_MINUTES` | `15` | `15` | Age threshold in minutes before `pending` plan changes are re-dispatched |
+| `VPS_APPLYING_STALE_MINUTES` | `30` | `30` | Age threshold in minutes before `applying` plan changes are reconciled |
 
 A compute node is offered for placement only when it is active, healthy (`status=ok`), has known capacity, has the requested image, has an active IP pool with a free address, and fits the requested resources. Among eligible nodes the least loaded one is chosen.
 
@@ -167,7 +181,7 @@ Read from `backend/config/network.php`. Details: [Network Modes & Host IPAM Arch
 | `VM_ACTION_RATE_LIMIT` | `10` | `10` | Allowed VM actions (start, stop, reboot, ...) per user per decay window. Administrators are not limited |
 | `VM_ACTION_RATE_LIMIT_DECAY_MINUTES` | `1` | `1` | Length of the rate-limit window in minutes |
 
-Other rate limits (login, registration, password reset, terminal tickets and boot log) are fixed in code and not configurable through `.env`.
+Other rate limits include per-token `service-token-api` (`rate_limit_per_minute`, 10–6000 req/min on `/api/v1/external/*`), `vm-access-password-reset` (5/hour/instance), and fixed limits for login, registration, password reset, terminal tickets, and boot log.
 
 ### Mail
 SMTP is configured at runtime from the admin panel (system settings, `smtp_settings`; the password is stored encrypted with `APP_KEY`). That configuration is applied on every application boot and overrides the variables below. The `MAIL_*` variables are only the fallback used while no SMTP host is configured in the panel.
@@ -228,8 +242,10 @@ Read from `backend/config/scramble.php`.
 
 | Variable | Code default | In `.env.production.example` | Description |
 | :--- | :--- | :--- | :--- |
-| `SCRAMBLE_ALLOW_PUBLIC` | `false` | `false` | Controls whether interactive OpenAPI documentation (`/docs/api` and `/docs/api.json`) is publicly accessible outside `local`/`testing`. Default `false` makes it admin-only in production (requires an authenticated user with the `admin` role) |
+| `SCRAMBLE_ALLOW_PUBLIC` | `false` | `false` | Controls whether interactive OpenAPI documentation (`/docs/api`, `/docs/external-api`, and their `.json` specs) is publicly accessible outside `local`/`testing`. Default `false` makes it admin-only in production (requires an authenticated user with the `admin` role) |
 | `SCRAMBLE_TRY_IT_ENABLED` | `false` | `false` | Enables or disables the interactive "Try it out" requests in Stoplight Elements. Disabled (`false`) because the docs UI cannot attach the `X-XSRF-TOKEN` header on state-changing requests |
+| `SCRAMBLE_DEV_TOOLS` | `APP_DEBUG` (`false`) | *(unset)* | Enables Scramble's development tools on documentation pages |
+| `API_VERSION` | `config('app.version')` | *(unset)* | Overrides the `info.version` reported in the OpenAPI specs |
 
 > [!NOTE]
 > **Production Content-Security-Policy:** The interactive Scramble UI uses Stoplight Elements web-components loaded from `https://unpkg.com`. `docker/nginx.prod.conf` whitelists `https://unpkg.com` in the `script-src` and `style-src` directives of the `Content-Security-Policy` header so those UI assets can load.
@@ -335,7 +351,7 @@ The check does **not** validate every security-relevant setting. Review these yo
 
 ## 6. `APP_KEY` Rotation Procedure
 
-`APP_KEY` encrypts `panel_certificates.private_key`, `hosts.token`, user secrets / password pre-hashes, and the SMTP password stored in `system_settings` (`smtp_settings`). Because Docker Compose injects `.env.production` (or `.env.development`) variables at container creation time, rotating `APP_KEY` requires recreating the containers (`make up-prod` / `make up-dev`) before and after re-encrypting database secrets.
+`APP_KEY` encrypts `panel_certificates.private_key`, `hosts.token`, `webhook_endpoints.secret`, `access_provisions.hashed_password`, user secrets / password pre-hashes, and the SMTP password stored in `system_settings` (`smtp_settings`). Because Docker Compose injects `.env.production` (or `.env.development`) variables at container creation time, rotating `APP_KEY` requires recreating the containers (`make up-prod` / `make up-dev`) before and after re-encrypting database secrets.
 
 ### Prerequisites
 

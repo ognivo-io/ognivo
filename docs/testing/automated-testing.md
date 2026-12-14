@@ -72,6 +72,18 @@ docker compose -f docker-compose.test.yml down -v
 
 ## 3. Backend Static Analysis (PHP 8.5)
 
+### Laravel Pint (Code Style & Strict Refactored Layers)
+```bash
+docker exec ognivo-backend-dev vendor/bin/pint --test
+docker exec ognivo-backend-dev vendor/bin/pint --test --config=pint-strict.json app/Actions app/Queries app/Pipelines app/DTO app/Services/Network/IpPoolConfigValidator.php app/Services/Network/PoolValidation app/Services/Network/ProvisioningPoolSelector.php app/Support/Network/MacAddressGenerator.php
+```
+
+### Contract & Architecture Tests
+```bash
+docker exec ognivo-backend-dev vendor/bin/pest tests/Contract
+docker exec ognivo-backend-dev vendor/bin/pest tests/ArchTest.php
+```
+
 ### PHPStan + Larastan (Level 10 — Maximum Strictness)
 ```bash
 docker exec ognivo-backend-dev vendor/bin/phpstan analyse --memory-limit=1G
@@ -85,6 +97,8 @@ docker exec ognivo-backend-dev vendor/bin/psalm --no-cache
 ### OpenAPI Specification Analysis (Dedoc Scramble)
 ```bash
 docker exec ognivo-backend-dev php -d memory_limit=512M artisan scramble:analyze
+docker exec ognivo-backend-dev php -d memory_limit=512M artisan scramble:export --path=api.json
+docker exec ognivo-backend-dev php -d memory_limit=512M artisan scramble:export --api=external --path=external-api.json
 ```
 
 ---

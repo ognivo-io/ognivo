@@ -11,7 +11,7 @@ Ognivo provides an isolated, stateless REST API under `/api/v1/external/*` for e
 
 1. Sign in to Ognivo as an administrator and open **Integrations** (`/integrations`).
 2. Create a dedicated **Service Token** per external system (for example, `FOSSBilling Production` and `WHMCS Billing`). Do not share one token across multiple external platforms.
-3. Assign only the required explicit [`TokenAbility`](#-tokenability-scopes) scopes (wildcard `'*'` is rejected), set an appropriate per-token rate limit (`rate_limit_per_minute`, 10–6000 req/min), and optionally set an expiration date.
+3. Assign only the required explicit [`TokenAbility`](#3-tokenability-scopes) scopes (wildcard `'*'` is rejected), set an appropriate per-token rate limit (`rate_limit_per_minute`, 10–6000 req/min), and optionally set an expiration date.
 4. Copy the generated `srv_<secret>` token from the one-time reveal modal immediately — it is stored as a SHA-256 hash and cannot be retrieved again.
 
 ---

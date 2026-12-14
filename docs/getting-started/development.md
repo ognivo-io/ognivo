@@ -92,9 +92,9 @@ Capacity is marked as `discovered` and synced at seed time. The endpoints are pl
 
 | Image | Source | Protocol | OS type |
 | :--- | :--- | :--- | :--- |
-| `images:ubuntu/24.04` | `https://images.linuxcontainers.org` | `simplestreams` | `linux` |
-| `images:debian/12` | `https://images.linuxcontainers.org` | `simplestreams` | `linux` |
-| `images:alpine/3.21` | `https://images.linuxcontainers.org` | `simplestreams` | `linux` |
+| `ubuntu/24.04` | `https://images.linuxcontainers.org` | `simplestreams` | `linux` |
+| `debian/12` | `https://images.linuxcontainers.org` | `simplestreams` | `linux` |
+| `alpine/3.21` | `https://images.linuxcontainers.org` | `simplestreams` | `linux` |
 
 All three are enabled and attached to every demo node.
 
@@ -114,8 +114,8 @@ Two running instances owned by `customer@ognivo.local`, both on `eu-west-1` in t
 
 | Name | Type | vCPU | RAM | Disk | Image | IPv4 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `dev-container-01` | LXC container | `2` | `2 GB` | `20 GB` | `images:ubuntu/24.04` | `198.51.100.10` |
-| `dev-vm-01` | KVM virtual machine | `2` | `2 GB` | `25 GB` | `images:debian/12` | `198.51.100.11` |
+| `dev-container-01` | LXC container | `2` | `2 GB` | `20 GB` | `ubuntu/24.04` | `198.51.100.10` |
+| `dev-vm-01` | KVM virtual machine | `2` | `2 GB` | `25 GB` | `debian/12` | `198.51.100.11` |
 
 > [!NOTE]
 > Because the nodes use the `fake` driver, these instances are database records only. Lifecycle actions, snapshots and the terminal are simulated and do not touch a real hypervisor. Connect a real Incus node (see [Host Onboarding](../features/host-onboarding.md)) to manage real instances.
@@ -128,11 +128,11 @@ Two running instances owned by `customer@ognivo.local`, both on `eu-west-1` in t
 | :--- | :--- | :--- |
 | **Unified Web Panel (Nginx)** | `http://localhost` | Main entry point for UI, API, WebSockets, and Console Proxy |
 | **Next.js Dev Server** | `http://localhost:3000` | Internal Next.js dev server with HMR (use `http://localhost` via Nginx for browser auth and API requests) |
-| **Backend REST API** | `http://localhost/api` | Laravel API routes |
-| **OpenAPI / Swagger UI** | `http://localhost/docs/api` | Interactive API documentation (`http://localhost/docs/api.json`) |
+| **Backend REST API** | `http://localhost/api/v1` | Laravel API routes (`/api/v1/*` and `/api/v1/external/*`) |
+| **OpenAPI / Swagger UI** | `http://localhost/docs/api` | Interactive API documentation (`/docs/api.json`, plus `/docs/external-api` for integrations) |
 | **Health Check** | `http://localhost/up` | Returns `200 OK` when healthy |
 | **Reverb WebSockets** | `ws://localhost:8080` *(or `/app/{appKey}`)* | Real-time UI event broadcasting |
 | **MySQL Database** | `127.0.0.1:3306` | Database `ognivo`, user `ognivo_user` (password in `.env.development`) |
 
 > [!NOTE]
-> **Same-origin cookie & CSRF requirement:** Always open the panel in your browser at `http://localhost` (port `80` via Nginx, same-origin across the frontend, `/api/v1`, `/sanctum/csrf-cookie`, `/broadcasting/auth`, and `/console`) so `httpOnly` session cookies and CSRF tokens (`XSRF-TOKEN` / `X-XSRF-TOKEN`) work properly. Because local development runs over plain HTTP, `.env.development.example` uses the plain cookie name `SESSION_COOKIE=ognivo_session` (without the `__Host-` prefix), `SESSION_SECURE_COOKIE=false`, `SESSION_SAME_SITE=strict`, and `CONSOLE_ALLOWED_ORIGINS=http://localhost`.
+> **Same-origin cookie & CSRF requirement:** Always open the panel in your browser at `http://localhost` (port `80` via Nginx, same-origin across the frontend, `/api/v1`, `/sanctum/csrf-cookie`, `/api/v1/broadcasting/auth`, and `/console`) so `httpOnly` session cookies and CSRF tokens (`XSRF-TOKEN` / `X-XSRF-TOKEN`) work properly. Because local development runs over plain HTTP, `.env.development.example` uses the plain cookie name `SESSION_COOKIE=ognivo_session` (without the `__Host-` prefix), `SESSION_SECURE_COOKIE=false`, `SESSION_SAME_SITE=strict`, and `CONSOLE_ALLOWED_ORIGINS=http://localhost`.

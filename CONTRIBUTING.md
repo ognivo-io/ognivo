@@ -10,7 +10,7 @@ This document explains how to get involved.
 
 ## Code of Conduct
 
-By participating in this project, you agree to be respectful, constructive, and considerate of others.
+By participating in this project, you agree to be respectful, constructive, and considerate of others. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 We expect all contributors to help maintain a welcoming and collaborative environment.
 
@@ -86,7 +86,7 @@ Contributions to external extensions / modules, if accepted, may require a separ
 
 ## Development Setup
 
-Refer to the project documentation for installation and development instructions.
+Refer to the [Development Environment](docs/getting-started/development.md) and [Installation Guide](docs/getting-started/installation.md) for local setup instructions.
 
 Before submitting code, make sure your local environment is configured correctly and the application runs as expected.
 
@@ -104,7 +104,7 @@ When working on a contribution:
 
 ## Code Quality
 
-Before submitting a pull request, run the relevant checks for the areas you changed.
+Before submitting a pull request, run the relevant checks for the areas you changed (see [Automated Testing & Static Analysis](docs/testing/automated-testing.md)).
 
 These may include:
 

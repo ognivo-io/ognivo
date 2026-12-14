@@ -1,12 +1,12 @@
 # Domain Events Catalog
 
-Ognivo Core emits **17 stable domain events** covering instance lifecycles, compute hosts, storage operations, access control, and scheduled maintenance, plus **14 `@experimental` VPS plan and plan-change events** (`App\Events\Vps\*`). Extensions can listen to these events in-process via Laravel's event dispatcher or out-of-process via [Webhooks](./webhooks-and-tokens.md).
+Ognivo Core emits **18 stable domain events** covering instance lifecycles, compute hosts, storage operations, access control, and scheduled maintenance, plus **14 `@experimental` VPS plan and plan-change events** (`App\Events\Vps\*`). Extensions can listen to these events in-process via Laravel's event dispatcher or out-of-process via [Webhooks](./webhooks-and-tokens.md).
 
 ---
 
 ## Event Contract & Base Class
 
-All 17 stable domain events, plus the 14 experimental VPS plan events, implement `App\Events\Contracts\OgnivoEventInterface` (`backend/app/Events/Contracts/OgnivoEventInterface.php`) and extend `App\Events\AbstractOgnivoEvent` (`backend/app/Events/AbstractOgnivoEvent.php`).
+All 18 stable domain events, plus the 14 experimental VPS plan events, implement `App\Events\Contracts\OgnivoEventInterface` (`backend/app/Events/Contracts/OgnivoEventInterface.php`) and extend `App\Events\AbstractOgnivoEvent` (`backend/app/Events/AbstractOgnivoEvent.php`).
 
 ### `OgnivoEventInterface`
 
@@ -44,7 +44,7 @@ Core services (such as `VmLifecycleService`, `HostNodeService`, and `VmSnapshotS
 
 ## Listening to Events in an Extension
 
-You can listen to a specific event class or subscribe to `OgnivoEventInterface` to handle all 17 stable domain events, plus the 14 experimental VPS plan events, uniformly:
+You can listen to a specific event class or subscribe to `OgnivoEventInterface` to handle all 18 stable domain events, plus the 14 experimental VPS plan events, uniformly:
 
 ```php
 <?php
@@ -85,7 +85,7 @@ Register the subscriber in your extension's `ServiceProvider::boot()` via `Event
 
 ---
 
-## Complete Catalog of Domain Events (17 Events)
+## Complete Catalog of Domain Events (18 Events)
 
 > [!NOTE]
 > **Backward compatibility:** All domain event contracts (`OgnivoEventInterface`) remain strictly backward-compatible. Existing payload keys and types are untouched; any future IPv6 fields added to domain events are strictly additive and optional.
@@ -125,7 +125,7 @@ Namespace: `App\Events\Storage\`
 | `storage.volume_detached` | `VolumeDetached` | `volume_id` (`int`), `instance_id` (`int`) |
 | `storage.snapshot_created` | `SnapshotCreated` | `snapshot_id` (`int`), `instance_id` (`int`), `name` (`string`) |
 
-### Access & System Events (3)
+### Access & System Events (4)
 
 Namespace: `App\Events\Access\`
 
@@ -185,7 +185,7 @@ In addition to `OgnivoEventInterface` domain events, Ognivo broadcasts real-time
 
 ### Delta Payload (`is_delta: true`)
 
-When runtime keys (`status`, `ipv4_address`, `ipv6_address`, `network_status`, `ipv6_network_status`, `metadata`) change on an existing instance, a lightweight delta payload is broadcast under `vm`. Dual-stack IPv6 fields (`ipv6`, `ipv6_address`, `ipv6_network_status`) are strictly additive alongside the existing IPv4 keys:
+When runtime keys (`status`, `ipv4_address`, `ipv6_address`, `network_status`, `ipv6_network_status`, `access_status`, `access_error`, `access_warnings`, `metadata`) change on an existing instance, a lightweight delta payload is broadcast under `vm`. Dual-stack IPv6 fields (`ipv6`, `ipv6_address`, `ipv6_network_status`) and guest access fields (`access_status`, `access_error`, `access_warnings`) are strictly additive alongside the existing keys:
 
 | Key | Type | Notes |
 | --- | --- | --- |
@@ -198,6 +198,9 @@ When runtime keys (`status`, `ipv4_address`, `ipv6_address`, `network_status`, `
 | `ipv6` | `string\|null` | Assigned IPv6 address (additive) |
 | `ipv6_address` | `string\|null` | Assigned IPv6 address (additive) |
 | `ipv6_network_status` | `string\|null` | IPv6 network observation status (`NetworkStatus`, additive) |
+| `access_status` | `string\|null` | Guest access provisioning status (`pending`, `applied`, `applied_unverified`, `failed`) |
+| `access_error` | `string\|null` | Sanitized guest access failure code/message, if any |
+| `access_warnings` | `list<string>` | Guest access warning codes (e.g. `root_ssh_password_may_be_refused`) |
 | `host` | `array<string, mixed>\|null` | `HostNodeResource` payload (`AdminVirtualMachineStatusUpdated` only) |
 | `updated_at` | `string` | ISO-8601 UTC timestamp |
 | `is_delta` | `bool` | Always `true` for delta broadcasts |

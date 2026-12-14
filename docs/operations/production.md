@@ -38,7 +38,7 @@ SCRAMBLE_TRY_IT_ENABLED=false
 
 > [!IMPORTANT]
 > **First-Party Web Interface & Upgrade Deployment Order:**
-> - The HTTP API uses `httpOnly` browser session cookies (`X-XSRF-TOKEN` on state-changing requests) and is intended for the **first-party web interface only** (personal Bearer tokens are disabled).
+> - Browser sessions use `httpOnly` cookies (`X-XSRF-TOKEN` on state-changing requests); personal Sanctum Bearer tokens are disabled. External billing integrations authenticate separately via scoped `srv_` `ServiceToken`s strictly under `/api/v1/external/*` (see [External Integration API](../integrations/external-api.md)).
 > - Always rebuild and deploy `backend`, `frontend`, and `console-proxy` **together** (`make build-prod && make up-prod`), because session cookie handling, CSRF initialization, and encrypted WebSocket console tickets (`session_expires_at` and the `ticket.<ticket>` subprotocol) must stay in sync across all three services.
 > - **Upgrading from a Bearer-token release:** After deploying, purge legacy database-backed personal access tokens and note that all users must sign in again:
 >   ```bash

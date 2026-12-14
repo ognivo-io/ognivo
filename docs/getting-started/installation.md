@@ -22,7 +22,7 @@ One Compose project named `ognivo` with these services (names differ only by a `
 | `webserver` (Nginx) | Public entry point. Routes `/` to the frontend, `/api/v1` to the backend, `/app` to Reverb and `/console` to the console proxy |
 | `backend` (Laravel, PHP-FPM) | API |
 | `frontend` (Next.js) | Web UI |
-| `queue-worker`, `scheduler`, `incus-events` | Background jobs, scheduled tasks and hypervisor event listener |
+| `queue-worker`, `queue-worker-heavy`, `scheduler`, `incus-events` | Background jobs (fast/metrics and heavy provisioning/snapshots), scheduled tasks and hypervisor event listener |
 | `reverb` | WebSocket server for live updates |
 | `console-proxy` (Node.js) | Web terminal bridge to Incus |
 | `db` (MySQL 8.4), `redis` (Redis 7) | Data stores |
@@ -119,7 +119,7 @@ On a fresh clone this single command:
 1. Creates `.env.development` (and `.env.production`) from the `*.example` templates and fills in random secrets. Existing values are never overwritten.
 2. Builds the images `ognivo-backend:dev`, `ognivo-frontend:dev` and `ognivo-console-proxy:dev`.
 3. Starts MySQL and Redis, then the backend, which installs Composer dependencies into `backend/vendor/`, runs migrations and audit grants, and seeds demo data.
-4. Starts the queue worker, scheduler, event listener, Reverb, console proxy, frontend and Nginx.
+4. Starts the queue workers (`queue-worker`, `queue-worker-heavy`), scheduler, event listener, Reverb, console proxy, frontend and Nginx.
 
 If a production stack is running on the same machine, it is stopped first so the ports are free.
 
@@ -137,7 +137,7 @@ The first start takes a few minutes. Wait until the containers with a healthchec
 | What | URL |
 | :--- | :--- |
 | Web panel | `http://localhost` (via Nginx; required for same-origin session cookies and CSRF) |
-| API documentation (OpenAPI) | `http://localhost/docs/api` |
+| API documentation (OpenAPI) | `http://localhost/docs/api` (and `/docs/external-api` for external integrations) |
 | Health check | `http://localhost/up` |
 
 | Role | Email | Password |
