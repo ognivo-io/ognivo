@@ -3,8 +3,12 @@
 declare(strict_types=1);
 
 use App\Enums\Auth\TokenAbility;
+use App\Models\Host;
+use App\Models\IpPool;
 use App\Models\ServiceToken;
 use App\Models\User;
+use App\Models\VirtualMachine;
+use App\Models\VmSnapshot;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 
@@ -88,5 +92,101 @@ test('per-token rate limiting isolates limits between two external service token
     // Second integration token remains unaffected
     $this->withToken($tokenB['plain_text_token'])
         ->getJson('/api/v1/external/plans')
+        ->assertOk();
+});
+
+test('external catalog ips endpoint returns ip pools with ip_version', function (): void {
+    $host = Host::factory()->create();
+    $pool = IpPool::factory()->create([
+        'host_id' => $host->id,
+        'ip_version' => 4,
+    ]);
+
+    $generated = ServiceToken::generate(
+        name: 'Catalog Reader',
+        abilities: [TokenAbility::IpsRead->value, TokenAbility::HostsRead->value, TokenAbility::ImagesRead->value],
+    );
+
+    $this->withToken($generated['plain_text_token'])
+        ->getJson('/api/v1/external/ips')
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $pool->id)
+        ->assertJsonPath('data.0.ip_version', 4);
+
+    $this->withToken($generated['plain_text_token'])
+        ->getJson('/api/v1/external/hosts')
+        ->assertOk();
+
+    $this->withToken($generated['plain_text_token'])
+        ->getJson('/api/v1/external/images')
+        ->assertOk();
+});
+
+test('external users endpoint updates tenant status and forbids modifying admin status', function (): void {
+    $admin = User::factory()->create(['status' => 'active']);
+    $admin->assignRole('admin');
+
+    $customer = User::factory()->create(['status' => 'active']);
+    $customer->assignRole('customer');
+
+    $generated = ServiceToken::generate(
+        name: 'User Manager',
+        abilities: [TokenAbility::UsersRead->value, TokenAbility::UsersWrite->value],
+    );
+
+    $this->withToken($generated['plain_text_token'])
+        ->postJson("/api/v1/external/users/{$customer->id}/status", [
+            'status' => 'suspended',
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'suspended');
+
+    $this->withToken($generated['plain_text_token'])
+        ->postJson("/api/v1/external/users/{$admin->id}/status", [
+            'status' => 'suspended',
+        ])
+        ->assertForbidden();
+});
+
+test('external vms, snapshots, and metrics endpoints preserve routes and ownership checks', function (): void {
+    $customer = User::factory()->create(['status' => 'active']);
+    $customer->assignRole('customer');
+    $host = Host::factory()->create();
+
+    $vmA = VirtualMachine::factory()->create(['user_id' => $customer->id, 'host_id' => $host->id]);
+    $vmB = VirtualMachine::factory()->create(['user_id' => $customer->id, 'host_id' => $host->id]);
+    $snapshotB = VmSnapshot::factory()->create(['virtual_machine_id' => $vmB->id]);
+
+    $generated = ServiceToken::generate(
+        name: 'VM Orchestrator',
+        abilities: [
+            TokenAbility::VmsRead->value,
+            TokenAbility::SnapshotsRead->value,
+            TokenAbility::SnapshotsWrite->value,
+            TokenAbility::MetricsRead->value,
+        ],
+    );
+
+    $this->withToken($generated['plain_text_token'])
+        ->getJson('/api/v1/external/vms')
+        ->assertOk()
+        ->assertJsonPath('meta.total', 2);
+
+    $this->withToken($generated['plain_text_token'])
+        ->getJson("/api/v1/external/vms/{$vmA->id}")
+        ->assertOk()
+        ->assertJsonPath('data.id', $vmA->id);
+
+    $this->withToken($generated['plain_text_token'])
+        ->getJson("/api/v1/external/vms/{$vmB->id}/snapshots")
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $snapshotB->id);
+
+    $this->withToken($generated['plain_text_token'])
+        ->deleteJson("/api/v1/external/vms/{$vmA->id}/snapshots/{$snapshotB->id}")
+        ->assertNotFound();
+
+    $this->withToken($generated['plain_text_token'])
+        ->getJson("/api/v1/external/vms/{$vmA->id}/metrics")
         ->assertOk();
 });

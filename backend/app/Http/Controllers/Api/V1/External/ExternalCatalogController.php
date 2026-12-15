@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\External;
 
 use App\Http\Controllers\Controller;
-use App\Models\Host;
-use App\Models\Image;
-use App\Models\IpPool;
+use App\Queries\Catalog\ListEnabledImagesQuery;
+use App\Queries\Catalog\ListExternalHostsQuery;
+use App\Queries\Catalog\ListExternalIpPoolsQuery;
 use App\Services\Vps\VpsPlanCatalogService;
 use Illuminate\Http\JsonResponse;
 use Spatie\RouteAttributes\Attributes\Get;
@@ -23,6 +23,9 @@ final class ExternalCatalogController extends Controller
 {
     public function __construct(
         private readonly VpsPlanCatalogService $planCatalog,
+        private readonly ListEnabledImagesQuery $listEnabledImages,
+        private readonly ListExternalHostsQuery $listExternalHosts,
+        private readonly ListExternalIpPoolsQuery $listExternalIpPools,
     ) {}
 
     /**
@@ -42,13 +45,8 @@ final class ExternalCatalogController extends Controller
     #[Get('images', name: 'external.images.index', middleware: ['token.ability:images:read'])]
     public function images(): JsonResponse
     {
-        $images = Image::query()
-            ->where('enabled', true)
-            ->orderBy('id')
-            ->get();
-
         return response()->json([
-            'data' => $images,
+            'data' => $this->listEnabledImages->handle(),
         ]);
     }
 
@@ -58,13 +56,8 @@ final class ExternalCatalogController extends Controller
     #[Get('hosts', name: 'external.hosts.index', middleware: ['token.ability:hosts:read'])]
     public function hosts(): JsonResponse
     {
-        $hosts = Host::query()
-            ->select(['id', 'name', 'region', 'status', 'is_active'])
-            ->orderBy('id')
-            ->get();
-
         return response()->json([
-            'data' => $hosts,
+            'data' => $this->listExternalHosts->handle(),
         ]);
     }
 
@@ -74,13 +67,8 @@ final class ExternalCatalogController extends Controller
     #[Get('ips', name: 'external.ips.index', middleware: ['token.ability:ips:read'])]
     public function ips(): JsonResponse
     {
-        $pools = IpPool::query()
-            ->select(['id', 'name', 'version', 'cidr', 'gateway', 'host_id'])
-            ->orderBy('id')
-            ->get();
-
         return response()->json([
-            'data' => $pools,
+            'data' => $this->listExternalIpPools->handle(),
         ]);
     }
 }
