@@ -17,6 +17,8 @@ Collected metrics per instance:
 
 Telemetry is written in bulk batches from the `metrics` queue worker into single-node **VictoriaMetrics** (`victoriametrics/victoria-metrics:v1.116.0`), queried via MetricsQL `rollup()` and `max_over_time()`, served with tenant-isolated Redis response caching (`ETag`), and rendered as responsive SVG charts on the instance detail modal.
 
+![Historical Instance Metrics](../assets/instance-metrics.png)
+
 ---
 
 ## 2. Feature Flag (`metrics.enabled` / `METRICS_ENABLED`)

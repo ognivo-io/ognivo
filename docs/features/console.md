@@ -11,6 +11,8 @@ The terminal is opened through one of two **drivers**. Each driver maps to a dif
 
 Alongside the interactive terminal there is a separate, read-only **Boot Log** tab (see [Boot log](#7-boot-log)). For containers it fetches the retained liblxc console ring buffer via the API; for running virtual machines it attaches or mirrors the live `ttyS0` serial console stream.
 
+![Live Web Terminal](../assets/web-terminal-console.png)
+
 ---
 
 ## 1. Architecture Overview

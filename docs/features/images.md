@@ -105,8 +105,6 @@ The instance type is `container` or `virtual-machine`. In `1.0.0-alpha.2`, all g
 
 ![Instance Provisioning Modal](../assets/provision-instance-modal.png)
 
-> *Note: `docs/assets/provision-instance-modal.png` is a legacy UI screenshot that predates guest access controls and the sectioned `CreateVmModal` layout (Access, conditional IPv6 Network, and gated Advanced cloud-init sections).*
-
 ### 2.4 Guest OS Family Abstraction & Cloud-Init Adapters
 
 When provisioning an instance, Ognivo resolves the catalog image to an OS-specific adapter via `GuestOsResolver` and the pluggable `GuestOsAdapterInterface` layer (`backend/app/Services/Hypervisor/GuestOs/`). Each adapter tailors cloud-init network configuration, default login username resolution, and VM hypervisor flags to match the target distribution's network stack and bootloader requirements:
