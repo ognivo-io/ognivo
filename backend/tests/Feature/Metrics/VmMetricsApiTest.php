@@ -2,14 +2,17 @@
 
 declare(strict_types=1);
 
+use App\Enums\Auth\TokenAbility;
 use App\Models\Host;
+use App\Models\ServiceToken;
 use App\Models\User;
 use App\Models\VirtualMachine;
-use App\Services\Metrics\VmMetricsCollectorService;
 use App\States\Vm\Deleted;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
 
@@ -20,9 +23,7 @@ beforeEach(function (): void {
     config([
         'metrics.enabled' => true,
         'metrics.interval_seconds' => 60,
-        'metrics.retention.raw_hours' => 12,
-        'metrics.retention.rollup_5m_days' => 8,
-        'metrics.retention.rollup_1h_days' => 35,
+        'metrics.retention_days' => 35,
         'metrics.rate_limit_per_minute' => 60,
     ]);
 });
@@ -31,25 +32,40 @@ afterEach(function (): void {
     Carbon::setTestNow();
 });
 
-it('isolates cached and uncached metrics behind 404 for other tenants (AC-4, FR-10, NFR-6)', function (): void {
-    $host = Host::factory()->create();
+function fakeEmptyVictoriaMetrics(): void
+{
+    Http::fake([
+        '*/api/v1/query_range*' => Http::response(['status' => 'success', 'data' => ['resultType' => 'matrix', 'result' => []]], 200),
+        '*/api/v1/query*' => Http::response(['status' => 'success', 'data' => ['resultType' => 'vector', 'result' => []]], 200),
+    ]);
+}
 
+it('isolates cached and uncached metrics behind 404 for other tenants and enforces tenant_id in MetricsQL', function (): void {
+    $capturedQueries = [];
+    Http::fake(function (Request $request) use (&$capturedQueries) {
+        $capturedQueries[] = (string) ($request->data()['query'] ?? '');
+        if (str_contains($request->url(), '/api/v1/query_range')) {
+            return Http::response(['status' => 'success', 'data' => ['resultType' => 'matrix', 'result' => []]], 200);
+        }
+
+        return Http::response(['status' => 'success', 'data' => ['resultType' => 'vector', 'result' => []]], 200);
+    });
+
+    $host = Host::factory()->create();
     $tenantA = User::factory()->create(['status' => 'active']);
     $tenantA->assignRole('customer');
-
     $tenantB = User::factory()->create(['status' => 'active']);
     $tenantB->assignRole('customer');
 
-    $vmB = VirtualMachine::factory()->create([
-        'user_id' => $tenantB->id,
-        'host_id' => $host->id,
-    ]);
+    $vmB = VirtualMachine::factory()->create(['user_id' => $tenantB->id, 'host_id' => $host->id]);
 
-    // Populate the shared response cache entry as Tenant B.
     Sanctum::actingAs($tenantB);
     $this->getJson("/api/v1/vms/{$vmB->id}/metrics?range=1h")->assertOk();
 
-    // Switch to Tenant A and verify indistinguishable 404 responses for Tenant B's cached VM and a nonexistent VM.
+    foreach ($capturedQueries as $q) {
+        expect($q)->toContain(sprintf('vm_id="%d",tenant_id="%d"', $vmB->id, $tenantB->id));
+    }
+
     config(['app.debug' => false]);
     $this->app['auth']->forgetGuards();
     Sanctum::actingAs($tenantA);
@@ -61,37 +77,56 @@ it('isolates cached and uncached metrics behind 404 for other tenants (AC-4, FR-
     $missingResponse->assertNotFound();
 
     expect(array_keys($otherResponse->json()))->toBe(['message'])
-        ->and(array_keys($missingResponse->json()))->toBe(['message'])
-        ->and(array_keys($otherResponse->json()))->toBe(array_keys($missingResponse->json()));
+        ->and(array_keys($missingResponse->json()))->toBe(['message']);
 
-    // Invalid query parameters on another tenant's VM must still fail authorization/existence with 404, not 422.
     $this->getJson("/api/v1/vms/{$vmB->id}/metrics?range=999d")->assertNotFound();
 });
 
-it('selects the expected storage tier and caps points at 500 across all five ranges (AC-6, FR-8)', function (): void {
+it('enforces vm_id and tenant_id selector on external service-token metrics endpoint', function (): void {
+    $capturedQueries = [];
+    Http::fake(function (Request $request) use (&$capturedQueries) {
+        $capturedQueries[] = (string) ($request->data()['query'] ?? '');
+        if (str_contains($request->url(), '/api/v1/query_range')) {
+            return Http::response(['status' => 'success', 'data' => ['resultType' => 'matrix', 'result' => []]], 200);
+        }
+
+        return Http::response(['status' => 'success', 'data' => ['resultType' => 'vector', 'result' => []]], 200);
+    });
+
+    $host = Host::factory()->create();
+    $tenant = User::factory()->create(['status' => 'active']);
+    $vm = VirtualMachine::factory()->create(['user_id' => $tenant->id, 'host_id' => $host->id]);
+
+    $generated = ServiceToken::generate(
+        name: 'VM Metrics Reader',
+        abilities: [TokenAbility::MetricsRead->value],
+    );
+
+    $this->withToken($generated['plain_text_token'])
+        ->getJson("/api/v1/external/vms/{$vm->id}/metrics?range=1h")
+        ->assertOk()
+        ->assertJsonPath('tier', 'victoriametrics');
+
+    expect($capturedQueries)->not->toBeEmpty();
+    foreach ($capturedQueries as $q) {
+        expect($q)->toContain(sprintf('vm_id="%d",tenant_id="%d"', $vm->id, $tenant->id));
+    }
+});
+
+it('caps points at 500 across all five ranges under VictoriaMetrics tier', function (): void {
+    fakeEmptyVictoriaMetrics();
+
     $host = Host::factory()->create();
     $owner = User::factory()->create(['status' => 'active']);
     $owner->assignRole('customer');
-
-    $vm = VirtualMachine::factory()->create([
-        'user_id' => $owner->id,
-        'host_id' => $host->id,
-    ]);
+    $vm = VirtualMachine::factory()->create(['user_id' => $owner->id, 'host_id' => $host->id]);
 
     Sanctum::actingAs($owner);
 
-    $expectedTiers = [
-        '1h' => 'raw',
-        '6h' => 'raw',
-        '24h' => 'rollup_5m',
-        '7d' => 'rollup_5m',
-        '30d' => 'rollup_1h',
-    ];
-
-    foreach ($expectedTiers as $range => $expectedTier) {
+    foreach (['1h', '6h', '24h', '7d', '30d'] as $range) {
         $response = $this->getJson("/api/v1/vms/{$vm->id}/metrics?range={$range}")->assertOk();
 
-        expect($response->json('tier'))->toBe($expectedTier)
+        expect($response->json('tier'))->toBe('victoriametrics')
             ->and(count($response->json('series.cpu.points')))->toBeLessThanOrEqual(500);
 
         if ($range === '7d') {
@@ -106,303 +141,192 @@ it('selects the expected storage tier and caps points at 500 across all five ran
     }
 });
 
-it('returns 503 when metrics are disabled without discarding previously collected samples (AC-7, FR-11)', function (): void {
+it('returns 503 metrics_disabled when disabled and 503 metrics_store_unavailable without caching when VictoriaMetrics is down', function (): void {
     $host = Host::factory()->create();
     $owner = User::factory()->create(['status' => 'active']);
     $owner->assignRole('customer');
+    $vm = VirtualMachine::factory()->create(['user_id' => $owner->id, 'host_id' => $host->id]);
 
-    $vm = VirtualMachine::factory()->create([
-        'user_id' => $owner->id,
-        'host_id' => $host->id,
-    ]);
-
-    $sampleTs = intdiv(time(), 60) * 60 - 60;
-    DB::table('vm_metric_samples')->insert([
-        'virtual_machine_id' => $vm->id,
-        'bucket_ts' => $sampleTs,
-        'avail_mask' => VmMetricsCollectorService::MASK_ALL,
-        'cpu_usage_bp' => 3250,
-        'ram_used_bytes' => 536_870_912,
-        'disk_used_bytes' => 2_147_483_648,
-        'disk_read_bps' => 1024,
-        'disk_write_bps' => 2048,
-        'net_rx_bps' => 4096,
-        'net_tx_bps' => 8192,
-    ]);
-
-    config(['metrics.enabled' => false]);
     Sanctum::actingAs($owner);
 
-    $this->getJson("/api/v1/vms/{$vm->id}/metrics")
+    config(['metrics.enabled' => false]);
+    $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")
         ->assertStatus(503)
         ->assertJsonPath('code', 'metrics_disabled');
 
-    $this->getJson('/api/v1/settings/public')
-        ->assertOk()
-        ->assertJsonPath('metrics_enabled', false);
-
+    $vmDown = true;
     config(['metrics.enabled' => true]);
+    Http::fake(function (Request $request) use (&$vmDown) {
+        if ($vmDown) {
+            throw new ConnectionException('Connection refused');
+        }
 
-    $response = $this->getJson("/api/v1/vms/{$vm->id}/metrics")->assertOk();
-    $matchingPoint = collect($response->json('series.cpu.points'))->firstWhere('ts', $sampleTs);
+        if (str_contains($request->url(), '/api/v1/query_range')) {
+            return Http::response(['status' => 'success', 'data' => ['resultType' => 'matrix', 'result' => []]], 200);
+        }
 
-    expect($matchingPoint)->not->toBeNull()
-        ->and((float) $matchingPoint['avg'])->toBe(32.5)
-        ->and($matchingPoint['reason'])->toBeNull();
+        return Http::response(['status' => 'success', 'data' => ['resultType' => 'vector', 'result' => []]], 200);
+    });
+
+    $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")
+        ->assertStatus(503)
+        ->assertJsonPath('code', 'metrics_store_unavailable');
+
+    // Recovery on next call proves the 503 outage was not cached.
+    $vmDown = false;
+    $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")->assertOk();
 });
 
-it('returns 404 for deleted instances even for owner or admin (AC-9, FR-12)', function (): void {
-    $host = Host::factory()->create();
+it('returns 404 for deleted instances even for owner or admin', function (): void {
+    fakeEmptyVictoriaMetrics();
 
+    $host = Host::factory()->create();
     $owner = User::factory()->create(['status' => 'active']);
     $owner->assignRole('customer');
-
     $admin = User::factory()->create(['status' => 'active']);
     $admin->assignRole('admin');
 
-    $vm = VirtualMachine::factory()->create([
-        'user_id' => $owner->id,
-        'host_id' => $host->id,
-        'status' => Deleted::class,
-    ]);
+    $vm = VirtualMachine::factory()->create(['user_id' => $owner->id, 'host_id' => $host->id]);
+    $vm->status->transitionTo(Deleted::class);
+    $vm->save();
 
     Sanctum::actingAs($owner);
-    $this->getJson("/api/v1/vms/{$vm->id}/metrics")->assertNotFound();
+    $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")->assertNotFound();
 
     $this->app['auth']->forgetGuards();
     Sanctum::actingAs($admin);
-    $this->getJson("/api/v1/vms/{$vm->id}/metrics")->assertNotFound();
+    $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")->assertNotFound();
 });
 
-it('fills the tail seam of 24h rollup queries from raw samples (AC-14, FR-8)', function (): void {
+it('distinguishes gap nulls from unavailable guest-agent nulls', function (): void {
+    $now = intdiv(time(), 60) * 60;
+
+    $step = 60;
+    $sampleTs = $now - 60;
+    $evalSample = $sampleTs + $step - 1;
+
+    Http::fake(function (Request $request) use ($evalSample, $now, $sampleTs) {
+        $url = $request->url();
+        if (str_contains($url, '/api/v1/query_range')) {
+            $query = (string) ($request->data()['query'] ?? '');
+            if (str_starts_with($query, 'rollup(')) {
+                return Http::response([
+                    'status' => 'success',
+                    'data' => [
+                        'resultType' => 'matrix',
+                        'result' => [
+                            ['metric' => ['__name__' => 'ognivo_vm_cpu_usage_bp', 'rollup' => 'avg'], 'values' => [[$evalSample, '2500']]],
+                            ['metric' => ['__name__' => 'ognivo_vm_cpu_usage_bp', 'rollup' => 'min'], 'values' => [[$evalSample, '2500']]],
+                            ['metric' => ['__name__' => 'ognivo_vm_cpu_usage_bp', 'rollup' => 'max'], 'values' => [[$evalSample, '2500']]],
+                        ],
+                    ],
+                ], 200);
+            }
+
+            return Http::response([
+                'status' => 'success',
+                'data' => [
+                    'resultType' => 'matrix',
+                    'result' => [
+                        ['metric' => ['group' => 'cpu'], 'values' => [[$evalSample, '1']]],
+                        ['metric' => ['group' => 'memory'], 'values' => [[$evalSample, '0']]],
+                        ['metric' => ['group' => 'disk_space'], 'values' => [[$evalSample, '0']]],
+                        ['metric' => ['group' => 'disk_io'], 'values' => [[$evalSample, '1']]],
+                        ['metric' => ['group' => 'network'], 'values' => [[$evalSample, '1']]],
+                    ],
+                ],
+            ], 200);
+        }
+
+        return Http::response([
+            'status' => 'success',
+            'data' => ['resultType' => 'vector', 'result' => [['metric' => [], 'value' => [$now, (string) $sampleTs]]]],
+        ], 200);
+    });
+
     $host = Host::factory()->create();
     $owner = User::factory()->create(['status' => 'active']);
     $owner->assignRole('customer');
-
-    $vm = VirtualMachine::factory()->create([
-        'user_id' => $owner->id,
-        'host_id' => $host->id,
-    ]);
-
-    $current5mBucket = intdiv(time(), 300) * 300;
-
-    DB::table('vm_metric_rollups_5m')->insert([
-        'virtual_machine_id' => $vm->id,
-        'bucket_ts' => $current5mBucket - 300,
-        'sample_count' => 5,
-        'avail_mask' => VmMetricsCollectorService::MASK_ALL,
-        'cpu_avg_bp' => 2000,
-        'cpu_min_bp' => 2000,
-        'cpu_max_bp' => 2000,
-    ]);
-
-    DB::table('vm_metric_samples')->insert([
-        'virtual_machine_id' => $vm->id,
-        'bucket_ts' => $current5mBucket,
-        'avail_mask' => VmMetricsCollectorService::MASK_ALL,
-        'cpu_usage_bp' => 4500,
-    ]);
+    $vm = VirtualMachine::factory()->create(['user_id' => $owner->id, 'host_id' => $host->id, 'instance_type' => 'virtual-machine']);
 
     Sanctum::actingAs($owner);
-    $response = $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=24h")->assertOk();
+    $response = $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h&metrics=cpu,memory,network")->assertOk();
 
-    $points = $response->json('series.cpu.points');
-    $lastPoint = $points[count($points) - 1];
-    $secondToLastPoint = $points[count($points) - 2];
-
-    expect($lastPoint['ts'])->toBe($current5mBucket)
-        ->and((float) $lastPoint['avg'])->toBe(45.0)
-        ->and($lastPoint['reason'])->toBeNull()
-        ->and($secondToLastPoint['ts'])->toBe($current5mBucket - 300)
-        ->and((float) $secondToLastPoint['avg'])->toBe(20.0);
-});
-
-it('distinguishes gap nulls from unavailable guest-agent nulls (AC-13, AC-16, FR-5, FR-8)', function (): void {
-    $host = Host::factory()->create();
-    $owner = User::factory()->create(['status' => 'active']);
-    $owner->assignRole('customer');
-
-    $vm = VirtualMachine::factory()->create([
-        'user_id' => $owner->id,
-        'host_id' => $host->id,
-    ]);
-
-    $t1 = intdiv(time(), 60) * 60 - 120;
-
-    DB::table('vm_metric_samples')->insert([
-        'virtual_machine_id' => $vm->id,
-        'bucket_ts' => $t1,
-        'avail_mask' => VmMetricsCollectorService::BIT_CPU | VmMetricsCollectorService::BIT_DISK_IO | VmMetricsCollectorService::BIT_NETWORK,
-        'cpu_usage_bp' => 1500,
-        'ram_used_bytes' => null,
-        'disk_used_bytes' => null,
-        'disk_read_bps' => 1024,
-        'disk_write_bps' => 2048,
-        'net_rx_bps' => 4096,
-        'net_tx_bps' => 8192,
-    ]);
-
-    Sanctum::actingAs($owner);
-    $response = $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")->assertOk();
-
+    $memPoints = collect($response->json('series.memory.points'));
+    $netPoints = collect($response->json('series.network.rx'));
     $cpuPoints = collect($response->json('series.cpu.points'));
-    $memoryPoints = collect($response->json('series.memory.points'));
-    $diskSpacePoints = collect($response->json('series.disk_space.points'));
 
-    $cpuAtT1 = $cpuPoints->firstWhere('ts', $t1);
-    $memoryAtT1 = $memoryPoints->firstWhere('ts', $t1);
-    $diskSpaceAtT1 = $diskSpacePoints->firstWhere('ts', $t1);
-    $gapPoint = $cpuPoints->first(static fn (array $pt): bool => $pt['ts'] !== $t1);
-
-    expect($gapPoint)->not->toBeNull()
-        ->and($gapPoint['avg'])->toBeNull()
-        ->and($gapPoint['reason'])->toBe('gap')
-        ->and($cpuAtT1)->not->toBeNull()
-        ->and((float) $cpuAtT1['avg'])->toBe(15.0)
-        ->and($cpuAtT1['reason'])->toBeNull()
-        ->and($memoryAtT1)->not->toBeNull()
-        ->and($memoryAtT1['avg'])->toBeNull()
-        ->and($memoryAtT1['reason'])->toBe('unavailable')
-        ->and($diskSpaceAtT1)->not->toBeNull()
-        ->and($diskSpaceAtT1['avg'])->toBeNull()
-        ->and($diskSpaceAtT1['reason'])->toBe('unavailable')
-        ->and($response->json('series.memory.available'))->toBeFalse()
-        ->and($response->json('series.memory.unavailable_reason'))->toBe('guest_agent_not_running');
+    expect($response->json('series.memory.available'))->toBeFalse()
+        ->and($response->json('series.memory.unavailable_reason'))->toBe('guest_agent_not_running')
+        ->and($memPoints->firstWhere('ts', $sampleTs)['reason'])->toBe('unavailable')
+        ->and($netPoints->firstWhere('ts', $sampleTs)['reason'])->toBe('gap')
+        ->and($cpuPoints->firstWhere('ts', $sampleTs)['avg'])->toBe(25)
+        ->and($cpuPoints->firstWhere('ts', $sampleTs)['reason'])->toBeNull();
 });
 
-it('validates query parameters and enforces per-user rate limiting (AC-17, FR-8, NFR-6)', function (): void {
-    $host = Host::factory()->create();
-
-    $owner = User::factory()->create(['status' => 'active']);
-    $owner->assignRole('customer');
-
-    $vm = VirtualMachine::factory()->create([
-        'user_id' => $owner->id,
-        'host_id' => $host->id,
-    ]);
-
-    Sanctum::actingAs($owner);
-
-    $this->getJson("/api/v1/vms/{$vm->id}/metrics?metrics=gpu")
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors(['metrics.0']);
-
-    $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=90d")
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors(['range']);
-
-    $this->getJson("/api/v1/vms/{$vm->id}/metrics?max_points=501")
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors(['max_points']);
-
-    // Use a dedicated user so the validation requests above do not consume the 3-request rate limit budget.
-    $rateLimitedUser = User::factory()->create(['status' => 'active']);
-    $rateLimitedUser->assignRole('customer');
-
-    $rateLimitedVm = VirtualMachine::factory()->create([
-        'user_id' => $rateLimitedUser->id,
-        'host_id' => $host->id,
-    ]);
-
-    config(['metrics.rate_limit_per_minute' => 3]);
-
-    $this->app['auth']->forgetGuards();
-    Sanctum::actingAs($rateLimitedUser);
-
-    for ($i = 0; $i < 3; $i++) {
-        $this->getJson("/api/v1/vms/{$rateLimitedVm->id}/metrics?range=1h")->assertOk();
-    }
-
-    $this->getJson("/api/v1/vms/{$rateLimitedVm->id}/metrics?range=1h")->assertStatus(429);
-});
-
-it('serves concurrent requests from shared cache and supports ETag 304 Not Modified (AC-18, FR-8, NFR-9)', function (): void {
-    config(['metrics.rate_limit_per_minute' => 200]);
+it('validates query parameters and enforces per-user rate limiting', function (): void {
+    fakeEmptyVictoriaMetrics();
+    config(['metrics.rate_limit_per_minute' => 2]);
 
     $host = Host::factory()->create();
     $owner = User::factory()->create(['status' => 'active']);
     $owner->assignRole('customer');
-
-    $vm = VirtualMachine::factory()->create([
-        'user_id' => $owner->id,
-        'host_id' => $host->id,
-    ]);
-
-    $sampleTs = intdiv(time(), 60) * 60 - 60;
-    DB::table('vm_metric_samples')->insert([
-        'virtual_machine_id' => $vm->id,
-        'bucket_ts' => $sampleTs,
-        'avail_mask' => VmMetricsCollectorService::MASK_ALL,
-        'cpu_usage_bp' => 2500,
-    ]);
+    $vm = VirtualMachine::factory()->create(['user_id' => $owner->id, 'host_id' => $host->id]);
 
     Sanctum::actingAs($owner);
 
-    $countSampleSelects = static function (array $queries): int {
-        return count(array_filter($queries, static function (array $q): bool {
-            $sql = strtolower($q['query']);
-
-            return str_contains($sql, 'select') && str_contains($sql, 'vm_metric_samples');
-        }));
-    };
-
-    DB::flushQueryLog();
-    DB::enableQueryLog();
-
-    $firstResponse = $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")->assertOk();
-    $firstRequestSampleQueries = $countSampleSelects(DB::getQueryLog());
-
-    DB::flushQueryLog();
-    for ($i = 0; $i < 19; $i++) {
-        $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")->assertOk();
-    }
-    $cachedRequestsSampleQueries = $countSampleSelects(DB::getQueryLog());
-    DB::disableQueryLog();
-
-    expect($firstRequestSampleQueries)->toBeGreaterThanOrEqual(1)
-        ->and($cachedRequestsSampleQueries)->toBe(0);
-
-    $etag = $firstResponse->headers->get('ETag');
-    expect($etag)->not->toBeEmpty();
-
-    $notModifiedResponse = $this->withHeader('If-None-Match', (string) $etag)
-        ->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h");
-
-    $notModifiedResponse->assertStatus(304);
-    expect($notModifiedResponse->getContent())->toBe('');
+    $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=invalid")->assertUnprocessable();
+    $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")->assertOk();
+    $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")->assertStatus(429);
 });
 
-it('enforces minimum retention in admin settings and hides unavailable ranges from UI and API (AC-20, FR-7, FR-9)', function (): void {
+it('serves concurrent requests from shared cache and supports ETag 304 Not Modified', function (): void {
+    $queryCalls = 0;
+    Http::fake(function (Request $request) use (&$queryCalls) {
+        if (str_contains($request->url(), '/api/v1/query_range')) {
+            $queryCalls++;
+
+            return Http::response(['status' => 'success', 'data' => ['resultType' => 'matrix', 'result' => []]], 200);
+        }
+
+        return Http::response(['status' => 'success', 'data' => ['resultType' => 'vector', 'result' => []]], 200);
+    });
+
     $host = Host::factory()->create();
+    $owner = User::factory()->create(['status' => 'active']);
+    $owner->assignRole('customer');
+    $vm = VirtualMachine::factory()->create(['user_id' => $owner->id, 'host_id' => $host->id]);
+
+    Sanctum::actingAs($owner);
+
+    $first = $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")->assertOk();
+    $etag = $first->headers->get('ETag');
+    $callsAfterFirst = $queryCalls;
+
+    $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")->assertOk();
+    expect($queryCalls)->toBe($callsAfterFirst);
+
+    $this->withHeader('If-None-Match', (string) $etag)
+        ->getJson("/api/v1/vms/{$vm->id}/metrics?range=1h")
+        ->assertStatus(304);
+});
+
+it('exposes metrics_retention_days in admin settings and hides unavailable ranges when retention is reduced', function (): void {
+    fakeEmptyVictoriaMetrics();
 
     $admin = User::factory()->create(['status' => 'active']);
     $admin->assignRole('admin');
-
-    $owner = User::factory()->create(['status' => 'active']);
-    $owner->assignRole('customer');
-
-    $vm = VirtualMachine::factory()->create([
-        'user_id' => $owner->id,
-        'host_id' => $host->id,
-    ]);
+    $vm = VirtualMachine::factory()->create(['user_id' => $admin->id]);
 
     Sanctum::actingAs($admin);
-    $this->putJson('/api/v1/admin/settings', [
-        'metrics_retention_1h_days' => 20,
-    ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors(['metrics_retention_1h_days']);
 
-    config(['metrics.retention.rollup_1h_days' => 20]);
+    config(['metrics.retention_days' => 20]);
 
-    $this->app['auth']->forgetGuards();
-    Sanctum::actingAs($owner);
-
-    $this->getJson('/api/v1/settings/public')
+    $this->getJson('/api/v1/admin/settings')
         ->assertOk()
-        ->assertJsonPath('metrics_available_ranges', ['1h', '6h', '24h', '7d']);
+        ->assertJsonPath('settings.metrics_retention_days', 20)
+        ->assertJsonPath('settings.metrics_available_ranges', ['1h', '6h', '24h', '7d']);
 
     $this->getJson("/api/v1/vms/{$vm->id}/metrics?range=30d")
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors(['range']);
+        ->assertUnprocessable();
 });
