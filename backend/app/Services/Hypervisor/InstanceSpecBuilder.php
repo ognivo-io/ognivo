@@ -103,6 +103,7 @@ class InstanceSpecBuilder
         $dnsServers = [];
         $ipv6 = null;
         $guestAddresses = [];
+        $networkSpec = null;
 
         if (! $isManual) {
             $primaryAllocation = $allocations[4] ?? $allocations[6] ?? null;
@@ -190,6 +191,8 @@ class InstanceSpecBuilder
             ipv6Address: $ipv6,
             dnsServers: $dnsServers,
             sshPasswordAuth: (bool) $vm->ssh_password_auth,
+            networkSpec: $networkSpec,
+            hostname: $isManual ? null : $vm->name,
         );
 
         if ($composed->userData !== null && $composed->userData !== '') {
@@ -358,6 +361,7 @@ class InstanceSpecBuilder
         InstanceType $instanceType = InstanceType::VirtualMachine,
         string $imageName = '',
     ): string {
+        $trimmedGateway = $gateway !== null && trim($gateway) !== '' ? trim($gateway) : null;
         $spec = new GuestNetworkSpec(
             mac: $macAddress,
             instanceType: $instanceType,
@@ -367,8 +371,8 @@ class InstanceSpecBuilder
                     family: 4,
                     address: $ipAddress,
                     prefix: $prefix,
-                    gateway: $gateway !== null && trim($gateway) !== '' ? trim($gateway) : null,
-                    onLink: false,
+                    gateway: $trimmedGateway,
+                    onLink: $this->requiresOnLinkRoute(4, $ipAddress, $prefix, $trimmedGateway),
                 ),
             ],
             dnsServers: NetworkConstants::normalizeDnsServers($dnsServers),
@@ -722,10 +726,35 @@ class InstanceSpecBuilder
                 address: $allocation->ip_string,
                 prefix: $prefix,
                 gateway: $gateway,
-                onLink: false,
+                onLink: $this->requiresOnLinkRoute($family, $allocation->ip_string, $prefix, $gateway),
             );
         }
 
         return $guestAddresses;
+    }
+
+    /**
+     * Determine whether a bridged/macvlan gateway sits outside the guest subnet and requires on-link routing.
+     *
+     * @param  4|6  $family
+     */
+    private function requiresOnLinkRoute(int $family, string $address, int $prefix, ?string $gateway): bool
+    {
+        if ($gateway === null || $gateway === '') {
+            return false;
+        }
+
+        try {
+            $subnetCidr = Cidr::fromString(sprintf('%s/%d', $address, $prefix));
+            $gatewayIp = IpAddress::fromString($gateway);
+
+            if ($family === 6 && $gatewayIp->isLinkLocal()) {
+                return false;
+            }
+
+            return ! $subnetCidr->contains($gatewayIp);
+        } catch (InvalidCidrException|InvalidIpAddressException) {
+            return false;
+        }
     }
 }

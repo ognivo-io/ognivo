@@ -19,12 +19,6 @@ final class GentooOsAdapter extends AbstractLinuxCloudInitOsAdapter
         return 'gentoo';
     }
 
-    #[Override]
-    public function defaultUsername(): string
-    {
-        return 'gentoo';
-    }
-
     /**
      * @return array<string, string>
      */
@@ -41,18 +35,15 @@ final class GentooOsAdapter extends AbstractLinuxCloudInitOsAdapter
     #[Override]
     public function sshInstallSpec(): SshInstallSpec
     {
+        $enableCmd = 'if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then systemctl enable --now sshd; else rc-update add sshd default && rc-service sshd start; fi';
+        $verifyCmd = 'if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then systemctl is-active --quiet sshd; else rc-service sshd status; fi';
+
         return new SshInstallSpec(
             packages: ['net-misc/openssh'],
             installCommands: ['emerge --quiet net-misc/openssh'],
-            enableStartCommands: ['rc-update add sshd default', 'rc-service sshd start'],
-            verifyCommand: 'rc-service sshd status',
-            cloudInitRuncmd: ['rc-update add sshd default', 'rc-service sshd start'],
+            enableStartCommands: [$enableCmd],
+            verifyCommand: $verifyCmd,
+            cloudInitRuncmd: [$enableCmd],
         );
-    }
-
-    #[Override]
-    public function sudoPackage(): ?string
-    {
-        return null;
     }
 }

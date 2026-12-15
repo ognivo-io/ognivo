@@ -88,6 +88,7 @@ network:
         -
           to: 0.0.0.0/0
           via: 169.254.0.1
+          on-link: true
       nameservers:
         addresses:
           - 1.1.1.1
@@ -113,6 +114,7 @@ network:
         -
           to: 0.0.0.0/0
           via: 169.254.0.1
+          on-link: true
       nameservers:
         addresses:
           - 1.1.1.1
@@ -199,6 +201,7 @@ network:
         -
           to: 0.0.0.0/0
           via: 169.254.0.1
+          on-link: true
         -
           to: '::/0'
           via: 'fe80::1'
@@ -232,6 +235,7 @@ network:
         -
           to: 0.0.0.0/0
           via: 169.254.0.1
+          on-link: true
         -
           to: '::/0'
           via: 'fe80::1'
@@ -752,11 +756,13 @@ YAML."\n",
         $this->assertStringStartsWith("#cloud-config\n", $vendorData);
 
         $parsed = Yaml::parse(substr($vendorData, strlen("#cloud-config\n")));
-        $this->assertSame('/etc/resolv.conf', $parsed['write_files'][0]['path'] ?? null);
-        $this->assertSame(
-            "nameserver 1.1.1.1\nnameserver 2606:4700:4700::1111\n",
-            $parsed['write_files'][0]['content'] ?? null,
-        );
-        $this->assertSame(["nmcli connection up 'cloud-init eth0' || true"], $parsed['runcmd'] ?? null);
+        $this->assertSame('/var/lib/cloud/scripts/per-boot/10-ognivo-net-reconcile.sh', $parsed['write_files'][0]['path'] ?? null);
+        $this->assertSame('0755', $parsed['write_files'][0]['permissions'] ?? null);
+        $script = (string) ($parsed['write_files'][0]['content'] ?? '');
+        $this->assertStringContainsString('DNS_SERVERS="1.1.1.1 2606:4700:4700::1111"', $script);
+        $this->assertStringContainsString('05-ognivo-${IFACE}.network', $script);
+        $this->assertStringContainsString('GatewayOnLink=yes', $script);
+        $this->assertStringContainsString('systemd-resolved', $script);
+        $this->assertSame(['/var/lib/cloud/scripts/per-boot/10-ognivo-net-reconcile.sh'], $parsed['runcmd'] ?? null);
     }
 }

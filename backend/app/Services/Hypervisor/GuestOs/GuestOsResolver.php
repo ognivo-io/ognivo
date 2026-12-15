@@ -12,7 +12,6 @@ use App\Services\Hypervisor\GuestOs\Adapters\DebianOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\GentooOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\RhelOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\SuseOsAdapter;
-use App\Services\Hypervisor\GuestOs\Adapters\UbuntuOsAdapter;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 
 /**
@@ -21,25 +20,47 @@ use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 final class GuestOsResolver
 {
     /**
-     * Map of RHEL-family image keywords to their default cloud-init usernames.
+     * Ordered map of image name keywords to Ognivo's suggested cloud-variant usernames for admin UI discovery.
      *
      * @var array<string, string>
      */
-    private const array RHEL_FAMILY_USERNAMES = [
+    private const array SUGGESTED_CLOUD_USERNAMES = [
+        'alpine' => 'alpine',
+        'cachyos' => 'cachyos',
+        'archlinux' => 'arch',
+        'sles' => 'sles',
+        'opensuse' => 'opensuse',
+        'suse' => 'opensuse',
+        'gentoo' => 'gentoo',
+        'freebsd' => 'freebsd',
+        'openeuler' => 'root',
+        'amazonlinux' => 'ec2-user',
+        'amazon' => 'ec2-user',
         'almalinux' => 'almalinux',
         'rocky' => 'rocky',
         'centos' => 'centos',
         'fedora' => 'fedora',
-        'oracle' => 'cloud-user',
-        'rhel' => 'cloud-user',
+        'oracle' => 'oracle',
+        'rhel' => 'rhel',
+        'azurelinux' => 'azureuser',
+        'mariner' => 'azureuser',
+        'kali' => 'kali',
+        'devuan' => 'devuan',
+        'raspberry-pi-os' => 'pi',
+        'raspbian' => 'pi',
+        'debian' => 'debian',
+        'linuxmint' => 'mint',
+        'ubuntu' => 'ubuntu',
+        'pop-os' => 'ubuntu',
+        'pop_os' => 'ubuntu',
     ];
 
     /**
-     * Resolve a guest OS adapter for the given image model or name, defaulting unknown images to Ubuntu.
+     * Resolve a guest OS adapter for the given image model or name, defaulting unknown images to Debian/Ubuntu.
      */
     public function resolve(Image|string|null $image): GuestOsAdapterInterface
     {
-        return $this->resolveKnown($image) ?? new UbuntuOsAdapter;
+        return $this->resolveKnown($image) ?? new DebianOsAdapter;
     }
 
     /**
@@ -58,13 +79,13 @@ final class GuestOsResolver
         }
 
         if (
-            $this->containsAny($normalized, ['archlinux', 'cachyos'])
-            || preg_match('/(^|[^a-z0-9])arch([^a-z0-9]|$)/', $normalized) === 1
+            $this->containsAny($normalized, ['cachyos', 'archlinux'])
+            || $this->containsWord($normalized, 'arch')
         ) {
             return new ArchOsAdapter;
         }
 
-        if ($this->containsAny($normalized, ['opensuse', 'sles', 'suse'])) {
+        if ($this->containsAny($normalized, ['sles', 'opensuse', 'suse'])) {
             return new SuseOsAdapter;
         }
 
@@ -72,30 +93,44 @@ final class GuestOsResolver
             return new GentooOsAdapter;
         }
 
-        if ($this->containsAny($normalized, ['freebsd', 'openbsd', 'netbsd'])) {
+        if ($this->containsAny($normalized, ['freebsd'])) {
             return new BsdOsAdapter;
         }
 
         if ($this->containsAny($normalized, ['openeuler'])) {
-            return new RhelOsAdapter('root', disableSecureBoot: true);
+            return new RhelOsAdapter(disableSecureBoot: true);
         }
 
-        if ($this->containsAny($normalized, ['amazonlinux', 'amazon'])) {
-            return new RhelOsAdapter('ec2-user');
+        if ($this->containsAny($normalized, [
+            'amazonlinux',
+            'amazon',
+            'almalinux',
+            'rocky',
+            'centos',
+            'fedora',
+            'oracle',
+            'rhel',
+            'azurelinux',
+            'mariner',
+        ])) {
+            return new RhelOsAdapter;
         }
 
-        foreach (self::RHEL_FAMILY_USERNAMES as $keyword => $username) {
-            if (str_contains($normalized, $keyword)) {
-                return new RhelOsAdapter($username);
-            }
-        }
-
-        if ($this->containsAny($normalized, ['debian', 'kali', 'devuan'])) {
+        if (
+            $this->containsAny($normalized, [
+                'kali',
+                'devuan',
+                'raspberry-pi-os',
+                'raspbian',
+                'debian',
+                'linuxmint',
+                'ubuntu',
+                'pop-os',
+                'pop_os',
+            ])
+            || $this->containsWord($normalized, 'mint')
+        ) {
             return new DebianOsAdapter;
-        }
-
-        if ($this->containsAny($normalized, ['ubuntu', 'linuxmint', 'pop-os', 'pop_os'])) {
-            return new UbuntuOsAdapter;
         }
 
         return null;
@@ -106,7 +141,12 @@ final class GuestOsResolver
      */
     public function suggestDefaultUser(string $imageName, ?string $variant = null, ?string $source = null): ?string
     {
-        $adapter = $this->resolveKnown($imageName);
+        $normalizedName = strtolower(trim($imageName));
+        if ($normalizedName === '') {
+            return null;
+        }
+
+        $adapter = $this->resolveKnown($normalizedName);
         if ($adapter === null) {
             return null;
         }
@@ -117,7 +157,6 @@ final class GuestOsResolver
         }
 
         if ($normalizedVariant === null) {
-            $normalizedName = strtolower(trim($imageName));
             if (str_ends_with($normalizedName, '/cloud')) {
                 $normalizedVariant = 'cloud';
             } elseif (str_ends_with($normalizedName, '/default')) {
@@ -130,15 +169,7 @@ final class GuestOsResolver
         }
 
         if ($normalizedVariant === 'cloud') {
-            if (
-                str_contains(strtolower($imageName), 'rocky')
-                && $source !== null
-                && str_contains(strtolower($source), 'images.linuxcontainers.org')
-            ) {
-                return 'cloud-user';
-            }
-
-            return $adapter->defaultUsername();
+            return $this->suggestCloudUsername($normalizedName);
         }
 
         if (
@@ -148,10 +179,34 @@ final class GuestOsResolver
                 || $adapter instanceof SuseOsAdapter
             )
         ) {
-            return $adapter->defaultUsername();
+            return $this->suggestCloudUsername($normalizedName);
         }
 
         return null;
+    }
+
+    private function suggestCloudUsername(string $normalizedName): ?string
+    {
+        foreach (self::SUGGESTED_CLOUD_USERNAMES as $keyword => $username) {
+            if (str_contains($normalizedName, $keyword)) {
+                return $username;
+            }
+        }
+
+        if ($this->containsWord($normalizedName, 'arch')) {
+            return 'arch';
+        }
+
+        if ($this->containsWord($normalizedName, 'mint')) {
+            return 'mint';
+        }
+
+        return null;
+    }
+
+    private function containsWord(string $haystack, string $word): bool
+    {
+        return preg_match('/(^|[^a-z0-9])'.preg_quote($word, '/').'([^a-z0-9]|$)/', $haystack) === 1;
     }
 
     /**

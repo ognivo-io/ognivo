@@ -363,9 +363,8 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
 
         $this->assertSame('/etc/rc.conf.d/routing', $parsedUserData['write_files'][0]['path'] ?? null);
         $this->assertStringContainsString('route_ognivo_gw="-host 169.254.0.1 -iface vtnet0"', $routingContent);
-        $this->assertStringContainsString('defaultrouter="169.254.0.1"', $routingContent);
-        $this->assertStringContainsString('ifconfig_vtnet0_ipv6="inet6 2001:db8:100::20 prefixlen 128"', $routingContent);
-        $this->assertStringContainsString('route_ognivo_gw6="-host fe80::1%vtnet0 -interface vtnet0"', $routingContent);
+        $this->assertStringNotContainsString('ifconfig_vtnet0_ipv6=', $routingContent);
         $this->assertStringContainsString('ipv6_defaultrouter="fe80::1%vtnet0"', $routingContent);
+        $this->assertSame(['service routing restart'], $parsedUserData['runcmd'] ?? null);
     }
 }

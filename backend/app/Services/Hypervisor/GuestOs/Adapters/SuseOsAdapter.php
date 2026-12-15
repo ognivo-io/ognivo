@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Hypervisor\GuestOs\Adapters;
 
-use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Override;
 
@@ -20,19 +19,24 @@ final class SuseOsAdapter extends AbstractLinuxCloudInitOsAdapter
     }
 
     #[Override]
-    public function defaultUsername(): string
+    public function sudoGroup(): string
     {
-        return 'opensuse';
+        return 'users';
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * Ensure the target sudo group exists before creating the user on minimal openSUSE images.
+     *
+     * @return list<string>
      */
     #[Override]
-    protected function routedRoutes(): array
+    public function userCreateCommand(string $username, string $sudoGroup): array
     {
+        $safeGroup = $this->sanitizeShellToken($sudoGroup);
+        $safeUser = $this->sanitizeShellToken($username);
+
         return [
-            ['to' => '0.0.0.0/0', 'via' => NetworkConstants::ROUTED_GUEST_GATEWAY],
+            sprintf('groupadd -f %s && useradd -m -s /bin/bash -G %s %s', $safeGroup, $safeGroup, $safeUser),
         ];
     }
 

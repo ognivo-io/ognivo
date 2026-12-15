@@ -19,12 +19,6 @@ final class ArchOsAdapter extends AbstractLinuxCloudInitOsAdapter
         return 'arch';
     }
 
-    #[Override]
-    public function defaultUsername(): string
-    {
-        return 'arch';
-    }
-
     /**
      * @return array<string, string>
      */
