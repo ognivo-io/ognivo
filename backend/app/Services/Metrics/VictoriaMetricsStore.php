@@ -36,26 +36,7 @@ final class VictoriaMetricsStore implements MetricsStoreInterface
         'net_tx' => 'ognivo_vm_net_tx_bps',
     ];
 
-    /**
-     * Reverse lookup from VictoriaMetrics series name to internal metric key.
-     *
-     * @var array<string, string>
-     */
-    private const array SERIES_TO_METRIC = [
-        'ognivo_vm_cpu_usage_bp' => 'cpu',
-        'ognivo_vm_ram_used_bytes' => 'ram',
-        'ognivo_vm_disk_used_bytes' => 'disk',
-        'ognivo_vm_disk_read_bps' => 'disk_read',
-        'ognivo_vm_disk_write_bps' => 'disk_write',
-        'ognivo_vm_net_rx_bps' => 'net_rx',
-        'ognivo_vm_net_tx_bps' => 'net_tx',
-    ];
-
-    /**
-     * Mapping of availability group label values to avail_mask bit flags.
-     *
-     * @var array<string, int>
-     */
+    /** @var array<string, int> */
     private const array AVAIL_GROUPS = [
         'cpu' => 1,
         'memory' => 2,
@@ -125,7 +106,7 @@ final class VictoriaMetricsStore implements MetricsStoreInterface
             throw new MetricsStoreUnavailableException('Failed to write metrics to VictoriaMetrics.', 0, $e);
         }
 
-        $this->assertSuccessful($this->ensureResponse($response, 'writing metrics'), 'write metrics');
+        $this->validatedResponse($response, 'write metrics');
     }
 
     #[Override]
@@ -175,13 +156,9 @@ final class VictoriaMetricsStore implements MetricsStoreInterface
             throw new MetricsStoreUnavailableException('Failed to query metrics from VictoriaMetrics.', 0, $e);
         }
 
-        $rollupResp = $this->ensureResponse($rollupResp, 'querying metrics');
-        $availResp = $this->ensureResponse($availResp, 'querying metrics');
-        $lastResp = $this->ensureResponse($lastResp, 'querying metrics');
-
-        $this->assertSuccessful($rollupResp, 'query rollup series');
-        $this->assertSuccessful($availResp, 'query availability series');
-        $this->assertSuccessful($lastResp, 'query last sample timestamp');
+        $rollupResp = $this->validatedResponse($rollupResp, 'query rollup series');
+        $availResp = $this->validatedResponse($availResp, 'query availability series');
+        $lastResp = $this->validatedResponse($lastResp, 'query last sample timestamp');
 
         /** @var array<int, bool> $hasRowsByGrid */
         $hasRowsByGrid = [];
@@ -214,11 +191,12 @@ final class VictoriaMetricsStore implements MetricsStoreInterface
             }
         }
 
+        $seriesToMetric = array_flip(self::METRIC_SERIES);
         foreach ($this->extractResultSeries($rollupResp) as $series) {
             $metricMeta = Cast::arrayOrNull($series['metric'] ?? null) ?? [];
             $seriesName = Cast::string($metricMeta['__name__'] ?? '');
             $rollupType = Cast::string($metricMeta['rollup'] ?? '');
-            $metricKey = self::SERIES_TO_METRIC[$seriesName] ?? null;
+            $metricKey = $seriesToMetric[$seriesName] ?? null;
 
             if ($metricKey === null || ! in_array($rollupType, ['avg', 'min', 'max'], true)) {
                 continue;
@@ -268,25 +246,27 @@ final class VictoriaMetricsStore implements MetricsStoreInterface
             throw new MetricsStoreUnavailableException('Failed to delete instance metrics from VictoriaMetrics.', 0, $e);
         }
 
-        $this->assertSuccessful($this->ensureResponse($response, 'deleting instance metrics'), 'delete instance series');
+        $this->validatedResponse($response, 'delete instance series');
     }
 
     #[Override]
     public function healthCheck(): bool
     {
         try {
-            $response = $this->ensureResponse($this->client()->get('/health'), 'checking health');
-
-            return $response->successful();
+            return $this->validatedResponse($this->client()->get('/health'), 'health check')->successful();
         } catch (Throwable) {
             return false;
         }
     }
 
-    private function ensureResponse(mixed $response, string $operation): Response
+    private function validatedResponse(mixed $response, string $operation): Response
     {
         if (! $response instanceof Response) {
-            throw new MetricsStoreUnavailableException(sprintf('Unexpected async response while %s.', $operation));
+            throw new MetricsStoreUnavailableException(sprintf('Unexpected async response during %s.', $operation));
+        }
+
+        if (! $response->successful()) {
+            throw new MetricsStoreUnavailableException(sprintf('VictoriaMetrics returned HTTP %d during %s.', $response->status(), $operation));
         }
 
         return $response;
@@ -311,17 +291,6 @@ final class VictoriaMetricsStore implements MetricsStoreInterface
         }
 
         return $request;
-    }
-
-    private function assertSuccessful(Response $response, string $operation): void
-    {
-        if (! $response->successful()) {
-            throw new MetricsStoreUnavailableException(sprintf(
-                'VictoriaMetrics returned HTTP %d during %s.',
-                $response->status(),
-                $operation,
-            ));
-        }
     }
 
     /**

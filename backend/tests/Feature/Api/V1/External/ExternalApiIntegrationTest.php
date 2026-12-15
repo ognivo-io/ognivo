@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
 
 uses(RefreshDatabase::class);
@@ -17,6 +18,11 @@ uses(RefreshDatabase::class);
 beforeEach(function (): void {
     Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
     Role::firstOrCreate(['name' => 'customer', 'guard_name' => 'web']);
+
+    Http::fake([
+        '*/api/v1/query_range*' => Http::response(['status' => 'success', 'data' => ['resultType' => 'matrix', 'result' => []]], 200),
+        '*/api/v1/query*' => Http::response(['status' => 'success', 'data' => ['resultType' => 'vector', 'result' => []]], 200),
+    ]);
 });
 
 test('external endpoints require a valid ServiceToken and enforce TokenAbility scopes', function (): void {
