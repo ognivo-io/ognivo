@@ -14,7 +14,7 @@ final class AuditRedactor
      *
      * @var array<int, string>
      */
-    public const REDACTED_KEYS = [
+    public const array REDACTED_KEYS = [
         'password',
         'password_confirmation',
         'hashed_passwd',
@@ -44,12 +44,12 @@ final class AuditRedactor
     /**
      * Maximum character length for any string value in the context.
      */
-    public const MAX_STRING_LENGTH = 500;
+    public const int MAX_STRING_LENGTH = 500;
 
     /**
      * Maximum serialized size for context in bytes (8 KB).
      */
-    public const MAX_CONTEXT_BYTES = 8192;
+    public const int MAX_CONTEXT_BYTES = 8192;
 
     /**
      * Recursively clean, redact secrets, truncate strings, and cap array size.
@@ -61,13 +61,15 @@ final class AuditRedactor
     public static function clean(array $data, array $additionalHiddenKeys = []): array
     {
         /** @var array<int, string> $combined */
-        $combined = array_values(array_unique(array_merge(self::REDACTED_KEYS, $additionalHiddenKeys)));
+        $combined = array_merge(self::REDACTED_KEYS, $additionalHiddenKeys)
+                |> array_unique(...)
+                |> array_values(...);
         /** @var array<int, string> $normalizedHidden */
         $normalizedHidden = array_map('strtolower', $combined);
 
         $cleaned = self::cleanRecursive($data, $normalizedHidden);
 
-        return self::capSize($cleaned, self::MAX_CONTEXT_BYTES);
+        return self::capSize($cleaned);
     }
 
     /**
@@ -82,8 +84,8 @@ final class AuditRedactor
         $result = [];
 
         foreach ($data as $key => $value) {
-            $keyStr = (string) $key;
-            $lowerKey = strtolower($keyStr);
+            $keyStr = $key;
+            $lowerKey = strtolower((string) $keyStr);
 
             if (in_array($lowerKey, $hiddenKeys, true)) {
                 if ($lowerKey === 'smtp_password' && is_array($value) && isset($value['changed']) && $value['changed'] === true) {
@@ -133,10 +135,9 @@ final class AuditRedactor
             $hiddenKeys = array_values(array_map('strval', $before->getHidden()));
         }
         if ($after instanceof Model) {
-            $hiddenKeys = array_values(array_unique(array_merge(
-                $hiddenKeys,
-                array_values(array_map('strval', $after->getHidden()))
-            )));
+            $hiddenKeys = [...$hiddenKeys, ...array_map('strval', $after->getHidden())]
+                    |> array_unique(...)
+                    |> array_values(...);
         }
 
         /** @var array<int, string> $allKeys */
