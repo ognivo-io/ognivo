@@ -89,7 +89,7 @@ final class QuotaGroupController extends Controller
      * Delete a Quota Group (cannot delete the default group).
      */
     #[Delete('quota-groups/{quotaGroup}', name: 'admin.quota_groups.destroy')]
-    public function destroy(Request $request, QuotaGroup $quotaGroup): JsonResponse
+    public function destroy(QuotaGroup $quotaGroup): JsonResponse
     {
         $this->quotaGroupService->delete($quotaGroup);
 
@@ -102,7 +102,7 @@ final class QuotaGroupController extends Controller
      * Retrieve the current system-wide default quota template.
      */
     #[Get('quota/default', name: 'admin.quota.show_default')]
-    public function showDefault(Request $request): JsonResponse
+    public function showDefault(): JsonResponse
     {
         return response()->json([
             'quota' => $this->quotaGroupService->getDefaultQuota(),
