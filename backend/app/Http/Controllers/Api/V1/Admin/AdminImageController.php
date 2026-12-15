@@ -57,6 +57,7 @@ final class AdminImageController extends Controller
 
     /**
      * List all images in allowlist catalog with keyset cursor pagination and optional filtering.
+     *
      * @throws JsonException
      */
     #[Get('admin/images', name: 'admin.images.index', middleware: ['auth:sanctum', 'active', 'admin'])]
@@ -246,6 +247,7 @@ final class AdminImageController extends Controller
 
     /**
      * Create a new approved image allowlist entry and link compute nodes.
+     *
      * @throws \Throwable
      */
     #[Post('admin/images', name: 'admin.images.store', middleware: ['auth:sanctum', 'active', 'admin'])]

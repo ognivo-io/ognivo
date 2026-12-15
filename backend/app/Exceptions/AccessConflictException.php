@@ -14,8 +14,7 @@ use Illuminate\Http\Request;
 final class AccessConflictException extends DomainException
 {
     /**
-     * @param string $message
-     * @param 'password'|'cloud_init' $field
+     * @param  'password'|'cloud_init'  $field
      */
     public function __construct(
         string $message,

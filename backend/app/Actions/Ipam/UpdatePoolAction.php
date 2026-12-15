@@ -190,6 +190,7 @@ final readonly class UpdatePoolAction
         $firstUsable = IpAddress::fromString((string) $firstUsableRaw)->toString();
         $lastUsable = IpAddress::fromString((string) $lastUsableRaw)->toString();
         $gateway = $rawGateway !== null ? IpAddress::fromString($rawGateway)->toString() : null;
+        /** @var list<string> $excluded */
         $excluded = array_map(
             static fn (string $ip): string => IpAddress::fromString($ip)->toString(),
             $excludedRaw,

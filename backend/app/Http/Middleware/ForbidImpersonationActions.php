@@ -18,7 +18,7 @@ use Symfony\Component\HttpFoundation\Response;
 final readonly class ForbidImpersonationActions
 {
     public function __construct(
-        private AuditLogger  $auditLogger,
+        private AuditLogger $auditLogger,
         private AuditContext $auditContext,
     ) {}
 

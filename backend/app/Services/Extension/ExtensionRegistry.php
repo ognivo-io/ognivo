@@ -95,6 +95,7 @@ final class ExtensionRegistry
 
     /**
      * Register service providers for all discovered compatible extensions into the application container.
+     *
      * @throws BindingResolutionException
      */
     public function registerProviders(): void
@@ -121,6 +122,7 @@ final class ExtensionRegistry
 
     /**
      * Determine whether the given extension is compatible with the current Ognivo core version.
+     *
      * @throws BindingResolutionException
      */
     public function isCompatible(ExtensionMetadata $metadata): bool

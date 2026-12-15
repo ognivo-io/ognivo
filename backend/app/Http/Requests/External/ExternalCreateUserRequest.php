@@ -10,6 +10,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Override;
 
 /**
  * Form Request validating creation of a tenant user via external integration API.
@@ -23,6 +24,7 @@ final class ExternalCreateUserRequest extends FormRequest
         return $requestedRole !== 'admin';
     }
 
+    #[Override]
     protected function failedAuthorization(): never
     {
         throw new HttpResponseException(response()->json([

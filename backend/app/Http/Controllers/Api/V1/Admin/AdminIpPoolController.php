@@ -71,6 +71,7 @@ final class AdminIpPoolController extends Controller
 
     /**
      * Create a new routed IP subnet pool.
+     *
      * @throws \Throwable
      */
     #[Post('', name: 'admin.ip_pools.store')]
@@ -124,6 +125,7 @@ final class AdminIpPoolController extends Controller
 
     /**
      * Get pool details with paginated IP addresses and their states.
+     *
      * @throws FreeListingNotSupportedForIpv6Exception
      */
     #[Get('{ipPool}/addresses', name: 'admin.ip-pools.addresses')]

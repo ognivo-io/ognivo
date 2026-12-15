@@ -71,7 +71,7 @@ final class AuditPruneCommand extends Command
 
             /** @var array<string, mixed>|null $context */
             $context = is_string($row->context) ? json_decode($row->context, true) : (array) $row->context;
-            if (isset($context['pii']['attempted_email']) && is_array($context) && is_array($context['pii'])) {
+            if (is_array($context) && isset($context['pii']) && is_array($context['pii']) && isset($context['pii']['attempted_email'])) {
                 unset($context['pii']['attempted_email']);
                 if (empty($context['pii'])) {
                     unset($context['pii']);
@@ -175,7 +175,7 @@ final class AuditPruneCommand extends Command
                     /** @var AuditLog $log */
                     foreach ($rows as $log) {
                         $resource = (new AdminAuditEntryResource($log))->resolve();
-                        $line = json_encode($resource, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n";
+                        $line = ((string) json_encode($resource, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))."\n";
                         gzwrite($gz, $line);
                         $exportedCount++;
                     }

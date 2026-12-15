@@ -144,24 +144,24 @@ final class ConsoleTicketService
 
         $ticketTtl = 'hypervisor.terminal.ticket_ttl_seconds'
                 |> config(...)
-                |> (fn($x) => Cast::int($x, 60))
-                |> (fn($x) => max(10, $x));
+                |> (fn (mixed $x): int => Cast::int($x, 60))
+                |> (fn (int $x): int => max(10, $x));
         $idleTimeout = 'hypervisor.terminal.idle_timeout_seconds'
                 |> config(...)
-                |> (fn($x) => Cast::int($x, 900))
-                |> (fn($x) => max(30, $x));
+                |> (fn (mixed $x): int => Cast::int($x, 900))
+                |> (fn (int $x): int => max(30, $x));
         $maxExec = 'hypervisor.terminal.max_exec_sessions_per_instance'
                 |> config(...)
-                |> (fn($x) => Cast::int($x, 5))
-                |> (fn($x) => max(1, $x));
+                |> (fn (mixed $x): int => Cast::int($x, 5))
+                |> (fn (int $x): int => max(1, $x));
         $maxConsole = 'hypervisor.terminal.max_console_sessions_per_instance'
                 |> config(...)
-                |> (fn($x) => Cast::int($x, 1))
-                |> (fn($x) => max(1, $x));
+                |> (fn (mixed $x): int => Cast::int($x, 1))
+                |> (fn (int $x): int => max(1, $x));
         $maxMessageBytes = 'hypervisor.terminal.max_message_bytes'
                 |> config(...)
-                |> (fn($x) => Cast::int($x, 65536))
-                |> (fn($x) => max(1024, $x));
+                |> (fn (mixed $x): int => Cast::int($x, 65536))
+                |> (fn (int $x): int => max(1024, $x));
 
         $vmSessionsKey = sprintf('console:vm_sessions:%d', $vm->id);
 

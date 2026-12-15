@@ -72,7 +72,7 @@ class IncusListenCommand extends Command
             return self::SUCCESS;
         }
 
-        if (app()->runningUnitTests() || $this->option('once')) {
+        if (app()->runningUnitTests() || $this->option('once') === true) {
             return $this->runSequentialListener();
         }
 
@@ -278,6 +278,7 @@ class IncusListenCommand extends Command
         foreach ($workers as $hostId => $pid) {
             $status = 0;
             $res = pcntl_waitpid($pid, $status, WNOHANG);
+            /** @var int $status */
             if ($res === $pid || $res === -1) {
                 $exitCode = function_exists('pcntl_wexitstatus') ? pcntl_wexitstatus($status) : 0;
                 $isNormalExit = function_exists('pcntl_wifexited') && pcntl_wifexited($status) && $exitCode === 0;
@@ -358,8 +359,7 @@ class IncusListenCommand extends Command
     /**
      * Listen to a specific host node.
      *
-     * @param Host $host
-     * @param (callable(): bool)|null $shouldStop
+     * @param  (callable(): bool)|null  $shouldStop
      */
     protected function listenToHost(Host $host, ?callable $shouldStop = null): void
     {

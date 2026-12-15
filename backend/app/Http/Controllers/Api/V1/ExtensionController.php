@@ -23,6 +23,7 @@ final class ExtensionController extends Controller
 
     /**
      * List all discovered extensions and their core compatibility status.
+     *
      * @throws BindingResolutionException
      */
     #[Get('extensions', name: 'extensions.index', middleware: ['auth:sanctum', 'active', 'admin'])]
@@ -38,6 +39,7 @@ final class ExtensionController extends Controller
 
     /**
      * Inspect detailed metadata for a single discovered extension by name.
+     *
      * @throws BindingResolutionException
      */
     #[Get('extensions/{name}', name: 'extensions.show', middleware: ['auth:sanctum', 'active', 'admin'])]
@@ -68,6 +70,7 @@ final class ExtensionController extends Controller
      *     event_subscribers: list<string>,
      *     compatible: bool,
      * }
+     *
      * @throws BindingResolutionException
      */
     private function serializeExtension(ExtensionMetadata $extension): array

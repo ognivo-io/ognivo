@@ -32,7 +32,7 @@ final class AuditConfigValidator
      */
     public static function validateProductionAuditCommand(?string $commandName = null): void
     {
-        if (! app()->environment('production')) {
+        if (app()->environment('production') !== true) {
             return;
         }
 

@@ -40,11 +40,10 @@ final readonly class UpdateIpPoolDTO
      */
     public static function fromArray(array $data): self
     {
-        $rawMode = $data['network_mode'] ?? null;
-
+        $rawDns = $data['dns_servers'] ?? null;
         /** @var list<string>|Unchanged $dnsServers */
-        $dnsServers = is_array($data['dns_servers'] ?? null)
-            ? array_values(array_filter($data['dns_servers'], 'is_string'))
+        $dnsServers = is_array($rawDns)
+            ? array_values(array_filter($rawDns, 'is_string'))
             : Unchanged::Value;
 
         return new self(
@@ -56,9 +55,7 @@ final readonly class UpdateIpPoolDTO
             hostId: self::intOrUnchanged($data, 'host_id'),
             firstUsable: self::trimmedStringOrUnchanged($data, 'first_usable'),
             lastUsable: self::trimmedStringOrUnchanged($data, 'last_usable'),
-            networkMode: $rawMode instanceof NetworkMode || (is_string($rawMode) && $rawMode !== '')
-                ? $rawMode
-                : Unchanged::Value,
+            networkMode: self::resolveNetworkMode($data['network_mode'] ?? null),
             parentInterface: array_key_exists('parent_interface', $data)
                 ? (is_string($data['parent_interface']) ? $data['parent_interface'] : '')
                 : Unchanged::Value,
@@ -74,6 +71,19 @@ final readonly class UpdateIpPoolDTO
                 ? (is_string($data['description']) ? $data['description'] : null)
                 : Unchanged::Value,
         );
+    }
+
+    private static function resolveNetworkMode(mixed $rawMode): NetworkMode|string|Unchanged
+    {
+        if ($rawMode instanceof NetworkMode) {
+            return $rawMode;
+        }
+
+        if (is_string($rawMode) && $rawMode !== '') {
+            return $rawMode;
+        }
+
+        return Unchanged::Value;
     }
 
     /**

@@ -118,7 +118,7 @@ final class AdminAuditController extends Controller
                         ]);
                     } else {
                         $resource = new AdminAuditEntryResource($log);
-                        fwrite($out, json_encode($resource->resolve(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n");
+                        fwrite($out, ((string) json_encode($resource->resolve(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))."\n");
                     }
                 }
             } finally {

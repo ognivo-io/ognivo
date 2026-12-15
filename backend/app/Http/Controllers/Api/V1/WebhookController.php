@@ -67,6 +67,7 @@ final class WebhookController extends Controller
 
     /**
      * Create a new webhook endpoint and return the generated plain-text signing secret once.
+     *
      * @throws RandomException|\Throwable
      */
     #[Post('', name: 'webhooks.store')]
@@ -124,6 +125,7 @@ final class WebhookController extends Controller
 
     /**
      * Update an existing webhook endpoint's metadata, URL, subscribed events, or active state.
+     *
      * @throws \Throwable
      */
     #[Patch('{id}', name: 'webhooks.update')]
@@ -193,6 +195,7 @@ final class WebhookController extends Controller
 
     /**
      * Rotate the signing secret for a webhook endpoint and return the new plain-text secret once.
+     *
      * @throws \Throwable
      */
     #[Post('{id}/rotate-secret', name: 'webhooks.rotate_secret')]
@@ -227,6 +230,7 @@ final class WebhookController extends Controller
 
     /**
      * Delete a webhook endpoint and cascade its delivery records.
+     *
      * @throws \Throwable
      */
     #[Delete('{id}', name: 'webhooks.destroy')]

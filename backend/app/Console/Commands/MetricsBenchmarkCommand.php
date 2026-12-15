@@ -713,13 +713,13 @@ final class MetricsBenchmarkCommand extends Command
     /**
      * @return array<string, mixed>
      */
-    /**
-     * @return array<string, mixed>
-     */
     private function extractRowAttributes(mixed $row): array
     {
         $raw = is_object($row) ? get_object_vars($row) : (is_array($row) ? $row : []);
 
-        return array_filter($raw, is_string(...), ARRAY_FILTER_USE_KEY);
+        /** @var array<string, mixed> $filtered */
+        $filtered = array_filter($raw, is_string(...), ARRAY_FILTER_USE_KEY);
+
+        return $filtered;
     }
 }

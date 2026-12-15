@@ -12,7 +12,6 @@ use App\Models\VirtualMachine;
 use App\Services\Access\VmAccessService;
 use App\Support\Cast;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Spatie\RouteAttributes\Attributes\Post;
 use Spatie\RouteAttributes\Attributes\Put;

@@ -9,6 +9,7 @@ use App\Support\Cast;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Validation\Rule;
+use Override;
 
 /**
  * Form Request validating updating a tenant user's status via external integration API.
@@ -22,6 +23,7 @@ final class ExternalUpdateUserStatusRequest extends FormRequest
         return ! ($targetUser instanceof User && $targetUser->hasRole('admin'));
     }
 
+    #[Override]
     protected function failedAuthorization(): never
     {
         throw new HttpResponseException(response()->json([

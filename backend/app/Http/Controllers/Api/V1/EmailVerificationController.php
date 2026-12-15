@@ -25,6 +25,7 @@ final class EmailVerificationController extends Controller
 {
     /**
      * Verify email address using cryptographic HMAC signature payload (POST from frontend).
+     *
      * @throws CouldNotPerformTransition
      */
     #[Post('email/verify', name: 'auth.verify_email', middleware: ['throttle:10,1'])]
@@ -97,6 +98,7 @@ final class EmailVerificationController extends Controller
 
     /**
      * Fallback verification via direct GET link in email or external client.
+     *
      * @throws CouldNotPerformTransition
      */
     #[Get('email/verify/{id}/{hash}', name: 'verification.verify', middleware: ['throttle:10,1'])]
@@ -204,6 +206,7 @@ final class EmailVerificationController extends Controller
 
     /**
      * Mark email as verified and activate a pending user account.
+     *
      * @throws CouldNotPerformTransition
      */
     private function completeVerification(User $user): void
