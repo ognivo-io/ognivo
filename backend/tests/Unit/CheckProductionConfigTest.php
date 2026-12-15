@@ -53,6 +53,9 @@ final class CheckProductionConfigTest extends TestCase
         'SESSION_DOMAIN',
         'SESSION_COOKIE',
         'CONSOLE_ALLOWED_ORIGINS',
+        'METRICS_ENABLED',
+        'VICTORIAMETRICS_URL',
+        'VICTORIAMETRICS_HTTP_PASSWORD',
     ];
 
     private const array TRACKED_CONFIGS = [
@@ -81,6 +84,9 @@ final class CheckProductionConfigTest extends TestCase
         'session.domain',
         'session.cookie',
         'sanctum.stateful',
+        'metrics.enabled',
+        'metrics.victoriametrics.url',
+        'metrics.victoriametrics.http_password',
     ];
 
     protected function setUp(): void
@@ -176,6 +182,9 @@ final class CheckProductionConfigTest extends TestCase
             'session.domain' => null,
             'session.cookie' => '__Host-ognivo_session',
             'sanctum.stateful' => ['panel.example.com'],
+            'metrics.enabled' => true,
+            'metrics.victoriametrics.url' => 'http://victoriametrics:8428',
+            'metrics.victoriametrics.http_password' => 'super_secure_vm_password_1234',
         ]);
 
         $this->setEnv('APP_KEY', $validKey);
@@ -201,6 +210,9 @@ final class CheckProductionConfigTest extends TestCase
         $this->setEnv('SESSION_DOMAIN', '');
         $this->setEnv('SESSION_COOKIE', '__Host-ognivo_session');
         $this->setEnv('CONSOLE_ALLOWED_ORIGINS', 'https://panel.example.com');
+        $this->setEnv('METRICS_ENABLED', 'true');
+        $this->setEnv('VICTORIAMETRICS_URL', 'http://victoriametrics:8428');
+        $this->setEnv('VICTORIAMETRICS_HTTP_PASSWORD', 'super_secure_vm_password_1234');
     }
 
     public function test_valid_configuration_passes(): void
@@ -626,5 +638,30 @@ final class CheckProductionConfigTest extends TestCase
         $this->artisan('app:check-production-config')
             ->expectsOutputToContain('APP_URL points to a local/loopback address')
             ->assertExitCode(1);
+    }
+
+    public function test_rejects_unsafe_victoriametrics_password_when_metrics_enabled(): void
+    {
+        $this->setValidProductionConfig();
+        config(['metrics.victoriametrics.http_password' => 'CHANGE_ME']);
+        $this->setEnv('VICTORIAMETRICS_HTTP_PASSWORD', 'CHANGE_ME');
+
+        $this->artisan('app:check-production-config')
+            ->expectsOutputToContain('VICTORIAMETRICS_HTTP_PASSWORD is empty or set to an unsafe default')
+            ->assertExitCode(1);
+    }
+
+    public function test_allows_empty_victoriametrics_password_when_metrics_disabled(): void
+    {
+        $this->setValidProductionConfig();
+        config([
+            'metrics.enabled' => false,
+            'metrics.victoriametrics.http_password' => '',
+        ]);
+        $this->setEnv('METRICS_ENABLED', 'false');
+        $this->setEnv('VICTORIAMETRICS_HTTP_PASSWORD', '');
+
+        $this->artisan('app:check-production-config')
+            ->assertExitCode(0);
     }
 }

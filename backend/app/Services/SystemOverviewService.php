@@ -507,44 +507,11 @@ final class SystemOverviewService
     }
 
     /**
-     * Retrieve configured metrics retention periods across raw, 5m, and 1h tiers.
-     *
-     * @return array{raw_hours: int, rollup_5m_days: int, rollup_1h_days: int}
+     * Retrieve configured VictoriaMetrics retention period in days.
      */
-    public function getMetricsRetention(): array
+    public function getMetricsRetentionDays(): int
     {
-        $config = app(VmMetricsConfigService::class);
-
-        return [
-            'raw_hours' => $config->rawRetentionHours(),
-            'rollup_5m_days' => $config->rollup5mRetentionDays(),
-            'rollup_1h_days' => $config->rollup1hRetentionDays(),
-        ];
-    }
-
-    /**
-     * Update metrics tier retention durations while enforcing per-tier minimums.
-     */
-    public function setMetricsRetention(?int $rawHours, ?int $rollup5mDays, ?int $rollup1hDays): void
-    {
-        if ($rawHours !== null) {
-            SystemSetting::updateOrCreate(
-                ['key' => 'metrics.retention.raw_hours'],
-                ['value' => max(VmMetricsConfigService::MIN_RAW_RETENTION_HOURS, $rawHours)]
-            );
-        }
-        if ($rollup5mDays !== null) {
-            SystemSetting::updateOrCreate(
-                ['key' => 'metrics.retention.rollup_5m_days'],
-                ['value' => max(VmMetricsConfigService::MIN_ROLLUP_5M_RETENTION_DAYS, $rollup5mDays)]
-            );
-        }
-        if ($rollup1hDays !== null) {
-            SystemSetting::updateOrCreate(
-                ['key' => 'metrics.retention.rollup_1h_days'],
-                ['value' => max(VmMetricsConfigService::MIN_ROLLUP_1H_RETENTION_DAYS, $rollup1hDays)]
-            );
-        }
+        return app(VmMetricsConfigService::class)->retentionDays();
     }
 
     /**

@@ -88,17 +88,6 @@ final class SystemOverviewController extends Controller
         if ($dto->metricsIntervalSeconds !== null) {
             $this->overviewService->setMetricsIntervalSeconds($dto->metricsIntervalSeconds);
         }
-        if (
-            $dto->metricsRetentionRawHours !== null
-            || $dto->metricsRetention5mDays !== null
-            || $dto->metricsRetention1hDays !== null
-        ) {
-            $this->overviewService->setMetricsRetention(
-                $dto->metricsRetentionRawHours,
-                $dto->metricsRetention5mDays,
-                $dto->metricsRetention1hDays,
-            );
-        }
 
         return response()->json([
             'message' => __('messages.admin.settings_updated'),
@@ -127,7 +116,7 @@ final class SystemOverviewController extends Controller
      *     },
      *     metrics_enabled: bool,
      *     metrics_interval_seconds: int,
-     *     metrics_retention: array{raw_hours: int, rollup_5m_days: int, rollup_1h_days: int},
+     *     metrics_retention_days: int,
      *     metrics_available_ranges: list<string>
      * }
      */
@@ -142,7 +131,7 @@ final class SystemOverviewController extends Controller
             'smtp' => $this->overviewService->getSmtpSettings(),
             'metrics_enabled' => $this->overviewService->isMetricsEnabled(),
             'metrics_interval_seconds' => $this->overviewService->getMetricsIntervalSeconds(),
-            'metrics_retention' => $this->overviewService->getMetricsRetention(),
+            'metrics_retention_days' => $this->overviewService->getMetricsRetentionDays(),
             'metrics_available_ranges' => $this->overviewService->getMetricsAvailableRanges(),
         ];
     }
