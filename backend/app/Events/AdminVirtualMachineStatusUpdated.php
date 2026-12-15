@@ -34,7 +34,7 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
 
     public function __construct(VirtualMachine $virtualMachine, bool $isDelta = false)
     {
-        $this->userId = (int) $virtualMachine->user_id;
+        $this->userId = $virtualMachine->user_id;
         $this->isDelta = $isDelta;
 
         if ($isDelta) {
@@ -43,7 +43,7 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
                 : null;
 
             $this->vm = [
-                'id' => (int) $virtualMachine->id,
+                'id' => $virtualMachine->id,
                 'status' => (string) $virtualMachine->status,
                 'failure_reason' => $failureReason,
                 'network_status' => $virtualMachine->network_status?->value,
@@ -52,7 +52,7 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
                 'ipv6' => $virtualMachine->ipv6_address,
                 'ipv6_address' => $virtualMachine->ipv6_address,
                 'ipv6_network_status' => $virtualMachine->ipv6_network_status?->value,
-                'host' => $virtualMachine->host ? (new HostNodeResource($virtualMachine->host))->resolve() : null,
+                'host' => $virtualMachine->host ? new HostNodeResource($virtualMachine->host)->resolve() : null,
                 'updated_at' => $virtualMachine->updated_at?->toISOString() ?? now()->toISOString(),
                 'is_delta' => true,
             ];
@@ -64,9 +64,9 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
         $vmToResolve->loadMissing(['host', 'primaryAllocation.pool', 'ipv4Allocation.pool', 'ipv6Allocation.pool', 'user']);
 
         /** @var array<string, mixed> $resolved */
-        $resolved = (new VirtualMachineResource($vmToResolve))->resolve();
+        $resolved = new VirtualMachineResource($vmToResolve)->resolve();
         if ($vmToResolve->host !== null) {
-            $resolved['host'] = (new HostNodeResource($vmToResolve->host))->resolve();
+            $resolved['host'] = new HostNodeResource($vmToResolve->host)->resolve();
         }
 
         $resolved['is_delta'] = false;

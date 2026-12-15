@@ -39,7 +39,7 @@ final class PurgeLegacyAuthTokensCommand extends Command
         $force = (bool) $this->option('force');
 
         $count = PersonalAccessToken::query()->count();
-        $this->info("Found {$count} legacy personal access token(s) in personal_access_tokens.");
+        $this->info("Found $count legacy personal access token(s) in personal_access_tokens.");
 
         if ($dryRun) {
             $this->info('Dry-run mode: no tokens were deleted.');
@@ -55,8 +55,7 @@ final class PurgeLegacyAuthTokensCommand extends Command
             }
 
             $confirmed = $this->confirm(
-                'Are you sure you want to delete all legacy personal access tokens? This action cannot be undone.',
-                false
+                'Are you sure you want to delete all legacy personal access tokens? This action cannot be undone.'
             );
 
             if (! $confirmed) {
@@ -67,7 +66,7 @@ final class PurgeLegacyAuthTokensCommand extends Command
         }
 
         $deleted = Cast::int(PersonalAccessToken::query()->delete());
-        $this->info("Deleted {$deleted} legacy personal access token(s).");
+        $this->info("Deleted $deleted legacy personal access token(s).");
 
         return self::SUCCESS;
     }

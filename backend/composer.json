@@ -20,7 +20,8 @@
         "spatie/laravel-model-states": "^2.14",
         "spatie/laravel-permission": "^8.3",
         "spatie/laravel-route-attributes": "^1.28",
-        "symfony/yaml": "^8.1"
+        "symfony/yaml": "^8.1",
+        "ext-zlib": "*"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

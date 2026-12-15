@@ -50,9 +50,15 @@ final class ReconcilePlanChangesCommand extends Command
     {
         $now = Carbon::now();
 
-        $pendingMinutes = max(1, Cast::int(config('vps.pending_stale_minutes', 15), 15));
-        $applyingMinutes = max(1, Cast::int(config('vps.applying_stale_minutes', 30), 30));
-        $authTimeoutMinutes = max(1, Cast::int(config('vps.authorization_timeout_minutes', 60), 60));
+        $pendingMinutes = config('vps.pending_stale_minutes', 15)
+                |> (fn (mixed $x): int => Cast::int($x, 15))
+                |> (fn (int $x): int => max(1, $x));
+        $applyingMinutes = config('vps.applying_stale_minutes', 30)
+                |> (fn (mixed $x): int => Cast::int($x, 30))
+                |> (fn (int $x): int => max(1, $x));
+        $authTimeoutMinutes = config('vps.authorization_timeout_minutes', 60)
+                |> (fn (mixed $x): int => Cast::int($x, 60))
+                |> (fn (int $x): int => max(1, $x));
 
         $pendingCutoff = $now->copy()->subMinutes($pendingMinutes);
         $applyingCutoff = $now->copy()->subMinutes($applyingMinutes);

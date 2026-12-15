@@ -38,7 +38,7 @@ Welcome to the **Ognivo** technical documentation. All guides are organized into
 
 ## 6. Extension Points & Developer Guides (`docs/extensions/`)
 - **[Extension Architecture & Manifest](extensions/index.md)** - Architecture overview, `ognivo-extension.json` manifest specification, Composer PSR-4 discovery via `ExtensionRegistry`, and `/api/v1/extensions` API.
-- **[Domain Events Catalog](extensions/events-catalog.md)** - Transaction-safe event dispatching (`ShouldDispatchAfterCommit`), payload schemas, 17 core events (including `instance.resized` plan-change keys), and 14 `@experimental` `vps.plan.*` / `vps.plan.version.*` / `vps.plan_change.*` events.
+- **[Domain Events Catalog](extensions/events-catalog.md)** - Transaction-safe event dispatching (`ShouldDispatchAfterCommit`), payload schemas, 18 core events (including `instance.resized` plan-change keys and `access.service_token_revoked`), and 14 `@experimental` `vps.plan.*` / `vps.plan.version.*` / `vps.plan_change.*` events.
 - **[Service Contracts](extensions/service-contracts.md)** - Core extension interfaces (`DnsProviderInterface`, `NotificationChannelInterface`, `BillingProviderInterface`, `BackupTargetInterface`) plus `@experimental` `VpsPlanChangeAuthorizerInterface` and `VpsProvisioningAuthorizerInterface` authorizer contracts and container binding.
 - **[Frontend Slots & Theming](extensions/frontend-slots.md)** - UI slot registry (`slotRegistry.ts`, including `@experimental` `vps.plan.card` and `vps.plan.change.preview` slots), navigation registry, and theme token customizations.
 - **[Webhooks & Service Tokens](extensions/webhooks-and-tokens.md)** - HMAC-SHA256 webhook delivery, retry policies, and `srv_` service tokens with scoped abilities and system audit logging.
@@ -50,7 +50,7 @@ Welcome to the **Ognivo** technical documentation. All guides are organized into
 
 ## API Reference
 
-The interactive OpenAPI documentation is served by a running panel at `/docs/api` (for example `http://localhost/docs/api` in development).
+The interactive OpenAPI documentation is served by a running panel at `/docs/api` (first-party web API) and `/docs/external-api` (external integration API, e.g. `http://localhost/docs/api` and `http://localhost/docs/external-api` in development).
 
 ## Project Files
 

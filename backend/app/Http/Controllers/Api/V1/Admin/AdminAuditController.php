@@ -55,7 +55,7 @@ final class AdminAuditController extends Controller
 
         $headers = [
             'Content-Type' => $contentType,
-            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+            'Content-Disposition' => "attachment; filename=\"$filename\"",
             'X-Accel-Buffering' => 'no',
         ];
 
@@ -91,7 +91,7 @@ final class AdminAuditController extends Controller
             }
 
             try {
-                foreach ($query->lazyById(1000) as $log) {
+                foreach ($query->lazyById() as $log) {
                     $rowCount++;
                     if ($format === 'csv') {
                         fputcsv($out, [
@@ -118,7 +118,7 @@ final class AdminAuditController extends Controller
                         ]);
                     } else {
                         $resource = new AdminAuditEntryResource($log);
-                        fwrite($out, (string) json_encode($resource->resolve(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n");
+                        fwrite($out, ((string) json_encode($resource->resolve(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))."\n");
                     }
                 }
             } finally {

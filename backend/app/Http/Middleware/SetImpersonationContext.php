@@ -10,10 +10,10 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
-final class SetImpersonationContext
+final readonly class SetImpersonationContext
 {
     public function __construct(
-        private readonly AuditContext $auditContext,
+        private AuditContext $auditContext,
     ) {}
 
     /**

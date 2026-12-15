@@ -140,7 +140,7 @@ HELP);
                 }
 
                 $rows[] = [
-                    "{$class}::{$attribute}",
+                    "$class::$attribute",
                     (string) $currentCount,
                     (string) $previousCount,
                     (string) $undecryptableCount,
@@ -192,7 +192,7 @@ HELP);
         );
 
         if ($userCount !== null) {
-            $this->line("Checked {$userCount} user record(s) for [".User::class.'] (password pre-hashes are one-way hashes rotated transparently on login).');
+            $this->line("Checked $userCount user record(s) for [".User::class.'] (password pre-hashes are one-way hashes rotated transparently on login).');
         }
 
         if ($totalPrevious === 0 && $totalUndecryptable === 0) {
@@ -202,11 +202,11 @@ HELP);
         }
 
         if ($totalPrevious > 0) {
-            $this->warn("{$totalPrevious} secret(s) remain encrypted with a key from APP_PREVIOUS_KEYS.");
+            $this->warn("$totalPrevious secret(s) remain encrypted with a key from APP_PREVIOUS_KEYS.");
         }
 
         if ($totalUndecryptable > 0) {
-            $this->error("{$totalUndecryptable} undecryptable secret(s) found. Check APP_KEY and APP_PREVIOUS_KEYS.");
+            $this->error("$totalUndecryptable undecryptable secret(s) found. Check APP_KEY and APP_PREVIOUS_KEYS.");
         }
 
         $this->error('Unmigrated or undecryptable secrets remain. Run php artisan app:reencrypt-secrets to re-encrypt.');
@@ -230,7 +230,7 @@ HELP);
 
         foreach ($modelsToProcess as $class => $attributes) {
             $attrList = implode(', ', $attributes);
-            $this->line("{$prefix}Processing [{$class}] (attributes: {$attrList})...");
+            $this->line("{$prefix}Processing [$class] (attributes: $attrList)...");
 
             $records = $class::all();
             $classCount = 0;
@@ -243,7 +243,7 @@ HELP);
                     try {
                         $plaintext = $record->getAttribute($attribute);
                     } catch (DecryptException $e) {
-                        $this->error("{$prefix}Failed to decrypt attribute '{$attribute}' on {$class} #{$record->getKey()}: {$e->getMessage()}");
+                        $this->error("{$prefix}Failed to decrypt attribute '$attribute' on $class #{$record->getKey()}: {$e->getMessage()}");
                         $recordError = true;
 
                         continue;
@@ -273,13 +273,13 @@ HELP);
             }
 
             $verb = $dryRun ? 'Would re-encrypt' : 'Re-encrypted';
-            $this->info("{$prefix} -> {$verb} {$classCount} record(s) for [{$class}].");
+            $this->info("$prefix -> $verb $classCount record(s) for [$class].");
         }
 
         if ($includeUsers && ! array_key_exists(User::class, $modelsToProcess)) {
             $this->line("{$prefix}Processing [".User::class.'] (--include-users enabled)...');
             $userCount = User::query()->count();
-            $this->info("{$prefix} -> Checked {$userCount} user record(s) (password pre-hashes rotate transparently on next login).");
+            $this->info("$prefix -> Checked $userCount user record(s) (password pre-hashes rotate transparently on next login).");
         }
 
         $smtpSetting = SystemSetting::where('key', 'smtp_settings')->first();
@@ -296,7 +296,7 @@ HELP);
                     }
                     $totalRecords++;
                     if ($dryRun) {
-                        $this->info("{$prefix} -> Would re-encrypt SMTP password for [".SystemSetting::class.'].');
+                        $this->info("$prefix -> Would re-encrypt SMTP password for [".SystemSetting::class.'].');
                     }
                 } catch (DecryptException $e) {
                     $this->error("{$prefix}Failed to decrypt SMTP password in SystemSetting: {$e->getMessage()}");
@@ -306,15 +306,15 @@ HELP);
         }
 
         if ($totalErrors > 0) {
-            $this->error("{$prefix}Re-encryption finished with {$totalErrors} decryption error(s). Please check your APP_PREVIOUS_KEYS setting.");
+            $this->error("{$prefix}Re-encryption finished with $totalErrors decryption error(s). Please check your APP_PREVIOUS_KEYS setting.");
 
             return self::FAILURE;
         }
 
         if ($dryRun) {
-            $this->info("{$prefix}Dry-run completed successfully. Total records that would be updated: {$totalRecords}. No database changes were persisted.");
+            $this->info("{$prefix}Dry-run completed successfully. Total records that would be updated: $totalRecords. No database changes were persisted.");
         } else {
-            $this->info("Re-encryption completed successfully. Total records updated: {$totalRecords}.");
+            $this->info("Re-encryption completed successfully. Total records updated: $totalRecords.");
         }
 
         return self::SUCCESS;

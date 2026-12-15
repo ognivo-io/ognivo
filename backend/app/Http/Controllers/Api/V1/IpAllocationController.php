@@ -65,11 +65,13 @@ final class IpAllocationController extends Controller
 
     /**
      * Emergency admin release of an IP allocation.
+     *
+     * @throws \Throwable
      */
     #[Delete('admin/ips/{ipAllocation}/release', name: 'admin.ips.release', middleware: ['auth:sanctum', 'active', 'admin'])]
     public function emergencyRelease(Request $request, IpAllocation $ipAllocation): JsonResponse
     {
-        $forceDelete = $request->boolean('force_delete', false);
+        $forceDelete = $request->boolean('force_delete');
         $this->emergencyReleaseAction->handle($ipAllocation, $forceDelete);
 
         return response()->json([

@@ -14,6 +14,8 @@ final class HostMaintenanceExited extends AbstractOgnivoEvent
 {
     /**
      * @param  array{type: string, id: string|null, label: string|null}|null  $actor
+     *
+     * @throws \DateMalformedStringException
      */
     public function __construct(
         public readonly int $hostId,

@@ -40,8 +40,8 @@ final class PanelCertificateController extends Controller
                 'not_after' => $active->not_after->toISOString(),
                 'status' => $active->status->getValue(),
                 'is_expired' => $active->isExpired(),
-                'is_expiring_soon' => $active->isExpiringSoon(30),
-                'days_until_expiration' => now()->diffInDays($active->not_after, false),
+                'is_expiring_soon' => $active->isExpiringSoon(),
+                'days_until_expiration' => now()->diffInDays($active->not_after),
             ],
             'retiring_certificate' => $retiring !== null ? [
                 'id' => $retiring->id,

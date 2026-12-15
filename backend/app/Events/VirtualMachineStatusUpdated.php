@@ -33,7 +33,7 @@ final class VirtualMachineStatusUpdated implements ShouldBroadcast
 
     public function __construct(VirtualMachine $virtualMachine, bool $isDelta = false)
     {
-        $this->userId = (int) $virtualMachine->user_id;
+        $this->userId = $virtualMachine->user_id;
         $this->isDelta = $isDelta;
 
         if ($isDelta) {
@@ -42,7 +42,7 @@ final class VirtualMachineStatusUpdated implements ShouldBroadcast
                 : null;
 
             $this->vm = [
-                'id' => (int) $virtualMachine->id,
+                'id' => $virtualMachine->id,
                 'status' => (string) $virtualMachine->status,
                 'failure_reason' => $failureReason,
                 'network_status' => $virtualMachine->network_status?->value,
@@ -65,7 +65,7 @@ final class VirtualMachineStatusUpdated implements ShouldBroadcast
         $vmToResolve->loadMissing(['host', 'primaryAllocation.pool', 'ipv4Allocation.pool', 'ipv6Allocation.pool', 'user']);
 
         /** @var array<string, mixed> $resolved */
-        $resolved = (new VirtualMachineResource($vmToResolve))->resolve();
+        $resolved = new VirtualMachineResource($vmToResolve)->resolve();
 
         unset($resolved['host']);
 

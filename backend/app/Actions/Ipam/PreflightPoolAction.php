@@ -140,7 +140,7 @@ final readonly class PreflightPoolAction
 
         $rawType = isset($item['type']) && is_string($item['type']) ? trim($item['type']) : '';
         $type = ($rawType !== '' && $rawType !== 'unknown') ? $rawType : null;
-        $managed = isset($item['managed']) && (bool) $item['managed'];
+        $managed = isset($item['managed']) && $item['managed'];
         $networks[$item['name']] = ['type' => $type, 'managed' => $managed];
     }
 
@@ -210,7 +210,7 @@ final readonly class PreflightPoolAction
     ): void {
         $cidrPrefix = null;
         try {
-            $cidrPrefix = Cidr::fromString((string) $pool->cidr)->prefix();
+            $cidrPrefix = Cidr::fromString($pool->cidr)->prefix();
         } catch (InvalidCidrException) {
             // Leave null; validator below reports CIDR error.
         }
@@ -218,7 +218,7 @@ final readonly class PreflightPoolAction
         $requiresGateway = $networkMode->requiresGatewayForPrefix($ipVersion, $cidrPrefix);
         $validationErrors = IpPoolConfigValidator::validate(
             $networkMode,
-            (string) $pool->cidr,
+            $pool->cidr,
             $pool->gateway,
             is_array($pool->excluded_ips) ? $pool->excluded_ips : [],
             $pool->first_usable,
@@ -231,7 +231,7 @@ final readonly class PreflightPoolAction
         $gatewayIp = $pool->gateway !== null ? trim($pool->gateway) : '';
         $gatewayErrors = $validationErrors['gateway'] ?? [];
         if ($requiresGateway || $gatewayIp !== '' || $gatewayErrors !== []) {
-            $checks[] = $this->buildGatewayCheck($gatewayErrors, $gatewayIp, (string) $pool->cidr, $ipVersion);
+            $checks[] = $this->buildGatewayCheck($gatewayErrors, $gatewayIp, $pool->cidr, $ipVersion);
         }
     }
 
@@ -318,13 +318,8 @@ final readonly class PreflightPoolAction
      */
     private function computeOverallOk(array $checks): bool
     {
-        foreach ($checks as $check) {
-            if (! $check['advisory'] && ! $check['ok']) {
-                return false;
-            }
-        }
+        return array_all($checks, fn ($check) => $check['advisory'] || $check['ok']);
 
-        return true;
     }
 
     /**

@@ -33,7 +33,7 @@ final class PurgeExpiredAccessMaterialCommand extends Command
     {
         $cleared = $provider->purgeExpired();
 
-        $this->info("Purged {$cleared} expired access material record(s).");
+        $this->info("Purged $cleared expired access material record(s).");
 
         return self::SUCCESS;
     }

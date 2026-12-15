@@ -71,6 +71,8 @@ final class ServiceTokenController extends Controller
 
     /**
      * Create a new service token and return the one-time plain-text secret.
+     *
+     * @throws \Throwable
      */
     #[Post('', name: 'service_tokens.store')]
     public function store(CreateServiceTokenRequest $request): JsonResponse

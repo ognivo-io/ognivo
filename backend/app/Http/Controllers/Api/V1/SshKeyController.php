@@ -106,6 +106,8 @@ final class SshKeyController extends Controller
 
     /**
      * Delete a tenant-owned SSH public key and its VM pivot associations.
+     *
+     * @throws \Throwable
      */
     #[Delete('ssh-keys/{sshKey}', name: 'ssh-keys.destroy', middleware: ['auth:sanctum', 'active'])]
     public function destroy(Request $request, SshKey $sshKey): JsonResponse

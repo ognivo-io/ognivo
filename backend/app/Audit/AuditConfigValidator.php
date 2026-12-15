@@ -14,7 +14,7 @@ final class AuditConfigValidator
      *
      * @var array<int, string>
      */
-    public const EXAMPLE_VALUES = [
+    public const array EXAMPLE_VALUES = [
         '',
         'CHANGE_ME',
         'example',
@@ -32,7 +32,7 @@ final class AuditConfigValidator
      */
     public static function validateProductionAuditCommand(?string $commandName = null): void
     {
-        if (! (bool) app()->environment('production')) {
+        if (app()->environment('production') !== true) {
             return;
         }
 
@@ -42,18 +42,18 @@ final class AuditConfigValidator
         $violations = [];
 
         if (self::isUnsafeValue($hmacKey)) {
-            $valDisplay = $hmacKey === '' ? '(empty)' : "('{$hmacKey}')";
-            $violations[] = "AUDIT_HMAC_KEY is empty or equals the example value {$valDisplay}.";
+            $valDisplay = $hmacKey === '' ? '(empty)' : "('$hmacKey')";
+            $violations[] = "AUDIT_HMAC_KEY is empty or equals the example value $valDisplay.";
         }
 
         if (self::isUnsafeValue($pseudonymSalt)) {
-            $valDisplay = $pseudonymSalt === '' ? '(empty)' : "('{$pseudonymSalt}')";
-            $violations[] = "AUDIT_PSEUDONYM_SALT is empty or equals the example value {$valDisplay}.";
+            $valDisplay = $pseudonymSalt === '' ? '(empty)' : "('$pseudonymSalt')";
+            $violations[] = "AUDIT_PSEUDONYM_SALT is empty or equals the example value $valDisplay.";
         }
 
         if (! empty($violations)) {
-            $cmdText = $commandName !== null ? "audit command '{$commandName}'" : 'audit commands';
-            throw new RuntimeException("Refusing to run {$cmdText} in production: ".implode(' ', $violations));
+            $cmdText = $commandName !== null ? "audit command '$commandName'" : 'audit commands';
+            throw new RuntimeException("Refusing to run $cmdText in production: ".implode(' ', $violations));
         }
     }
 

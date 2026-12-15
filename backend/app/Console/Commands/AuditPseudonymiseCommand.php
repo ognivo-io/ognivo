@@ -42,7 +42,7 @@ final class AuditPseudonymiseCommand extends Command
         $userId = Cast::int($this->argument('userId'));
         $salt = Cast::string(config('audit.pseudonym_salt', ''));
         $hash = substr(hash('sha256', $userId.':'.$salt), 0, 8);
-        $pseudonym = "user-{$hash}";
+        $pseudonym = "user-$hash";
 
         $maintConn = AuditSealService::maintenanceConnection();
 
@@ -95,7 +95,7 @@ final class AuditPseudonymiseCommand extends Command
             ],
         ));
 
-        $this->info("Pseudonymised {$updatedCount} audit records for user #{$userId} with label [{$pseudonym}].");
+        $this->info("Pseudonymised $updatedCount audit records for user #$userId with label [$pseudonym].");
 
         return self::SUCCESS;
     }

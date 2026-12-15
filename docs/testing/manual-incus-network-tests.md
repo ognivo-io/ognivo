@@ -25,7 +25,7 @@ This runbook verifies end-to-end hypervisor networking across both **KVM virtual
 
 Ensure the following are ready before starting:
 1. **Real Incus Host:** Linux server with `root` (or `sudo`) access and Incus installed and initialized (`incus version`, `incus network list`).
-2. **Ognivo Stack Running:** Development (`make up-dev`) or staging stack up and healthy (`backend`, `queue-worker`, `scheduler`, `incus-events`, `reverb`, `frontend`, `webserver`), with network reachability to the Incus host on TCP `8443`.
+2. **Ognivo Stack Running:** Development (`make up-dev`) or staging stack up and healthy (`backend`, `queue-worker`, `queue-worker-heavy`, `scheduler`, `incus-events`, `reverb`, `frontend`, `webserver`), with network reachability to the Incus host on TCP `8443`.
    - Note: In production mode (`APP_ENV=production`), private RFC 1918 Incus endpoints require `HYPERVISOR_ALLOW_PRIVATE_ENDPOINTS=true` in `.env.production`.
 3. **Accounts:**
    - **Administrator account** (e.g., `admin@ognivo.local` in dev) to onboard the node, create/edit pools, and run preflight.

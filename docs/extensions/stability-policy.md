@@ -11,7 +11,7 @@ The following surfaces constitute the **Ognivo 1.0.0 Public Extension Surface** 
 1. **PHP Service Contracts (`App\Contracts\*`):**
    - `BackupTargetInterface` (stable core contract for snapshot/backup orchestration).
 2. **Domain Event Contracts & Catalog:**
-   - `OgnivoEventInterface`, `AbstractOgnivoEvent` (`getEventName()`, `getPayload()`, `getOccurredAt()`, `getActor()`, `ShouldDispatchAfterCommit`), and all 17 `1.0.0` event names and payload keys.
+   - `OgnivoEventInterface`, `AbstractOgnivoEvent` (`getEventName()`, `getPayload()`, `getOccurredAt()`, `getActor()`, `ShouldDispatchAfterCommit`), and all 18 `1.0.0` event names and payload keys.
 3. **Extension Discovery & Manifest Schema:**
    - `ognivo-extension.json` fields (`name`, `version`, `ognivo_version_constraint`, `providers`, `event_subscribers`), `ExtensionMetadata`, `ExtensionRegistry`, and `/api/v1/extensions` responses.
 4. **Frontend Extension Registries:**
@@ -20,8 +20,8 @@ The following surfaces constitute the **Ognivo 1.0.0 Public Extension Surface** 
    - `themeRegistry.ts` (`ThemeTokens`, `BrandLogoComponent`, `setThemeTokens`, `getThemeTokens`, `setBrandLogo`, `getBrandLogo`, `subscribeThemeRegistry`) and CSS variables `--brand-primary`, `--brand-accent`, `--brand-radius`.
    - `vmRegistry.ts` (`registerVmTab`, `registerVmAction`, `useVmTabs`, `useVmActions`, context types).
 5. **External Integration & Wire Protocols:**
-   - Webhook headers (`X-Ognivo-Signature`, `X-Ognivo-Event`, `X-Ognivo-Delivery`), HMAC-SHA256 signature calculation, and `/api/v1/webhooks` API.
-   - Service token `srv_` format, SHA-256 storage, `actor_type = 'system'` audit attribution, and `/api/v1/service-tokens` API.
+   - Webhook headers (`X-Ognivo-Signature`, `X-Ognivo-Event`, `X-Ognivo-Timestamp`, `X-Ognivo-Delivery`), HMAC-SHA256 signature calculation, and `/api/v1/webhooks` API.
+   - Service token `srv_` format, SHA-256 storage, `actor_type = 'system'` audit attribution, `/api/v1/service-tokens`, and `/api/v1/external/*` (`TokenAbility`).
    - `Idempotency-Key` behavior (`X-Idempotent-Replay: true`, `409 Conflict`, `422 Unprocessable Entity`). Secret-bearing endpoints redact one-time fields (`null` on replay) and add `"password_already_revealed": true` on replay while preserving these frozen wire semantics.
 
 Extensions targeting `ognivo_version_constraint: "^1.0"` can rely on backward compatibility across all `1.x` releases.
@@ -62,7 +62,7 @@ Unlike the frozen surfaces above, experimental contracts are provided as archite
 
 - Removing or renaming any public interface, method, class, or slot ID in the frozen extension surface.
 - Adding required parameters to an existing interface method or narrowing parameter types / widening return types incompatibly.
-- Removing or renaming any of the 17 stable domain event names or removing/changing the type of existing payload keys.
+- Removing or renaming any of the 18 stable domain event names or removing/changing the type of existing payload keys.
 - Removing or renaming required fields in `ognivo-extension.json`.
 - Changing the webhook HMAC algorithm, signature header format (`sha256=<hex>`), or `srv_` token prefix.
 - Changing HTTP status codes or error semantics of `Idempotency-Key` handling.

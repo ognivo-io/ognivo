@@ -31,11 +31,11 @@ final class ConfigController extends Controller
             'api_base_url' => '/api/v1',
             'ws_host' => $wsHost,
             'ws_port' => $wsPort,
-            'ws_key' => Cast::string(config('reverb.apps.apps.0.key', ''), ''),
+            'ws_key' => Cast::string(config('reverb.apps.apps.0.key', '')),
             'features' => [
-                'registration' => Cast::bool(config('auth.registration_enabled', false), false),
-                'impersonation' => Cast::bool(config('auth.impersonation_enabled', true), true),
-                'fake_driver' => Cast::bool(config('app.allow_fake_driver', false), false),
+                'registration' => Cast::bool(config('auth.registration_enabled', false)),
+                'impersonation' => Cast::bool(config('auth.impersonation_enabled', true)),
+                'fake_driver' => Cast::bool(config('app.allow_fake_driver', false)),
             ],
         ]);
     }

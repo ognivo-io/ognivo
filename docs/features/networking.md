@@ -58,7 +58,7 @@ Because Linux and BSD guest distributions ship different network renderers behin
    *(Note: `BsdOsAdapter` targets `vtnet0` directly on KVM virtual machines without `match`/`set-name` interface renaming, and `eth0` on containers.)*
 
    > [!NOTE]
-   > BSD routing and guest support (`BsdOsAdapter`) are experimental / roadmap features and are not available for provisioning in `1.0.0-alpha.1`. Only Linux guest workloads are supported in `1.0.0-alpha.1`.
+   > BSD routing and guest support (`BsdOsAdapter`) are experimental / roadmap features and are not available for provisioning in `1.0.0-alpha.2`. Only Linux guest workloads are supported in `1.0.0-alpha.2`.
 
 3. **RHEL / SUSE Style (`RhelOsAdapter`, `SuseOsAdapter`):**
    Generates a single Netplan v2 default route without `on-link` for `sysconfig`/`NetworkManager` parser compatibility:
@@ -154,7 +154,7 @@ In `bridged` mode, instances attach at Layer 2 directly to an existing Linux bri
   - For IPv6 pools, must be either a global/ULA IPv6 address inside the pool's CIDR (not the network address) or a link-local address in `fe80::/10`.
   - It is used as the guest default route, is dynamically excluded from IP allocation when inside the usable range (not stored in `excluded_ips`; link-local IPv6 gateways are not excluded), and becomes **immutable** once any allocations exist in the pool.
 - **Prefix Length:** Must be between `/16` and `/30` for IPv4 (`/31` and `/32` rejected with HTTP `422`), and between `/48` and `/126` for IPv6 (`/127` and `/128` rejected with HTTP `422`).
-- **Cloud-Init Required:** Because the static IP, prefix, gateway, and DNS are applied through `cloud-init.network-config`, the image's capability profile must set `has_cloud_init = true` (and `cloud_init_alias_override` when a separate `/cloud` alias is needed; otherwise `IMAGE_CLOUD_INIT_REQUIRED` is returned). See [OS Images — Per-Type Capability Profiles](images.md#22-per-type-capability-profiles-image_type_profiles).
+- **Cloud-Init for Static IP Injection:** Because Ognivo injects the static IP, prefix, gateway, and DNS via `cloud-init.network-config`, guests relying on static IPAM addressing should use an image with `cloud-init` installed (`has_cloud_init = true` and `cloud_init_alias_override` when a separate `/cloud` alias is needed). Note that HTTP creation validation (`ImageProfileValidator`) enforces `IMAGE_CLOUD_INIT_REQUIRED` only for `manual` pools, `routed` virtual machines, and custom `cloud_init.user-data`, so `bridged` container profiles with `has_cloud_init = false` are not rejected at validation time. See [OS Images — Per-Type Capability Profiles](images.md#22-per-type-capability-profiles-image_type_profiles).
 
 ---
 
@@ -179,7 +179,7 @@ In `macvlan` mode, instances attach at Layer 2 directly to a physical NIC, bond,
 ### Macvlan Pool Rules & Limitations
 - **Host Cannot Talk to Guests Directly:** By Linux `macvlan` kernel design, the hypervisor host cannot communicate directly with `macvlan` guests over the shared parent interface (and guests cannot reach the host IP on that interface). Guests can still reach the upstream gateway, other LAN hosts, and external networks.
 - **Wireless NICs Generally Unsupported:** Wi-Fi interfaces in standard station mode reject arbitrary source MAC addresses and are generally unsuitable as `macvlan` parents; use a wired NIC, bond, or VLAN interface.
-- **Cloud-Init Required:** Both containers and VMs require a `cloud-init`-capable image to receive their static IPv4/IPv6 addresses, prefixes, gateways, and DNS configuration.
+- **Cloud-Init for Static IP Injection:** Both containers and VMs rely on `cloud-init.network-config` to receive their static IPv4/IPv6 addresses, prefixes, gateways, and DNS configuration (note that `ImageProfileValidator` does not enforce `IMAGE_CLOUD_INIT_REQUIRED` for `macvlan` pools).
 - **Pool Rules:** Same Layer-2 validation as `bridged` mode: `parent_interface` is required (no default), `gateway` is required (IPv4 inside CIDR and not network/broadcast or `169.254.0.0/16`; IPv6 global/ULA inside CIDR not network, or link-local `fe80::/10`), and the CIDR prefix must be `/16` to `/30` for IPv4 or `/48` to `/126` for IPv6. As in `bridged` mode, non-link-local gateways inside the usable range are dynamically excluded from IP allocation (not stored in `excluded_ips`), and `gateway` becomes **immutable** once any allocations exist in the pool.
 
 ---

@@ -4,8 +4,10 @@ Mutating API integrations (such as provisioning workflows, plan changes, billing
 
 Currently attached endpoints:
 - `POST /api/v1/vms` (`vms.store`) — with `idempotency:redact=generated_password`
+- `POST /api/v1/vms/{virtualMachine}/action` (`vms.action`) — with `idempotency:redact=generated_password`
 - `POST /api/v1/vms/{vm}/plan-change` (`vms.plan-change.store`)
 - `POST /api/v1/vms/{virtualMachine}/access/password` (`vms.access.password`) — with `idempotency:redact=generated_password`
+- `POST /api/v1/vms/{virtualMachine}/access/retry` (`vms.access.retry`) — with `idempotency:redact=generated_password`
 - `POST /api/v1/external/vms`, `POST /api/v1/external/vms/{virtualMachine}/action`, `POST /api/v1/external/vms/{virtualMachine}/access/password` — scoped by `(service_token_id, key)`
 
 ---
@@ -35,7 +37,7 @@ Idempotency-Key: 7d8f3c2e-9b1a-4f0c-8e12-1a2b3c4d5e6f
 
 When `Idempotency-Key` is present on an authenticated request, the middleware computes an HMAC-SHA256 checksum keyed by `app.key` over the HTTP method, request path, and normalized request body:
 
-- If the request body is valid JSON decoding to an array/object, sensitive password keys (`password`, `password_confirmation`, `generated_password`) are stripped recursively (case-insensitively) and associative key order is canonicalized via recursive `ksort` before encoding.
+- If the request body is valid JSON decoding to an array/object, `password_confirmation` and `generated_password` are stripped recursively (case-insensitively) and associative key order is canonicalized via recursive `ksort` before encoding (`password` itself is included in the HMAC fingerprint so distinct custom passwords do not replay a prior key).
 - Non-JSON or empty bodies use the raw content as-is.
 
 ```php
@@ -78,20 +80,21 @@ Endpoints that return one-time generated credentials configure the middleware wi
 
 - **Active Lock Window:** When a request starts, `locked_at` is set to `now()`. `IdempotencyKey::isLocked()` returns `true` when `response_status === null`, `locked_at !== null`, and `locked_at` is within the last **30 seconds**.
 - **Stale Lock Recovery:** If a prior in-flight request crashed before recording a response and more than 30 seconds have elapsed, a retry with the same key and matching checksum atomically re-acquires `locked_at`, refreshes `expires_at`, and executes the handler.
-- **Expiration TTL & Check on Read:** `expires_at` is set to **24 hours** (`now()->addHours(24)`) when the record is created or re-locked. On read, any expired record (`expires_at <= now()`) for `(user_id, key)` is purged immediately so the request executes fresh.
+- **Expiration TTL & Check on Read:** `expires_at` is set to **24 hours** (`now()->addHours(24)`) when the record is created or re-locked. On read, any expired record (`expires_at <= now()`) for the authenticated actor (`(user_id, key)` or `(service_token_id, key)`) is purged immediately so the request executes fresh.
 - **Scheduled Pruning:** The `php artisan idempotency:prune` command deletes expired records (`expires_at <= now()`) in bounded chunks of 1,000 rows and runs **hourly** via the Laravel scheduler (`withoutOverlapping()`).
 
 ---
 
 ## Database Schema (`idempotency_keys`)
 
-Defined in `backend/database/migrations/2026_11_25_000003_create_idempotency_keys_table.php`, `backend/database/migrations/2026_11_27_000001_add_user_id_to_idempotency_keys_table.php`, and `backend/database/migrations/2026_12_04_000002_add_secrets_redacted_to_idempotency_keys_table.php`, modeled by `App\Models\IdempotencyKey`:
+Defined in `backend/database/migrations/2026_11_25_000003_create_idempotency_keys_table.php`, `backend/database/migrations/2026_11_27_000001_add_user_id_to_idempotency_keys_table.php`, `backend/database/migrations/2026_12_04_000002_add_secrets_redacted_to_idempotency_keys_table.php`, and `backend/database/migrations/2026_12_10_000001_enhance_service_tokens_and_idempotency_tables.php`, modeled by `App\Models\IdempotencyKey`:
 
 | Column | Type | Nullable | Notes |
 | --- | --- | --- | --- |
 | `id` | `BIGINT UNSIGNED` | No | Primary key (`bigIncrements`). |
 | `user_id` | `BIGINT UNSIGNED` | Yes | Foreign key to `users.id` (`nullOnDelete`); part of composite unique index `idempotency_keys_user_id_key_unique` on `(user_id, key)`. |
-| `key` | `VARCHAR(128)` | No | Stores the `Idempotency-Key` header value; unique per `user_id`. |
+| `service_token_id` | `BIGINT UNSIGNED` | Yes | Foreign key to `service_tokens.id` (`cascadeOnDelete`); part of composite unique index `idempotency_keys_service_token_id_key_unique` on `(service_token_id, key)`. |
+| `key` | `VARCHAR(128)` | No | Stores the `Idempotency-Key` header value; unique per `user_id` or `service_token_id`. |
 | `request_hash` | `VARCHAR(64)` | No | Hex HMAC-SHA256 checksum of `METHOD\|path\|normalized_body` keyed by `app.key`. |
 | `response_status` | `SMALLINT UNSIGNED` | Yes | Cached HTTP status code (`null` while in-flight). |
 | `response_headers` | `JSON` | Yes | Cached sanitized response headers map (credential headers excluded). |

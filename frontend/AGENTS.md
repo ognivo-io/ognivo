@@ -25,9 +25,12 @@ src/app/
     ├── instances/page.tsx            # -> /instances (VmsTab)
     ├── snapshots/page.tsx            # -> /snapshots (SnapshotsTab)
     ├── networking/page.tsx           # -> /networking (NetworkingTab)
+    ├── plans/page.tsx                # -> /plans (PlansTab)
     ├── ssh-keys/page.tsx             # -> /ssh-keys (SshKeysTab)
     ├── users/page.tsx                # -> /users (UsersTab, admin-only: non-admins are redirected to /instances)
     ├── nodes/page.tsx                # -> /nodes (NodesTab, admin-only: non-admins are redirected to /instances)
+    ├── admin/plans/page.tsx          # -> /admin/plans (AdminPlansTab, admin-only)
+    ├── integrations/page.tsx         # -> /integrations (IntegrationsTab, admin-only)
     ├── audit/page.tsx                # -> /audit (AuditLogTab, admin-only: non-admins are redirected to /instances)
     └── activity/page.tsx             # -> /activity (AuditLogTab for tenants; redirects admins to /audit)
 ```
@@ -128,8 +131,8 @@ tests/
 6. **Unit Test Compatibility (`node --test`):**
    - Pure logic and state helpers tested by `tests/**/*.test.ts` files (placed under `frontend/tests/` mirroring the `src/` directory structure) are executed directly by Node's native TypeScript runner (`node --test`). Avoid TypeScript parameter properties (`constructor(public x: number)`) and path aliases (`@/`) inside files imported directly by `.test.ts` files, and use `import { type Foo }` for type-only imports.
 7. **Web Terminal:**
-   - The terminal WebSocket (`XtermViewer`) connects to the `websocket_path` returned by `POST /api/vms/{id}/console` and passes the single-use ticket through the subprotocols `["ognivo-terminal", "ticket.<ticket>"]`. Never put the ticket in a URL or log it.
-   - Close the session with `DELETE /api/vms/{id}/console/{sessionId}` when the terminal is closed or reconnects.
+   - The terminal WebSocket (`XtermViewer`) connects to the `websocket_path` returned by `POST /api/v1/vms/{id}/console` and passes the single-use ticket through the subprotocols `["ognivo-terminal", "ticket.<ticket>"]`. Never put the ticket in a URL or log it.
+   - Close the session with `DELETE /api/v1/vms/{id}/console/{sessionId}` when the terminal is closed or reconnects.
 8. **Documentation & Per-Section Locale Modules:**
    - When you change user-visible behavior or add UI text, update the matching page in `docs/` and both languages in `frontend/locale/` (`@locale/*`).
    - **Per-section locale rule (`useI18n()`):** Place domain translation keys in dedicated per-section files under `frontend/locale/{en,bg}/` (for example `images.ts`, `sshKeys.ts`, `instanceAccess.ts`) and re-export them in `frontend/locale/{en,bg}/index.ts` rather than crowding unrelated sections. Both `en` and `bg` files must keep identical key structures.

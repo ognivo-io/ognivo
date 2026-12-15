@@ -124,12 +124,12 @@ docker logs -f ognivo-frontend-dev
 **Symptom:** Instance shows warning `root_ssh_password_may_be_refused` in `access_warnings`, and `ssh root@<ip>` rejects the provisioned password with `Permission denied` even though the password works in `su` or the serial console.
 
 **Cause:**
-1. Upstream Linux OpenSSH defaults (`PermitRootLogin prohibit-password` / `without-password`) forbid root password login over SSH, and Ognivo never modifies `/etc/ssh/sshd_config` (Decision `SC-8`).
-2. On `alpine/*/cloud` and `rockylinux/*/cloud`, `cloud-init` pre-writes `/etc/ssh/sshd_config` with `PasswordAuthentication no` before OpenSSH is installed, disabling password SSH for non-root users as well.
+1. Upstream Linux OpenSSH defaults (`PermitRootLogin prohibit-password` / `without-password`) forbid **root** password login over SSH even when `PasswordAuthentication yes` is set in `/etc/ssh/sshd_config.d/00-ognivo-access.conf`.
+2. For non-root users, Ognivo manages `PasswordAuthentication` via `/etc/ssh/sshd_config.d/00-ognivo-access.conf` (and prepends `Include /etc/ssh/sshd_config.d/*.conf` to `/etc/ssh/sshd_config`) so it takes precedence over cloud-image drop-ins such as `50-cloud-init.conf`. Note that `POST /api/v1/vms/{vm}/access/password` only resets the password and does not change `PasswordAuthentication` if the instance was initially created with SSH keys.
 
 **Fix:**
 - Connect with **SSH public keys** (`ssh_key_ids`) instead of a password, or open the [Interactive Web Terminal](../features/console.md) (`exec` shell for containers/agent VMs, serial `console` for agentless VMs).
-- If password SSH is explicitly required inside a guest, edit `/etc/ssh/sshd_config` inside that guest via the Web Console and reload `sshd`.
+- If `root` password SSH is explicitly required inside a guest, set `PermitRootLogin yes` in `/etc/ssh/sshd_config` inside that guest via the Web Console and reload `sshd`.
 
 ### 7.4 Unreachable Instance After Custom Cloud-Init
 

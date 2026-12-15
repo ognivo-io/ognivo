@@ -29,7 +29,7 @@ final class CheckProductionConfigTest extends TestCase
      */
     private array $originalConfig = [];
 
-    private const TRACKED_ENV_VARS = [
+    private const array TRACKED_ENV_VARS = [
         'APP_KEY',
         'APP_DEBUG',
         'APP_URL',
@@ -55,7 +55,7 @@ final class CheckProductionConfigTest extends TestCase
         'CONSOLE_ALLOWED_ORIGINS',
     ];
 
-    private const TRACKED_CONFIGS = [
+    private const array TRACKED_CONFIGS = [
         'app.key',
         'app.debug',
         'app.url',

@@ -95,8 +95,8 @@ final class AdminUserController extends Controller
             ->select(['id', 'name', 'email'])
             ->when($query !== '', function (Builder $q) use ($query): void {
                 $q->where(function (Builder $sub) use ($query): void {
-                    $sub->where('email', 'like', "%{$query}%")
-                        ->orWhere('name', 'like', "%{$query}%");
+                    $sub->where('email', 'like', "%$query%")
+                        ->orWhere('name', 'like', "%$query%");
                 });
             })
             ->orderBy('email')

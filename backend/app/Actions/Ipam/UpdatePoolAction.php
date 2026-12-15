@@ -36,7 +36,7 @@ final readonly class UpdatePoolAction
 
     /**
      * @throws ValidationException
-     * @throws PoolAllocationConflictException
+     * @throws PoolAllocationConflictException|\Throwable
      */
     public function handle(IpPool $pool, UpdateIpPoolDTO $dto): IpPool
     {
@@ -149,6 +149,8 @@ final readonly class UpdatePoolAction
     /**
      * @param  HasMany<IpAllocation, IpPool>  $activeOrCoolingQuery
      * @return array<string, mixed>
+     *
+     * @throws PoolAllocationConflictException
      */
     private function buildValidatedUpdateFields(
         IpPool $lockedPool,
@@ -188,10 +190,13 @@ final readonly class UpdatePoolAction
         $firstUsable = IpAddress::fromString((string) $firstUsableRaw)->toString();
         $lastUsable = IpAddress::fromString((string) $lastUsableRaw)->toString();
         $gateway = $rawGateway !== null ? IpAddress::fromString($rawGateway)->toString() : null;
-        $excluded = array_values(array_unique(array_map(
+        /** @var list<string> $excluded */
+        $excluded = array_map(
             static fn (string $ip): string => IpAddress::fromString($ip)->toString(),
             $excludedRaw,
-        )));
+        )
+                |> array_unique(...)
+                |> array_values(...);
 
         $this->assertNoPoolOverlap($effectiveCidr, $effectiveHostId, $effectiveIsPublic, $lockedPool->id);
         $this->assertAllocationsWithinRange($activeOrCoolingQuery, $firstUsable, $lastUsable);
@@ -308,6 +313,8 @@ final readonly class UpdatePoolAction
 
     /**
      * @param  list<string>  $excluded
+     *
+     * @throws PoolAllocationConflictException
      */
     private function assertNoGatewayOrExclusionConflict(
         IpPool $lockedPool,

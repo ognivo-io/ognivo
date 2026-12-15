@@ -50,7 +50,7 @@ final class SystemOverviewController extends Controller
      * Retrieve system-wide platform settings.
      */
     #[Get('settings', name: 'admin.settings.get')]
-    public function getSettings(Request $request): JsonResponse
+    public function getSettings(): JsonResponse
     {
         return response()->json([
             'settings' => $this->settingsPayload(),

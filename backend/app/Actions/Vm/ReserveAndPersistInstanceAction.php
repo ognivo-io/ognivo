@@ -54,16 +54,16 @@ use LogicException;
  * 4. VirtualMachine duplicate active name check (lockForUpdate)
  * 5. IpPool / IpAllocation via AllocateIpAction
  */
-final class ReserveAndPersistInstanceAction
+final readonly class ReserveAndPersistInstanceAction
 {
     public function __construct(
-        private readonly HostCapacityGuard $capacityGuard,
-        private readonly AllocateIpAction $allocateIpAction,
-        private readonly MacAddressGenerator $macGenerator,
-        private readonly ResourceReservationService $reservationService,
-        private readonly ImageProfileValidator $profileValidator,
-        private readonly ProvisioningPoolSelector $poolSelector,
-        private readonly AuditLogger $auditLogger,
+        private HostCapacityGuard $capacityGuard,
+        private AllocateIpAction $allocateIpAction,
+        private MacAddressGenerator $macGenerator,
+        private ResourceReservationService $reservationService,
+        private ImageProfileValidator $profileValidator,
+        private ProvisioningPoolSelector $poolSelector,
+        private AuditLogger $auditLogger,
     ) {}
 
     public function handle(ProvisioningContext $context): ProvisionedInstance
@@ -87,6 +87,9 @@ final class ReserveAndPersistInstanceAction
         }
     }
 
+    /**
+     * @throws Ipv6PoolUnavailableException
+     */
     private function persistInsideTransaction(ProvisioningContext $context): VirtualMachine
     {
         $user = $context->user;
@@ -95,7 +98,7 @@ final class ReserveAndPersistInstanceAction
         $accessPlan = $context->accessPlan ?? throw new LogicException('Access plan must be resolved before persistence.');
 
         $this->lockAndEnforceUserQuota($user, $context);
-        $lockedHost = $this->lockAndValidateHost($user, $hostId, $context);
+        $this->lockAndValidateHost($user, $hostId, $context);
         $selectedPools = $this->selectAndValidatePools($context, $hostId, $allowedImage);
 
         $vm = $this->createVirtualMachine($user, $hostId, $context, $accessPlan);
@@ -172,7 +175,7 @@ final class ReserveAndPersistInstanceAction
         }
     }
 
-    private function lockAndValidateHost(User $user, int $hostId, ProvisioningContext $context): Host
+    private function lockAndValidateHost(User $user, int $hostId, ProvisioningContext $context): void
     {
         /** @var Host $lockedHost */
         $lockedHost = Host::where('id', $hostId)->lockForUpdate()->firstOrFail();
@@ -197,12 +200,12 @@ final class ReserveAndPersistInstanceAction
         }
 
         $this->capacityGuard->check($lockedHost, $context->cpuCores, $context->ramMb, $context->diskGb);
-
-        return $lockedHost;
     }
 
     /**
      * @return list<IpPool>
+     *
+     * @throws Ipv6PoolUnavailableException
      */
     private function selectAndValidatePools(ProvisioningContext $context, int $hostId, Image $allowedImage): array
     {
@@ -317,6 +320,8 @@ final class ReserveAndPersistInstanceAction
 
     /**
      * @param  list<IpPool>  $selectedPools
+     *
+     * @throws Ipv6PoolUnavailableException|\Throwable
      */
     private function allocateIpsAndDispatchJob(array $selectedPools, VirtualMachine $vm, User $user): void
     {
@@ -343,6 +348,10 @@ final class ReserveAndPersistInstanceAction
         ProvisionVmJob::dispatch($vm->id, $v4Allocation->id, $allocationIds)->afterCommit();
     }
 
+    /**
+     * @throws \Throwable
+     * @throws Ipv6PoolUnavailableException
+     */
     private function allocateSinglePool(IpPool $pool, VirtualMachine $vm, User $user, string $sharedMac): IpAllocation
     {
         try {

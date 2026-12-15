@@ -34,7 +34,7 @@ final class GenerateIncusCertCommand extends Command
         }
 
         $active = $certificateService->getActiveCertificate();
-        if ($active !== null && ! (bool) $this->option('force')) {
+        if ($active !== null && $this->option('force') !== true) {
             $this->warn(sprintf(
                 'An active panel certificate already exists (Fingerprint: %s, expires: %s).',
                 $active->fingerprint,

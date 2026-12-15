@@ -36,7 +36,7 @@ flowchart TB
     Nginx -->|"/"| Frontend
     Nginx -->|"/api/v1, /sanctum, /docs"| Backend
     Nginx -->|"/app/{key}"| Reverb
-    Nginx -->|"/console?ticket=..."| ConsoleProxy
+    Nginx -->|"/console (WSS)"| ConsoleProxy
 
     Backend --> MySQL
     Backend --> Redis
@@ -67,16 +67,19 @@ flowchart TB
 3. **`Host`** — Hypervisor cluster nodes (`incus`, `lxd`, or `fake` driver) with `status` (`ok`, `unreachable`, `not_trusted`, `fingerprint_mismatch`, `error`), capacity boundaries, pinned TLS certificate fingerprint, and `needs_retrust` flag.
 4. **`VirtualMachine`** — Customer workloads (KVM VMs and LXC containers) managed via `VmState` (`Provisioning`, `Running`, `Stopped`, `Suspended`, `Deleting`, `Deleted`, `Failed`). Dispatches `VirtualMachineStatusUpdated` on state/IP mutations.
 5. **`VmSnapshot`** — Crash-consistent point-in-time disk captures (`creating`, `ready`, `restoring`, `deleting`, `failed`) with `source` discriminator (`manual`, `scheduled`).
-6. **`IpPool` & `IpAllocation`** — Ranged IPv4 subnet pools (`routed`, `bridged`, `macvlan`, or `manual` mode) and individual IP allocations (`allocated`, `cooling`).
-7. **`Image`** — Curated OS image catalog synchronized with hypervisor image servers.
-8. **`PanelCertificate`** — Self-signed `secp384r1` mTLS client certificate and encrypted private key (`active`, `retiring`, `revoked`).
-9. **`AuditLog` & `AuditSeal`** — Tamper-evident audit events and periodic SHA-256 + HMAC cryptographic seals.
-10. **`DriftReport`** — Records of state discrepancies detected between the control-plane database and live Incus/LXD hypervisors.
-11. **`SystemSetting`** — Global key-value configuration (public registration toggle, allowed instance types, SMTP settings).
+6. **`IpPool` & `IpAllocation`** — Ranged IPv4 and IPv6 (`ip_version`) subnet pools (`routed`, `bridged`, `macvlan`, or `manual` mode) and individual IP allocations (`allocated`, `cooling`).
+7. **`Image` & `ImageTypeProfile`** — Curated OS image catalog and per-type (`container` / `virtual-machine`) capability profiles (`has_cloud_init`, `has_agent`, `ssh_server`, `default_user`).
+8. **`SshKey` & `AccessProvision`** — Customer SSH public key vault and ephemeral `APP_KEY`-encrypted guest password material with bounded TTL.
+9. **`VpsPlan`, `VpsPlanVersion` & `VpsPlanChange`** — Versioned VPS product catalog and async online plan-change orchestration records.
+10. **`PanelCertificate`** — Self-signed `secp384r1` mTLS client certificate and encrypted private key (`active`, `retiring`, `revoked`).
+11. **`ServiceToken`, `WebhookEndpoint`, `WebhookDelivery` & `IdempotencyKey`** — Scoped `srv_` external API tokens, HMAC-SHA256 outbound webhooks, and per-actor idempotency records.
+12. **`AuditLog` & `AuditSeal`** — Tamper-evident audit events and periodic SHA-256 + HMAC cryptographic seals.
+13. **`DriftReport`** — Records of state discrepancies detected between the control-plane database and live Incus/LXD hypervisors.
+14. **`SystemSetting`** — Global key-value configuration (public registration toggle, allowed instance types, `allow_tenant_cloud_init`, metrics settings, SMTP settings).
 
 ### 2.2 Service & Driver Layer (`backend/app/Services/`)
 
-- **`VmProvisioningService`** — Performs race-free quota and IP allocation inside database transactions with `lockForUpdate()` and Redis distributed locks, then dispatches `ProvisionVmJob` after commit.
+- **`ProvisionInstanceAction` (`app/Actions/Vm/`) & Provisioning Pipeline (`app/Pipelines/Vm/Provision/`)** — Performs preflight validation, authorization, race-free quota and IP allocation inside database transactions with `lockForUpdate()` and Redis distributed locks, then dispatches `ProvisionVmJob` after commit.
 - **`HypervisorManager` & Drivers (`IncusDriver`, `LxdDriver`, `FakeHypervisorDriver`)** — Implements `HypervisorDriverInterface` over mTLS REST (`/1.0/instances`, `/1.0/projects`, `/1.0/certificates`, `/1.0/events`).
 - **`InstanceSpecBuilder` & Guest OS Adapters (`GuestOsResolver`, `GuestOsAdapterInterface`)** — Responsible for generating compliant Incus instance payloads (devices, root disk, `eth0` NIC, `agent:config` drive) and tailoring cloud-init networking and hypervisor configuration across distinct OS families.
 - **`IncusTrustService` & `PanelCertificateService`** — Handles single-use trust token onboarding, TLS peer certificate fingerprint verification, and mTLS key rotation.
@@ -100,8 +103,12 @@ src/app/
     ├── instances/page.tsx            # -> /instances (VmsTab)
     ├── snapshots/page.tsx            # -> /snapshots (Global SnapshotsTab)
     ├── networking/page.tsx           # -> /networking (NetworkingTab & IPAM)
+    ├── plans/page.tsx                # -> /plans (Customer VPS Plans)
+    ├── ssh-keys/page.tsx             # -> /ssh-keys (Tenant SSH Key Vault)
     ├── users/page.tsx                # -> /users (UsersTab, admin-only)
     ├── nodes/page.tsx                # -> /nodes (NodesTab, admin-only)
+    ├── admin/plans/page.tsx          # -> /admin/plans (Admin VPS Plans & Plan Changes)
+    ├── integrations/page.tsx         # -> /integrations (Service Tokens & Webhooks, admin-only)
     ├── audit/page.tsx                # -> /audit (AuditLogTab, admin-only)
     └── activity/page.tsx             # -> /activity (Tenant activity log)
 ```
@@ -119,17 +126,17 @@ src/app/
 sequenceDiagram
     participant UI as Next.js Dashboard
     participant API as VirtualMachineController
-    participant Svc as VmProvisioningService
+    participant Act as ProvisionInstanceAction
     participant DB as MySQL 8.4
     participant Queue as queue-worker-heavy (heavy queue)
     participant Incus as Incus Hypervisor
     participant WS as Laravel Reverb
 
     UI->>API: POST /api/v1/vms
-    API->>Svc: provision(CreateVmDTO)
-    Svc->>DB: Transaction + lockForUpdate (UserQuota & IpAllocation)
-    Svc->>DB: Insert VirtualMachine (status = Provisioning)
-    Svc->>Queue: Dispatch ProvisionVmJob to heavy queue (afterCommit)
+    API->>Act: handle(user, CreateVmDTO)
+    Act->>DB: Transaction + lockForUpdate (UserQuota, Host & IpAllocation)
+    Act->>DB: Insert VirtualMachine (status = Provisioning)
+    Act->>Queue: Dispatch ProvisionVmJob to heavy queue (afterCommit)
     API-->>UI: 202 Accepted (Provisioning badge)
     Queue->>Incus: mTLS POST /1.0/instances & startInstance
     Queue->>DB: Transition status -> Running

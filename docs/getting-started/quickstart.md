@@ -23,7 +23,7 @@ Ensure the following tools are installed on your host machine:
 Clone the repository and generate your environment files:
 
 ```bash
-git clone <repository-url> ognivo
+git clone https://github.com/ognivo-io/ognivo.git ognivo
 cd ognivo
 
 # Generate .env.development and .env.production from *.example templates
@@ -70,13 +70,13 @@ make up-dev
    - Installs PHP Composer dependencies into `backend/vendor/` automatically if missing on the host bind mount.
    - Runs `php artisan migrate --force` and applies audit table privileges via `php artisan audit:grants --force`.
    - Runs `php artisan db:seed --force` to populate demo accounts, quota tiers, fake hypervisor nodes, and a default IPv4 subnet pool.
-4. **Daemons & Web Server:** `queue-worker`, `scheduler`, `incus-events`, `reverb`, `console-proxy`, `frontend` (Next.js Turbopack), and `webserver` (Nginx) start up.
+4. **Daemons & Web Server:** `queue-worker`, `queue-worker-heavy`, `scheduler`, `incus-events`, `reverb`, `console-proxy`, `frontend` (Next.js Turbopack), and `webserver` (Nginx) start up.
 
 #### Step 2: Sign In to the Web Panel
 Wait ~20–30 seconds on the very first run for MySQL initialization and migrations to finish (check with `make ps`), then open:
 
 - **Web Panel URL:** `http://localhost` *(via Nginx; required for same-origin session cookies and CSRF)*
-- **Interactive API Docs (OpenAPI):** `http://localhost/docs/api`
+- **Interactive API Docs (OpenAPI):** `http://localhost/docs/api` (and `http://localhost/docs/external-api` for external integrations)
 - **Health Check:** `http://localhost/up`
 
 | Role | Email | Password | Quota Tier |

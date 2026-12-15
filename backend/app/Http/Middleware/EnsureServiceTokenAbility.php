@@ -18,6 +18,10 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class EnsureServiceTokenAbility
 {
+    public function __construct(
+        private ?AuditLogger $auditLogger = null,
+    ) {}
+
     /**
      * Handle an incoming request.
      *
@@ -38,23 +42,22 @@ final class EnsureServiceTokenAbility
         }
 
         if ($missing !== []) {
-            if (app()->bound(AuditLogger::class)) {
-                app(AuditLogger::class)->recordIndependent(new AuditEntry(
-                    action: AuditAction::ServiceTokenAbilityDenied,
-                    outcome: AuditOutcome::Denied,
-                    subject: $token,
-                    visibility: 'admin',
-                    context: [
-                        'required_abilities' => $abilities,
-                        'missing_abilities' => $missing,
-                        'token_prefix' => $token->token_prefix,
-                        'path' => $request->path(),
-                    ],
-                    actorType: 'system',
-                    actorId: $token->id,
-                    actorLabel: 'service_token:'.$token->name,
-                ));
-            }
+            $logger = $this->auditLogger ??= app(AuditLogger::class);
+            $logger->recordIndependent(new AuditEntry(
+                action: AuditAction::ServiceTokenAbilityDenied,
+                outcome: AuditOutcome::Denied,
+                subject: $token,
+                visibility: 'admin',
+                context: [
+                    'required_abilities' => $abilities,
+                    'missing_abilities' => $missing,
+                    'token_prefix' => $token->token_prefix,
+                    'path' => $request->path(),
+                ],
+                actorType: 'system',
+                actorId: $token->id,
+                actorLabel: 'service_token:'.$token->name,
+            ));
 
             return response()->json([
                 'message' => 'Forbidden. The service token lacks the required ability.',

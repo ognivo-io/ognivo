@@ -13,7 +13,7 @@ final class CheckProductionConfigCommand extends Command
     /**
      * The previously committed APP_KEY that must be rejected in production.
      */
-    public const COMMITTED_APP_KEY = 'base64:Y1Odc8L0LjquB4i+2b5IKHGXb0gx1mhGPUklvYCJ+bU=';
+    public const string COMMITTED_APP_KEY = 'base64:Y1Odc8L0LjquB4i+2b5IKHGXb0gx1mhGPUklvYCJ+bU=';
 
     /**
      * The name and signature of the console command.
@@ -37,7 +37,7 @@ final class CheckProductionConfigCommand extends Command
         $violations = [];
 
         // 1. APP_KEY check
-        $appKey = (string) (config('app.key') ?? env('APP_KEY', ''));
+        $appKey = Cast::string(config('app.key') ?? Env::get('APP_KEY', ''));
         if ($appKey === '') {
             $violations[] = 'APP_KEY is empty. A valid 32-byte encryption key is required.';
         } elseif ($appKey === self::COMMITTED_APP_KEY) {
@@ -47,53 +47,55 @@ final class CheckProductionConfigCommand extends Command
         }
 
         // 2. DB_PASSWORD check
-        $dbPassword = (string) (config('database.connections.mysql.password') ?? env('DB_PASSWORD', ''));
+        $dbPassword = Cast::string(config('database.connections.mysql.password') ?? Env::get('DB_PASSWORD', ''));
         if ($dbPassword === 'secret_password' || $dbPassword === 'CHANGE_ME') {
-            $violations[] = "DB_PASSWORD is set to an unsafe default ('{$dbPassword}').";
+            $violations[] = "DB_PASSWORD is set to an unsafe default ('$dbPassword').";
         }
 
         // 3. DB_ROOT_PASSWORD check
-        $dbRootPassword = (string) (config('database.connections.mysql.root_password') ?? env('DB_ROOT_PASSWORD', ''));
+        $dbRootPassword = Cast::string(config('database.connections.mysql.root_password') ?? Env::get('DB_ROOT_PASSWORD', ''));
         if ($dbRootPassword === 'secret_password' || $dbRootPassword === 'CHANGE_ME') {
-            $violations[] = "DB_ROOT_PASSWORD is set to an unsafe default ('{$dbRootPassword}').";
+            $violations[] = "DB_ROOT_PASSWORD is set to an unsafe default ('$dbRootPassword').";
         }
 
         // 4. REVERB_APP_SECRET check
-        $reverbSecret = (string) (config('reverb.apps.apps.0.secret') ?? env('REVERB_APP_SECRET', ''));
+        $reverbSecret = Cast::string(config('reverb.apps.apps.0.secret') ?? Env::get('REVERB_APP_SECRET', ''));
         if ($reverbSecret === 'reverb_secret_key' || $reverbSecret === 'CHANGE_ME') {
-            $violations[] = "REVERB_APP_SECRET is set to an unsafe default ('{$reverbSecret}').";
+            $violations[] = "REVERB_APP_SECRET is set to an unsafe default ('$reverbSecret').";
         }
 
         // 5. REVERB_ALLOWED_ORIGINS check: must not contain wildcard '*'
         $configOrigins = config('reverb.apps.apps.0.allowed_origins');
-        $envOrigins = env('REVERB_ALLOWED_ORIGINS');
+        $envOrigins = Env::get('REVERB_ALLOWED_ORIGINS');
 
-        $configOriginsString = is_array($configOrigins) ? implode(',', $configOrigins) : (string) ($configOrigins ?? '');
-        $envOriginsString = (string) ($envOrigins ?? '');
+        $configOriginsString = is_array($configOrigins) ? implode(',', $configOrigins) : Cast::string($configOrigins ?? '');
+        $envOriginsString = Cast::string($envOrigins ?? '');
 
         if (str_contains($envOriginsString, '*') || str_contains($configOriginsString, '*')) {
             $badOrigins = str_contains($envOriginsString, '*') ? $envOriginsString : $configOriginsString;
-            $violations[] = "REVERB_ALLOWED_ORIGINS contains wildcard '*' ('{$badOrigins}'). Wildcard origins are forbidden in production.";
+            $violations[] = "REVERB_ALLOWED_ORIGINS contains wildcard '*' ('$badOrigins'). Wildcard origins are forbidden in production.";
         }
 
         // 6. APP_DEBUG check: must be false
-        $appDebug = config('app.debug') ?? filter_var(env('APP_DEBUG', false), FILTER_VALIDATE_BOOLEAN);
-        if ($appDebug === true || env('APP_DEBUG') === 'true' || env('APP_DEBUG') === '1') {
+        $envAppDebug = Env::get('APP_DEBUG');
+        $appDebug = config('app.debug') ?? filter_var($envAppDebug ?? false, FILTER_VALIDATE_BOOLEAN);
+        if ($appDebug === true || $envAppDebug === 'true' || $envAppDebug === '1') {
             $violations[] = 'APP_DEBUG is enabled. Debug mode must be disabled in production.';
         }
 
         // 7. RUN_SEEDERS check: must not be true in production
-        $runSeeders = config('app.run_seeders') ?? filter_var(env('RUN_SEEDERS', false), FILTER_VALIDATE_BOOLEAN);
-        if ($runSeeders === true || env('RUN_SEEDERS') === 'true' || env('RUN_SEEDERS') === '1') {
+        $envRunSeeders = Env::get('RUN_SEEDERS');
+        $runSeeders = config('app.run_seeders') ?? filter_var($envRunSeeders ?? false, FILTER_VALIDATE_BOOLEAN);
+        if ($runSeeders === true || $envRunSeeders === 'true' || $envRunSeeders === '1') {
             $violations[] = 'RUN_SEEDERS is enabled. Database seeders must not run automatically in production.';
         }
 
         // 8. REDIS_PASSWORD check: must not be empty or unsafe default
-        $redisPassword = (string) (config('database.redis.default.password') ?? env('REDIS_PASSWORD', ''));
+        $redisPassword = Cast::string(config('database.redis.default.password') ?? Env::get('REDIS_PASSWORD', ''));
         if ($redisPassword === '' || $redisPassword === 'null') {
             $violations[] = 'REDIS_PASSWORD is empty. A strong Redis password is required in production.';
         } elseif ($redisPassword === 'secret_password' || $redisPassword === 'CHANGE_ME') {
-            $violations[] = "REDIS_PASSWORD is set to an unsafe default ('{$redisPassword}').";
+            $violations[] = "REDIS_PASSWORD is set to an unsafe default ('$redisPassword').";
         }
 
         // 9. REVERB_APP_KEY check: must not be empty or unsafe default
@@ -101,7 +103,7 @@ final class CheckProductionConfigCommand extends Command
         if ($reverbAppKey === '' || $reverbAppKey === 'null') {
             $violations[] = 'REVERB_APP_KEY is empty. A valid Reverb app key is required in production.';
         } elseif ($reverbAppKey === 'CHANGE_ME' || $reverbAppKey === 'secret_password') {
-            $violations[] = "REVERB_APP_KEY is set to an unsafe default ('{$reverbAppKey}').";
+            $violations[] = "REVERB_APP_KEY is set to an unsafe default ('$reverbAppKey').";
         }
 
         // 10. AUDIT_DB_PASSWORD check: must not be empty or unsafe default
@@ -109,7 +111,7 @@ final class CheckProductionConfigCommand extends Command
         if ($auditDbPassword === '' || $auditDbPassword === 'null') {
             $violations[] = 'AUDIT_DB_PASSWORD is empty. A strong audit database password is required in production.';
         } elseif ($auditDbPassword === 'secret_password' || $auditDbPassword === 'CHANGE_ME') {
-            $violations[] = "AUDIT_DB_PASSWORD is set to an unsafe default ('{$auditDbPassword}').";
+            $violations[] = "AUDIT_DB_PASSWORD is set to an unsafe default ('$auditDbPassword').";
         }
 
         // 11. AUDIT_MAINT_DB_PASSWORD check: must not be empty or unsafe default
@@ -117,7 +119,7 @@ final class CheckProductionConfigCommand extends Command
         if ($auditMaintDbPassword === '' || $auditMaintDbPassword === 'null') {
             $violations[] = 'AUDIT_MAINT_DB_PASSWORD is empty. A strong audit maintenance database password is required in production.';
         } elseif ($auditMaintDbPassword === 'secret_password' || $auditMaintDbPassword === 'CHANGE_ME') {
-            $violations[] = "AUDIT_MAINT_DB_PASSWORD is set to an unsafe default ('{$auditMaintDbPassword}').";
+            $violations[] = "AUDIT_MAINT_DB_PASSWORD is set to an unsafe default ('$auditMaintDbPassword').";
         }
 
         // 12. DB_MIGRATION_PASSWORD check: must not be empty or unsafe default
@@ -125,7 +127,7 @@ final class CheckProductionConfigCommand extends Command
         if ($dbMigrationPassword === '' || $dbMigrationPassword === 'null') {
             $violations[] = 'DB_MIGRATION_PASSWORD is empty. A strong migration database password is required in production.';
         } elseif ($dbMigrationPassword === 'secret_password' || $dbMigrationPassword === 'CHANGE_ME') {
-            $violations[] = "DB_MIGRATION_PASSWORD is set to an unsafe default ('{$dbMigrationPassword}').";
+            $violations[] = "DB_MIGRATION_PASSWORD is set to an unsafe default ('$dbMigrationPassword').";
         }
 
         // 13. AUDIT_HMAC_KEY check: must not be empty or unsafe default
@@ -139,7 +141,7 @@ final class CheckProductionConfigCommand extends Command
         if ($auditHmacKey === '' || $auditHmacKey === 'null') {
             $violations[] = 'AUDIT_HMAC_KEY is empty. A valid HMAC sealing key is required in production.';
         } elseif ($auditHmacKey === 'CHANGE_ME' || $auditHmacKey === 'secret_password') {
-            $violations[] = "AUDIT_HMAC_KEY is set to an unsafe default ('{$auditHmacKey}').";
+            $violations[] = "AUDIT_HMAC_KEY is set to an unsafe default ('$auditHmacKey').";
         }
 
         // 14. AUDIT_PSEUDONYM_SALT check: must not be empty or unsafe default
@@ -147,7 +149,7 @@ final class CheckProductionConfigCommand extends Command
         if ($auditPseudonymSalt === '' || $auditPseudonymSalt === 'null') {
             $violations[] = 'AUDIT_PSEUDONYM_SALT is empty. A valid pseudonymisation salt is required in production.';
         } elseif ($auditPseudonymSalt === 'CHANGE_ME' || $auditPseudonymSalt === 'secret_password') {
-            $violations[] = "AUDIT_PSEUDONYM_SALT is set to an unsafe default ('{$auditPseudonymSalt}').";
+            $violations[] = "AUDIT_PSEUDONYM_SALT is set to an unsafe default ('$auditPseudonymSalt').";
         }
 
         // 15. ALLOW_FAKE_DRIVER check: must be disabled in production
@@ -187,34 +189,34 @@ final class CheckProductionConfigCommand extends Command
         $host = is_array($parsedUrl) ? strtolower(trim(Cast::string($parsedUrl['host'] ?? ''), '[]')) : '';
 
         if ($appUrl === '' || $parsedUrl === false || $scheme === '' || $host === '') {
-            $violations[] = "APP_URL is empty or invalid ('{$appUrl}'). A valid HTTPS production URL is required.";
+            $violations[] = "APP_URL is empty or invalid ('$appUrl'). A valid HTTPS production URL is required.";
         } else {
             if ($scheme !== 'https') {
-                $violations[] = "APP_URL must use HTTPS in production ('{$appUrl}').";
+                $violations[] = "APP_URL must use HTTPS in production ('$appUrl').";
             }
 
             if (in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
-                $violations[] = "APP_URL points to a local/loopback address ('{$appUrl}'). A public production hostname is required.";
+                $violations[] = "APP_URL points to a local/loopback address ('$appUrl'). A public production hostname is required.";
             }
         }
 
         // 19. SESSION_SAME_SITE check: must be 'strict' in production
         $sessionSameSite = strtolower(Cast::string(config('session.same_site')));
         if ($sessionSameSite !== 'strict') {
-            $violations[] = "SESSION_SAME_SITE must be 'strict' in production (got '{$sessionSameSite}').";
+            $violations[] = "SESSION_SAME_SITE must be 'strict' in production (got '$sessionSameSite').";
         }
 
         // 20. SESSION_DOMAIN check: must be empty in production
         $sessionDomain = config('session.domain');
         if (! empty($sessionDomain)) {
             $domainStr = Cast::string($sessionDomain);
-            $violations[] = "SESSION_DOMAIN must be empty in production (got '{$domainStr}').";
+            $violations[] = "SESSION_DOMAIN must be empty in production (got '$domainStr').";
         }
 
         // 21. SESSION_COOKIE check: must use '__Host-' prefix in production
         $sessionCookie = Cast::string(config('session.cookie'));
         if (! str_starts_with($sessionCookie, '__Host-')) {
-            $violations[] = "SESSION_COOKIE must start with '__Host-' in production (got '{$sessionCookie}').";
+            $violations[] = "SESSION_COOKIE must start with '__Host-' in production (got '$sessionCookie').";
         }
 
         // 22. SANCTUM_STATEFUL_DOMAINS check: must be configured and non-empty in production
@@ -231,7 +233,7 @@ final class CheckProductionConfigCommand extends Command
         if ($consoleAllowedOrigins === '') {
             $violations[] = 'CONSOLE_ALLOWED_ORIGINS is empty. Explicit allowed origins are required for WebSocket console access in production.';
         } elseif (str_contains($consoleAllowedOrigins, '*')) {
-            $violations[] = "CONSOLE_ALLOWED_ORIGINS contains wildcard '*' ('{$consoleAllowedOrigins}'). Wildcard origins are forbidden in production.";
+            $violations[] = "CONSOLE_ALLOWED_ORIGINS contains wildcard '*' ('$consoleAllowedOrigins'). Wildcard origins are forbidden in production.";
         }
 
         if (! empty($violations)) {

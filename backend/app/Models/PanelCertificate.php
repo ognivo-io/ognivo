@@ -35,11 +35,11 @@ final class PanelCertificate extends Model
 {
     use HasStates;
 
-    public const STATUS_ACTIVE = 'active';
+    public const string STATUS_ACTIVE = 'active';
 
-    public const STATUS_RETIRING = 'retiring';
+    public const string STATUS_RETIRING = 'retiring';
 
-    public const STATUS_REVOKED = 'revoked';
+    public const string STATUS_REVOKED = 'revoked';
 
     /**
      * The attributes that are mass assignable.

@@ -15,11 +15,11 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-final class ForbidImpersonationActions
+final readonly class ForbidImpersonationActions
 {
     public function __construct(
-        private readonly AuditLogger $auditLogger,
-        private readonly AuditContext $auditContext,
+        private AuditLogger $auditLogger,
+        private AuditContext $auditContext,
     ) {}
 
     /**

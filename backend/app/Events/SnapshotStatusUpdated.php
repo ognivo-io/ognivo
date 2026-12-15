@@ -36,8 +36,8 @@ class SnapshotStatusUpdated implements ShouldBroadcast
     {
         $this->snapshot = $snapshot;
         $this->status = $status ?? $snapshot->status->getValue();
-        $this->userId = (int) $snapshot->user_id;
-        $this->virtualMachineId = (int) $snapshot->virtual_machine_id;
+        $this->userId = $snapshot->user_id;
+        $this->virtualMachineId = $snapshot->virtual_machine_id;
         $this->isAdmin = $isAdmin;
     }
 

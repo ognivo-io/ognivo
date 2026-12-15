@@ -1,6 +1,6 @@
 {
   "name": "ognivo-frontend",
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0-alpha.2",
   "description": "Ognivo web dashboard - multi-tenant cloud control plane for Incus and LXD hypervisors.",
   "private": true,
   "type": "module",

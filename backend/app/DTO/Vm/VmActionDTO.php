@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\DTO\Vm;
 
 use App\Support\Cast;
+use App\Support\Vm\VmAccessInput;
+use SensitiveParameter;
 
 /**
  * Immutable Data Transfer Object for virtual machine lifecycle actions.
@@ -22,40 +24,41 @@ final readonly class VmActionDTO
         public ?array $cloudInit = null,
         public array $sshKeyIds = [],
         public ?string $passwordMode = null,
+        #[SensitiveParameter]
         public ?string $password = null,
     ) {}
+
+    /**
+     * Redact sensitive password material from var_dump / debug output.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [
+            'action' => $this->action,
+            'force' => $this->force,
+            'osImage' => $this->osImage,
+            'cloudInit' => $this->cloudInit !== null ? '[PRESENT]' : null,
+            'sshKeyIds' => $this->sshKeyIds,
+            'passwordMode' => $this->passwordMode,
+            'password' => $this->password !== null ? '[REDACTED]' : null,
+        ];
+    }
 
     /**
      * @param  array<string, mixed>  $data
      */
     public static function fromArray(array $data): self
     {
-        $sshKeyIds = [];
-        if (array_key_exists('ssh_key_ids', $data) && is_array($data['ssh_key_ids'])) {
-            $sshKeyIds = array_values(array_unique(array_map(
-                static fn (mixed $value): int => Cast::int($value),
-                $data['ssh_key_ids'],
-            )));
-        }
-
-        $rawPasswordMode = $data['password_mode'] ?? null;
-        $passwordMode = is_string($rawPasswordMode) && $rawPasswordMode !== ''
-            ? $rawPasswordMode
-            : null;
-
-        $rawPassword = $data['password'] ?? null;
-        $password = is_string($rawPassword) && $rawPassword !== ''
-            ? $rawPassword
-            : null;
-
         return new self(
             action: Cast::string($data['action'] ?? ''),
             force: Cast::bool($data['force'] ?? false),
             osImage: Cast::stringOrNull($data['os_image'] ?? null),
             cloudInit: Cast::arrayOrNull($data['cloud_init'] ?? null),
-            sshKeyIds: $sshKeyIds,
-            passwordMode: $passwordMode,
-            password: $password,
+            sshKeyIds: VmAccessInput::parseSshKeyIds($data),
+            passwordMode: VmAccessInput::nonEmptyString($data, 'password_mode'),
+            password: VmAccessInput::nonEmptyString($data, 'password'),
         );
     }
 }

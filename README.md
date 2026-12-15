@@ -10,7 +10,7 @@
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=next.js&logoColor=white)](https://nextjs.org/)
 
 > [!WARNING]
-> **Status: alpha (`1.0.0-alpha.1`).** Ognivo is not production-ready yet. APIs, configuration keys and the database schema may change without migration paths until 1.0. Keep external backups of anything you care about. See [Upgrading and backups](#upgrading-and-backups).
+> **Status: alpha (`1.0.0-alpha.2`).** Ognivo is not production-ready yet. APIs, configuration keys and the database schema may change without migration paths until 1.0. Keep external backups of anything you care about. See [Upgrading and backups](#upgrading-and-backups).
 
 Ognivo lets you offer VPS-style hosting on your own **Incus** hypervisors. Customers get a self-service dashboard. Administrators get node, image, network and quota management. Everything is built around tenant isolation and a tamper-evident audit trail.
 
@@ -60,7 +60,7 @@ It is an open-source alternative to hosting panels such as SolusVM and Virtualiz
 | VPS Plans & Plan Changes  | Versioned VPS plan catalog (`draft` / `published` / `archived`, immutable versions), online upgrades/downgrades, network speed limits, reconciliation                           | Alpha        |
 | Audit log                 | Separate audit DB connection, `INSERT`/`SELECT`-only grants in production, SHA-256 hash chain with HMAC seals, PII pseudonymisation                                             | Alpha        |
 | Real-time UI              | Laravel Reverb WebSockets, drift detection, English and Bulgarian UI, light/dark/system themes                                                                                  | Alpha        |
-| Extensions & Integrations | 17 stable domain events, plus 14 experimental VPS plan events, pluggable service contracts (DNS, billing, notification, backup), webhooks with HMAC-SHA256 & SSRF guard, scoped `srv_` service tokens & `/api/v1/external/*` API for FOSSBilling/WHMCS, UI slot/nav registry, and idempotency keys | Alpha        |
+| Extensions & Integrations | 18 stable domain events, plus 14 experimental VPS plan events, pluggable service contracts (DNS, billing, notification, backup), webhooks with HMAC-SHA256 & SSRF guard, scoped `srv_` service tokens & `/api/v1/external/*` API for FOSSBilling/WHMCS, UI slot/nav registry, and idempotency keys | Alpha        |
 | LXD driver                | Best-effort compatibility, see [Supported versions](#supported-versions)                                                                                                        | Experimental |
 
 Details for each area live in [`docs/`](docs/README.md).
@@ -92,7 +92,7 @@ flowchart TB
   Nginx -->|"/"| Frontend
   Nginx -->|"/api/v1, /sanctum, /docs"| Backend
   Nginx -->|"/app/{key} (WSS)"| Reverb
-  Nginx -->|"/console?ticket=... (WSS)"| ConsoleProxy
+  Nginx -->|"/console (WSS)"| ConsoleProxy
 
   Backend --> MySQL
   Backend --> Redis
@@ -142,7 +142,7 @@ Prefer a release over the moving `main` branch? List the tags and check one out:
 
 ```bash
 git tag --list
-git checkout v1.0.0-alpha.1
+git checkout v1.0.0-alpha.2
 ```
 
 Downloaded a ZIP instead (for example `ognivo-main.zip`)? Unpack it and `cd` into the folder. The folder name does not matter, because the Compose project name is fixed to `ognivo`.
@@ -310,19 +310,19 @@ Alternative flow with a pre-trusted certificate and full details: [Host Onboardi
 
 | Section                   | Guides                                                                                                                                                                                                                                                                                                                                                                                                                   |
 |:------------------------- |:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Getting started           | [Installation](docs/getting-started/installation.md), [Quickstart](docs/getting-started/quickstart.md), [Development environment](docs/getting-started/development.md)                                                                                                                                                                                                                                                   |
+| Getting started           | [Installation](docs/getting-started/installation.md), [Quickstart](docs/getting-started/quickstart.md), [Development environment](docs/getting-started/development.md), [Compute node setup](docs/getting-started/compute-node-setup.md)                                                                                                                                                                                                                         |
 | Architecture and security | [System architecture](docs/architecture/overview.md), [Security and audit log](docs/architecture/security-and-audit.md)                                                                                                                                                                                                                                                                                                  |
 | Features                  | [Host onboarding & mTLS](docs/features/host-onboarding.md), [Images](docs/features/images.md), [Instance access & SSH keys](docs/features/instance-access.md), [Networking & IPAM](docs/features/networking.md), [Web terminal](docs/features/console.md), [Snapshots](docs/features/snapshots.md), [Instance metrics](docs/features/metrics.md), [VPS plans & plan changes](docs/features/plans.md) |
-| Operations                | [Production deployment](docs/operations/production.md), [Configuration reference](docs/operations/configuration.md), [Commands](docs/operations/commands.md), [Scheduled tasks](docs/operations/commands.md#34-scheduled-tasks), [Plan reconciliation runbook](docs/operations/vps-plan-reconciliation.md), [Troubleshooting](docs/operations/troubleshooting.md)                                                        |
-| Reference                 | [Interactive OpenAPI & Manual QA](docs/testing/manual-qa.md#25-interactive-openapi-documentation) (interactive OpenAPI at `/docs/api` on a running panel)                                                                                                                                                                                                                                                                |
+| Operations                | [Production deployment](docs/operations/production.md), [Configuration reference](docs/operations/configuration.md), [Commands](docs/operations/commands.md), [Scheduled tasks](docs/operations/commands.md#34-scheduled-tasks), [IPv6 host setup](docs/operations/ipv6-host-setup.md), [Plan reconciliation runbook](docs/operations/vps-plan-reconciliation.md), [Troubleshooting](docs/operations/troubleshooting.md) |
+| Reference                 | [Interactive OpenAPI & Manual QA](docs/testing/manual-qa.md#25-interactive-openapi-documentation) (`/docs/api` and `/docs/external-api` on a running panel)                                                                                                                                                                                                                                                             |
 | Testing                   | [Automated testing](docs/testing/automated-testing.md), [Manual QA & API scenarios](docs/testing/manual-qa.md), [Manual Incus network tests](docs/testing/manual-incus-network-tests.md)                                                                                                                                                                                                                                 |
-| Extensions                | [Extension architecture & manifest](docs/extensions/index.md), [Domain events](docs/extensions/events-catalog.md), [Service contracts](docs/extensions/service-contracts.md), [Frontend slots & theming](docs/extensions/frontend-slots.md), [Webhooks & service tokens](docs/extensions/webhooks-and-tokens.md), [Idempotency](docs/extensions/idempotency.md), [Stability policy](docs/extensions/stability-policy.md) |
+| Extensions & Integrations | [Extension architecture & manifest](docs/extensions/index.md), [Domain events](docs/extensions/events-catalog.md), [Service contracts](docs/extensions/service-contracts.md), [Frontend slots & theming](docs/extensions/frontend-slots.md), [Webhooks & service tokens](docs/extensions/webhooks-and-tokens.md), [External integration API](docs/integrations/external-api.md), [Idempotency](docs/extensions/idempotency.md), [Stability policy](docs/extensions/stability-policy.md) |
 
 ## Known limitations
 
 - **Dual-stack IPv6 only (IPv4 mandatory).** IPAM supports IPv4 and dual-stack (`IPv4 + IPv6`) pools and guest provisioning across `routed`, `bridged`, `macvlan`, and `manual` modes. IPv4 remains mandatory; IPv6-only instances, SLAAC/DHCPv6/Prefix Delegation, and per-VM `/64` routed subnets are out of scope and remain future work.
 - **Standalone nodes.** Each Incus endpoint is one compute node. Cross-cluster migration, cluster-wide storage pools, SSO/OIDC and object storage buckets are out of scope.
-- **First-party web interface only.** Browser sessions use `httpOnly`, `Secure` (in production), `SameSite=Strict` cookies (`__Host-ognivo_session` in production) with CSRF and same-origin verification. There is no public Bearer token authentication for external clients yet (Bearer tokens are rejected with `401`).
+- **Scoped external tokens vs. personal user tokens.** Browser sessions use `httpOnly`, `Secure` (in production), `SameSite=Strict` cookies (`__Host-ognivo_session` in production) with CSRF and same-origin verification. External billing systems (such as FOSSBilling and WHMCS) authenticate with admin-created `srv_` `ServiceToken`s strictly under `/api/v1/external/*`; personal per-user Bearer tokens for first-party routes are not enabled (rejected with `401`).
 
 ## Roadmap
 
@@ -330,7 +330,7 @@ Planned work is tracked in [`CHANGELOG.md`](CHANGELOG.md). Current priorities: s
 
 ### Planned, not scheduled
 
-- **API access for external clients:** personal API tokens (Bearer) created by the user in the UI, scopes, per-token rate limiting, token revocation, audit log entries, and public API documentation. The browser session uses `httpOnly` cookies; token authentication would be an additional, separate mechanism. Not scheduled.
+- **Personal API tokens for tenants:** user-created personal API tokens (Bearer) in the UI for self-service automation on first-party routes, complementing the existing admin-managed `srv_` service tokens under `/api/v1/external/*`. Not scheduled.
 
 ## Upgrading and backups
 

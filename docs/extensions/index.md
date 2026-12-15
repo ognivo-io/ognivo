@@ -27,7 +27,7 @@ Backend extensions are discovered at runtime by `App\Services\Extension\Extensio
    - Paths listed in `vendor/composer/installed.json` (`install-path` entries).
    - Direct package paths matching `vendor/*/*/ognivo-extension.json`.
 2. **Local extensions directory:**
-   - Directories matching `extensions/*/ognivo-extension.json` relative to the Laravel application base path (`backend/extensions/`).
+   - Directories matching `extensions/*/ognivo-extension.json` relative to either the Laravel application base path (`backend/extensions/`) or the monorepo root (`extensions/`, where the reference `extensions/hello-ognivo` resides).
 
 Duplicate manifest paths (for example, symlinked path repositories) are deduplicated by canonical `realpath` and indexed by the manifest's `name`.
 
@@ -102,7 +102,7 @@ Administrators can inspect discovered extensions and their compatibility status 
 
 | Extension Area | Purpose | Documentation |
 | --- | --- | --- |
-| **Domain Events** | React to 17 stable domain events (lifecycle, host, storage, and access), plus 14 experimental VPS plan events, all dispatched post-commit and forwarded to webhooks. | [Domain Events Catalog](./events-catalog.md) |
+| **Domain Events** | React to 18 stable domain events (lifecycle, host, storage, and access), plus 14 experimental VPS plan events, all dispatched post-commit and forwarded to webhooks. | [Domain Events Catalog](./events-catalog.md) |
 | **Service Contracts** | Swap or implement DNS, notification, billing, and backup providers. | [Service Contracts](./service-contracts.md) |
 | **Frontend Slots & Theming** | Inject UI tabs, actions, widgets, sidebar links, brand logos, and CSS tokens. | [Frontend Slots & Theming](./frontend-slots.md) |
 | **Webhooks & Service Tokens** | Subscribe external systems over signed HTTP POST and authenticate with `srv_` tokens. | [Webhooks & Service Tokens](./webhooks-and-tokens.md) |

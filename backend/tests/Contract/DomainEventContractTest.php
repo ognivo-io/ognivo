@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Events\AbstractOgnivoEvent;
 use App\Events\Access\MaintenanceWindowScheduled;
 use App\Events\Access\ServiceTokenCreated;
+use App\Events\Access\ServiceTokenRevoked;
 use App\Events\Access\UserRoleAssigned;
 use App\Events\Contracts\OgnivoEventInterface;
 use App\Events\Host\HostMaintenanceEntered;
@@ -137,7 +138,7 @@ function domainEventContractFactories(): array
             actor: $actor,
         ),
 
-        // Access / System (3)
+        // Access / System (4)
         UserRoleAssigned::class => fn (): AbstractOgnivoEvent => new UserRoleAssigned(
             userId: 42,
             role: 'admin',
@@ -147,6 +148,13 @@ function domainEventContractFactories(): array
             tokenId: 7,
             name: 'ci-token',
             abilities: ['instances:read'],
+            actor: $actor,
+        ),
+        ServiceTokenRevoked::class => fn (): AbstractOgnivoEvent => new ServiceTokenRevoked(
+            tokenId: 7,
+            name: 'ci-token',
+            tokenPrefix: 'srv_abcd',
+            revokedByUserId: 1,
             actor: $actor,
         ),
         MaintenanceWindowScheduled::class => fn (): AbstractOgnivoEvent => new MaintenanceWindowScheduled(
@@ -168,15 +176,15 @@ dataset('domainEvents', function (): array {
     return $rows;
 });
 
-it('registers all 17 expected domain events with unique dot-notation event names', function (): void {
+it('registers all 18 expected domain events with unique dot-notation event names', function (): void {
     $factories = domainEventContractFactories();
     $names = array_map(
         static fn (callable $factory): string => $factory()->getEventName(),
         $factories,
     );
 
-    expect($factories)->toHaveCount(17)
-        ->and(array_unique($names))->toHaveCount(17);
+    expect($factories)->toHaveCount(18)
+        ->and(array_unique($names))->toHaveCount(18);
 });
 
 it('adheres to the Ognivo domain event contract', function (string $eventClass, callable $factory): void {

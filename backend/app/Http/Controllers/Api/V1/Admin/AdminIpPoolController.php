@@ -11,6 +11,7 @@ use App\Actions\Ipam\UpdatePoolAction;
 use App\DTO\Network\IpAllocationFilterDTO;
 use App\DTO\Network\IpPoolFilterDTO;
 use App\DTO\Network\UpdateIpPoolDTO;
+use App\Exceptions\FreeListingNotSupportedForIpv6Exception;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\CreateIpPoolRequest;
 use App\Http\Requests\Admin\UpdateIpPoolRequest;
@@ -70,6 +71,8 @@ final class AdminIpPoolController extends Controller
 
     /**
      * Create a new routed IP subnet pool.
+     *
+     * @throws \Throwable
      */
     #[Post('', name: 'admin.ip_pools.store')]
     public function store(CreateIpPoolRequest $request): JsonResponse
@@ -86,7 +89,7 @@ final class AdminIpPoolController extends Controller
      * Delete an IP pool if it contains no active IP assignments.
      */
     #[Delete('{ipPool}', name: 'admin.ip_pools.destroy')]
-    public function destroy(Request $request, IpPool $ipPool): JsonResponse
+    public function destroy(IpPool $ipPool): JsonResponse
     {
         $this->deletePool->handle($ipPool);
 
@@ -113,7 +116,7 @@ final class AdminIpPoolController extends Controller
      * Run preflight check on an IP pool.
      */
     #[Post('{ipPool}/preflight', name: 'admin.ip_pools.preflight')]
-    public function preflight(Request $request, IpPool $ipPool): JsonResponse
+    public function preflight(IpPool $ipPool): JsonResponse
     {
         $result = $this->preflightPool->handle($ipPool)->toArray();
 
@@ -122,6 +125,8 @@ final class AdminIpPoolController extends Controller
 
     /**
      * Get pool details with paginated IP addresses and their states.
+     *
+     * @throws FreeListingNotSupportedForIpv6Exception
      */
     #[Get('{ipPool}/addresses', name: 'admin.ip-pools.addresses')]
     public function addresses(Request $request, IpPool $ipPool): JsonResponse

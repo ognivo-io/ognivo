@@ -29,9 +29,9 @@ use Throwable;
 
 final class ConsoleTicketService
 {
-    public const TICKET_HKDF_INFO = 'ognivo-console-ticket-v1';
+    public const string TICKET_HKDF_INFO = 'ognivo-console-ticket-v1';
 
-    public const TICKET_CIPHER = 'aes-256-gcm';
+    public const string TICKET_CIPHER = 'aes-256-gcm';
 
     public function __construct(
         protected readonly HypervisorManager $hypervisorManager,
@@ -89,12 +89,12 @@ final class ConsoleTicketService
                 outcome: AuditOutcome::Denied,
                 subject: $vm,
                 tenantUserId: $vm->user_id,
-                impersonatorId: $auditContext->getImpersonatorId(),
                 visibility: 'tenant',
                 context: [
                     'action' => 'console.ticket',
                     'reason' => 'forbidden_while_impersonating',
                 ],
+                impersonatorId: $auditContext->getImpersonatorId(),
             ));
 
             abort(403, 'Issuing console tickets is forbidden while impersonating.');
@@ -142,11 +142,26 @@ final class ConsoleTicketService
             throw $exception;
         }
 
-        $ticketTtl = max(10, Cast::int(config('hypervisor.terminal.ticket_ttl_seconds'), 60));
-        $idleTimeout = max(30, Cast::int(config('hypervisor.terminal.idle_timeout_seconds'), 900));
-        $maxExec = max(1, Cast::int(config('hypervisor.terminal.max_exec_sessions_per_instance'), 5));
-        $maxConsole = max(1, Cast::int(config('hypervisor.terminal.max_console_sessions_per_instance'), 1));
-        $maxMessageBytes = max(1024, Cast::int(config('hypervisor.terminal.max_message_bytes'), 65536));
+        $ticketTtl = 'hypervisor.terminal.ticket_ttl_seconds'
+                |> config(...)
+                |> (fn (mixed $x): int => Cast::int($x, 60))
+                |> (fn (int $x): int => max(10, $x));
+        $idleTimeout = 'hypervisor.terminal.idle_timeout_seconds'
+                |> config(...)
+                |> (fn (mixed $x): int => Cast::int($x, 900))
+                |> (fn (int $x): int => max(30, $x));
+        $maxExec = 'hypervisor.terminal.max_exec_sessions_per_instance'
+                |> config(...)
+                |> (fn (mixed $x): int => Cast::int($x, 5))
+                |> (fn (int $x): int => max(1, $x));
+        $maxConsole = 'hypervisor.terminal.max_console_sessions_per_instance'
+                |> config(...)
+                |> (fn (mixed $x): int => Cast::int($x, 1))
+                |> (fn (int $x): int => max(1, $x));
+        $maxMessageBytes = 'hypervisor.terminal.max_message_bytes'
+                |> config(...)
+                |> (fn (mixed $x): int => Cast::int($x, 65536))
+                |> (fn (int $x): int => max(1024, $x));
 
         $vmSessionsKey = sprintf('console:vm_sessions:%d', $vm->id);
 

@@ -80,7 +80,7 @@ final class AdminVpsPlanController extends Controller
         $actor = $request->user();
         $plan = $this->planService->create($request->validated(), $actor);
 
-        return (new AdminVpsPlanResource($plan))
+        return new AdminVpsPlanResource($plan)
             ->response()
             ->setStatusCode(201);
     }

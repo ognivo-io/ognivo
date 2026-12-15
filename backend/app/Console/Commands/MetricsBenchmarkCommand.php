@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Random\RandomException;
 
 /**
  * Artisan command to benchmark metrics collection, query latency, and storage footprint against NFR targets.
@@ -58,6 +59,9 @@ final class MetricsBenchmarkCommand extends Command
      */
     protected $description = 'Benchmark metrics collection, query latency, and storage footprint against NFR targets';
 
+    /**
+     * @throws RandomException
+     */
     public function handle(VmMetricsCollectorService $collector, VmMetricsQueryService $queryService): int
     {
         if (app()->environment('production') === true) {
@@ -188,7 +192,9 @@ final class MetricsBenchmarkCommand extends Command
 
     private function resolveBenchmarkUser(): User
     {
-        return User::withoutEvents(static function (): User {
+        return User::withoutEvents(/**
+         * @throws RandomException
+         */ static function (): User {
             $existing = User::query()->where('email', 'bench-metrics@ognivo.local')->first();
             if ($existing !== null) {
                 return $existing;
@@ -678,8 +684,8 @@ final class MetricsBenchmarkCommand extends Command
         $vmIds = array_map(static fn (VirtualMachine $vm): int => $vm->id, $vms);
 
         foreach ($vmIds as $vmId) {
-            Cache::forget("metrics:counters:{$vmId}");
-            Cache::forget("metrics:totals_latest:{$vmId}");
+            Cache::forget("metrics:counters:$vmId");
+            Cache::forget("metrics:totals_latest:$vmId");
         }
 
         foreach (array_chunk($vmIds, 250) as $chunk) {
@@ -711,13 +717,9 @@ final class MetricsBenchmarkCommand extends Command
     {
         $raw = is_object($row) ? get_object_vars($row) : (is_array($row) ? $row : []);
 
-        $result = [];
-        foreach ($raw as $key => $value) {
-            if (is_string($key)) {
-                $result[$key] = $value;
-            }
-        }
+        /** @var array<string, mixed> $filtered */
+        $filtered = array_filter($raw, is_string(...), ARRAY_FILTER_USE_KEY);
 
-        return $result;
+        return $filtered;
     }
 }

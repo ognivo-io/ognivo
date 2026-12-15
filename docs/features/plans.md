@@ -75,7 +75,7 @@ When creating an instance via `POST /api/v1/vms`:
 - **Custom provisioning (`vps_plan_id` omitted / `NULL`):** Uses caller-supplied `cpu_cores`, `ram_mb`, `disk_gb`, and `instance_type` with `vps_plan_version_id = NULL` and no network bandwidth limits.
 - **Dual-Stack IPv6 & Quotas:** Enabling IPv6 (`ip_families: [4, 6]`) does not modify plan CPU, RAM, disk, or bandwidth resource profiles. However, the per-user `max_ips` quota counts **allocated IP addresses**, so a dual-stack VM consumes **2** quota units (1 IPv4 + 1 IPv6; see [Network Modes & Host IPAM](networking.md#9-ip-version-support)).
 
-Before entering the provisioning database transaction and locks, `VmProvisioningService` invokes `VpsProvisioningAuthorizerInterface::authorize()` (bounded by `vps.authorizer_timeout_seconds`). See [Service Contracts](../extensions/service-contracts.md) for details.
+Before entering the provisioning database transaction and locks, `ProvisionInstanceAction` (`AuthorizeProvisioningStage`) invokes `VpsProvisioningAuthorizerInterface::authorize()` (bounded by `vps.authorizer_timeout_seconds`). See [Service Contracts](../extensions/service-contracts.md) for details.
 
 ---
 
@@ -191,6 +191,6 @@ Requires `vps.plans.manage` (catalog) or `vps.plan_change.manage` (plan-change i
 | `DELETE` | `/api/v1/admin/vps/plans/{plan}/versions/draft` | Discard the plan's draft version |
 | `POST` | `/api/v1/admin/vps/plans/{plan}/versions/draft/publish` | Publish draft version (`MAX+1`), superseding any prior published version |
 | `GET` | `/api/v1/admin/vps/plans/{plan}/usage` | Active (non-deleted) VM counts per plan version |
-| `GET` | `/api/v1/admin/vps/plan-changes` | List all plan changes (`status`, `plan_id`, `user_id`, `vm_id`) |
+| `GET` | `/api/v1/admin/vps/plan-changes` | List all plan changes (`status`, `plan_id`, `user_id`, `vm_id`, `search`, `direction`) |
 | `GET` | `/api/v1/admin/vps/plan-changes/{public_id}` | Show full plan-change details |
 | `POST` | `/api/v1/admin/vps/plan-changes/{public_id}/resolve` | Manually resolve `reconciliation_required` (`complete`, `fail`, `retry`) |

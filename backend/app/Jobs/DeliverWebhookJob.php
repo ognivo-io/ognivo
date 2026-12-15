@@ -30,7 +30,7 @@ final class DeliverWebhookJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    private const MAX_RESPONSE_BODY_LENGTH = 1000;
+    private const int MAX_RESPONSE_BODY_LENGTH = 1000;
 
     public int $tries = 4;
 

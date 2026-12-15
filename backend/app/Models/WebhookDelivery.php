@@ -31,13 +31,13 @@ final class WebhookDelivery extends Model
 {
     use HasStates;
 
-    public const STATUS_PENDING = 'pending';
+    public const string STATUS_PENDING = 'pending';
 
-    public const STATUS_RETRYING = 'retrying';
+    public const string STATUS_RETRYING = 'retrying';
 
-    public const STATUS_SUCCESS = 'success';
+    public const string STATUS_SUCCESS = 'success';
 
-    public const STATUS_FAILED = 'failed';
+    public const string STATUS_FAILED = 'failed';
 
     /**
      * The model's default values for attributes.

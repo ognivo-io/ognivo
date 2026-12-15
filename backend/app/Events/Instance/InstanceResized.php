@@ -16,6 +16,8 @@ final class InstanceResized extends AbstractOgnivoEvent
      * @param  array{cpu?: int, memory_mb?: int, disk_gb?: int, net_download_mbps?: int|null, net_upload_mbps?: int|null}  $oldSpecs
      * @param  array{cpu?: int, memory_mb?: int, disk_gb?: int, net_download_mbps?: int|null, net_upload_mbps?: int|null}  $newSpecs
      * @param  array{type: string, id: string|null, label: string|null}|null  $actor
+     *
+     * @throws \DateMalformedStringException
      */
     public function __construct(
         public readonly int $instanceId,

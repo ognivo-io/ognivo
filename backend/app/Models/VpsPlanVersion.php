@@ -45,7 +45,7 @@ final class VpsPlanVersion extends Model
 
     use HasStates;
 
-    public const UPDATED_AT = null;
+    public const ?string UPDATED_AT = null;
 
     /**
      * The attributes that are mass assignable.
