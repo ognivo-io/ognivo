@@ -21,6 +21,7 @@ All components run inside an isolated Docker bridge network (`app-network-dev`).
 | 9 | `console-proxy` | `ognivo-console-proxy-dev` | Node.js 26 WebSocket-to-Incus mTLS console bridge (`:8085`) |
 | 10 | `frontend` | `ognivo-frontend-dev` | Next.js 16 dev server (`npm run dev`) on port `3000` with Turbopack |
 | 11 | `webserver` | `ognivo-nginx-dev` | Unified Nginx reverse proxy on port `80` |
+| 12 | `victoriametrics` | `ognivo-victoriametrics-dev` | Single-node VictoriaMetrics TSDB on isolated `metrics-network-dev` |
 
 ---
 

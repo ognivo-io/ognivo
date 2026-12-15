@@ -125,9 +125,6 @@ docker exec -it ognivo-backend php artisan scramble:cache && docker exec -it ogn
 | `images:verify-catalog [--skip-disabled] [--id=]` | Verify allowlist catalog images against their remote servers (simplestreams, Incus, LXD) and report reachability or missing aliases |
 | `ipam:check-family-consistency` | Verify IPAM Invariant I3: confirm every `ip_allocations.ip_version` matches its `ip_pools.ip_version`. Exits non-zero on any mismatch |
 | `metrics:collect` | Dispatch per-node metric collection jobs across active hypervisors when `metrics.enabled` (`METRICS_ENABLED`) is enabled |
-| `metrics:rollup` | Aggregate closed 5-minute (`vm_metric_rollups_5m`) and 1-hour (`vm_metric_rollups_1h`) rollup buckets from finer tiers |
-| `metrics:prune` | Maintain MySQL `RANGE` partitions, drop expired partitions, and prune expired metric rows in bounded batches |
-| `metrics:benchmark-nfr` | Run synthetic storage and query latency benchmarks to verify non-functional metrics performance budgets |
 
 ```bash
 docker exec -it ognivo-backend php artisan incus:generate-cert --force
@@ -142,9 +139,6 @@ docker exec -it ognivo-backend php artisan images:verify-catalog --skip-disabled
 docker exec -it ognivo-backend php artisan images:verify-catalog --id=1
 docker exec -it ognivo-backend php artisan ipam:check-family-consistency
 docker exec -it ognivo-backend php artisan metrics:collect
-docker exec -it ognivo-backend php artisan metrics:rollup
-docker exec -it ognivo-backend php artisan metrics:prune
-docker exec -it ognivo-backend php artisan metrics:benchmark-nfr
 ```
 
 ### 3.3 Audit Log
@@ -180,8 +174,6 @@ The `scheduler` container runs `php artisan schedule:work` and triggers these ta
 | `access:purge-expired` | Every 5 minutes | Scrubs expired ephemeral access material from `access_provisions` (`withoutOverlapping()`) |
 | IP cooldown cleanup (`ipam:prune-cooling`) | Every minute | Returns expired `cooling` IPs to the pool; the only mechanism that deletes expired cooling IPs (read endpoints do not) |
 | `metrics:collect` | Every minute | Dispatches per-node collection jobs when `metrics.enabled` is on |
-| `metrics:rollup` | Every 5 minutes | Aggregates closed 5m and 1h rollup buckets even when flag is off |
-| `metrics:prune` | Hourly | Maintains MySQL `RANGE` partitions, drops expired partitions, and prunes expired rows in bounded batches |
 | `idempotency:prune` | Hourly | Deletes expired `idempotency_keys` records in bounded chunks (`withoutOverlapping()`) |
 | `audit:seal` | Every minute | No overlapping runs |
 | `audit:verify` | Hourly | Emails active admins when verification fails |
@@ -237,4 +229,5 @@ docker exec -it ognivo-redis sh -c 'redis-cli -a "$REDIS_PASSWORD" ping'
 | **Task Scheduler** | `ognivo-scheduler` | `ognivo-scheduler-dev` |
 | **Incus Events Listener** | `ognivo-incus-events` | `ognivo-incus-events-dev` |
 | **Console Proxy** | `ognivo-console-proxy` | `ognivo-console-proxy-dev` |
+| **Time-Series Metrics (VictoriaMetrics)** | `ognivo-victoriametrics` | `ognivo-victoriametrics-dev` |
 | **TLS bootstrap (one-shot)** | `ognivo-cert-init` | *(not used)* |

@@ -20,7 +20,7 @@ Welcome to the **Ognivo** technical documentation. All guides are organized into
 - **[Network Modes & Host IPAM](features/networking.md)** - Routed (`routed`), Bridged (`bridged`), Macvlan (`macvlan`), and Manual (`manual`) IPv4 and IPv6 subnet pools, dual-stack provisioning, pool address/free-IP inspection, required hypervisor `sysctl` / Proxy ARP / Proxy NDP and bridge/NIC requirements, preflight pool verification, and IP version support.
 - **[Interactive Web Terminal](features/console.md)** - `xterm.js` terminals through the `console-proxy`, the `exec` and serial `console` drivers, single-use Redis tickets, session limits and idle timeout, the read-only boot log, and strict tenant privacy isolation.
 - **[Virtual Machine Snapshots](features/snapshots.md)** - Point-in-time VM/container snapshots, state machine, concurrency locks, quota enforcement, REST API, and `BackupTargetInterface` extension points.
-- **[Instance Metrics](features/metrics.md)** - Per-instance historical telemetry (`1h`–`30d`), `METRICS_ENABLED` flag, `incus-agent` requirements, 3-tier retention (`12h / 8d / 35d`), storage growth formula, and `mysqldump` backup exclusion.
+- **[Instance Metrics](features/metrics.md)** - Per-instance historical telemetry (`1h`–`30d`), `METRICS_ENABLED` flag, `incus-agent` requirements, single-node VictoriaMetrics storage (`METRICS_RETENTION_DAYS=35`), `metrics-network` isolation, capacity sizing, and volume backups.
 - **[VPS Plans & Online Plan Changes](features/plans.md)** - Versioned VPS plan catalog (`draft` / `published` / `archived`, immutable versions), online plan-change flow, disk scale-up rules, network bandwidth limits, and custom-to-plan assignment.
 
 ## 4. Operations & Reference (`docs/operations/`)

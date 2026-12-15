@@ -228,14 +228,16 @@ Read from `backend/config/metrics.php`. Details: [Instance Metrics](../features/
 
 | Variable | Code default | In `.env.production.example` | Description |
 | :--- | :--- | :--- | :--- |
-| `METRICS_ENABLED` | `true` | `true` | Master feature flag for instance metrics scraping (`GET /1.0/metrics`), the query API (`503` `metrics_disabled` when `false`), and the UI Metrics tab. Local `metrics:rollup` and `metrics:prune` tasks still run when disabled |
+| `METRICS_ENABLED` | `true` | `true` | Master feature flag for instance metrics scraping (`GET /1.0/metrics`), the query API (`503` `metrics_disabled` when `false`), and the UI Metrics tab |
 | `METRICS_INTERVAL_SECONDS` | `60` | `60` | Scrape interval in seconds between raw collection cycles (allowed range `30..300`) |
 | `METRICS_REQUEST_TIMEOUT_SECONDS` | `10` | `10` | Per-node hypervisor HTTP scrape timeout in seconds (maximum `10`) |
-| `METRICS_RETENTION_RAW_HOURS` | `12` | `12` | Retention period in hours for raw samples (`vm_metric_samples`; minimum `6`) |
-| `METRICS_RETENTION_5M_DAYS` | `8` | `8` | Retention period in days for 5-minute rollups (`vm_metric_rollups_5m`; minimum `8`) |
-| `METRICS_RETENTION_1H_DAYS` | `35` | `35` | Retention period in days for 1-hour rollups (`vm_metric_rollups_1h`; minimum `35`) |
+| `METRICS_RETENTION_DAYS` | `35` | `35` | Unified VictoriaMetrics retention period in days (`-retentionPeriod=${METRICS_RETENTION_DAYS:-35}d`) |
+| `METRICS_PURGE_ON_DELETE` | `true` | `true` | Whether deleting an instance immediately calls VictoriaMetrics `delete_series` for its `vm_id` |
 | `METRICS_AUDIT_WINDOW_SECONDS` | `900` | `900` | Deduplication window in seconds (`15 minutes`) in Redis per `(admin, instance)` for `vm.metrics.viewed` cross-tenant audit events |
 | `METRICS_RATE_LIMIT_PER_MINUTE` | `60` | `60` | Maximum instance metrics API queries per user per minute |
+| `VICTORIAMETRICS_URL` | `http://victoriametrics:8428` | `http://victoriametrics:8428` | Internal Docker network URL for single-node VictoriaMetrics |
+| `VICTORIAMETRICS_HTTP_USER` | `ognivo_metrics` | `ognivo_metrics` | HTTP Basic Auth username for VictoriaMetrics (`VM_httpAuth_username`) |
+| `VICTORIAMETRICS_HTTP_PASSWORD` | `""` | `CHANGE_ME` *(auto-generated)* | HTTP Basic Auth password for VictoriaMetrics (`VM_httpAuth_password`; validated by `app:check-production-config` when `METRICS_ENABLED=true`) |
 
 ### OpenAPI Documentation (Scramble)
 Read from `backend/config/scramble.php`.
@@ -428,4 +430,4 @@ In addition to `.env` configuration, administrators manage runtime platform sett
 | `smtp` (`smtp_settings`) | `object` | `enabled: true`, `port: 587`, `encryption: "tls"` (other fields `null`; falls back to `MAIL_*` until host is set) | Admin only (Settings → SMTP) | No | Runtime SMTP mail configuration overriding `.env` `MAIL_*` fallback (`password` encrypted with `APP_KEY`, returned only as `has_password: bool`) |
 | `metrics_enabled` | `boolean` | `METRICS_ENABLED` (`true`) | Admin only (`PUT /api/v1/admin/settings`) | Yes | Runtime override for instance metrics scraping and query API |
 | `metrics_interval_seconds` | `integer` (`30`–`300`) | `METRICS_INTERVAL_SECONDS` (`60`) | Admin only (`PUT /api/v1/admin/settings`) | Yes | Runtime scrape interval override (in seconds) |
-| `metrics_retention` (`raw_hours`, `rollup_5m_days`, `rollup_1h_days`) | `object` | `METRICS_RETENTION_*` (`12` h / `8` d / `35` d) | Admin only (`PUT /api/v1/admin/settings`) | No (`metrics_available_ranges` derived) | Runtime metrics retention overrides (`raw_hours` `6`–`168`, `rollup_5m_days` `8`–`365`, `rollup_1h_days` `35`–`730`) |
+| `metrics_retention_days` | `integer` | `METRICS_RETENTION_DAYS` (`35`) | Read-only (`env` / container flag) | No (`metrics_available_ranges` derived) | Active VictoriaMetrics retention period in days |

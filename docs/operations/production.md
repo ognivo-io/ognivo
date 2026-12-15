@@ -8,7 +8,7 @@ Step-by-step guide to configure, build, deploy, and operate the **Ognivo** produ
 
 - **Self-Contained Images:** Built with `composer install --no-dev -o` and `next build` / `next start` (`ognivo-backend:prod`, `ognivo-frontend:prod`). No host source code bind mounts.
 - **HTTPS-Only Ingress:** Nginx serves HTTPS on port `443` and redirects port `80` to `443` (except internal `/up` health probes).
-- **Zero Internal Port Exposure:** MySQL (`3306`), Redis (`6379`), Reverb (`8080`), `console-proxy` (`8085`), and Next.js (`3000`) are isolated inside the internal Docker network (`app-network`).
+- **Zero Internal Port Exposure:** MySQL (`3306`), Redis (`6379`), Reverb (`8080`), `console-proxy` (`8085`), and Next.js (`3000`) are isolated inside `app-network`, while VictoriaMetrics (`8428`) is further restricted to an `internal: true` `metrics-network` accessible only to `backend`, `queue-worker`, and `scheduler` with HTTP Basic Auth.
 - **Automated Startup Guard:** `php artisan app:check-production-config` runs on container startup and halts with exit code `1` if any unsafe defaults are detected (see [configuration.md](configuration.md#5-production-safety-enforcement-appcheck-production-config)).
 - **Automatic TLS Bootstrap:** A one-shot `cert-init` service checks `./docker/certs/` and generates a fallback self-signed X.509 certificate (`server.crt` and `server.key`) if none is present.
 
