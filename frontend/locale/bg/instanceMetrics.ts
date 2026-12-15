@@ -21,6 +21,7 @@ export default {
   metricsEmptyTitle: "Все още няма данни за метрики",
   metricsEmptyDesc: "Метриките се събират всяка минута, докато инстанцията работи.",
   metricsDisabledNotice: "Метриките на инстанциите в момента са изключени.",
+  metricsStoreUnavailableNotice: "Хранилището за метрики временно не е достъпно. Моля, опитайте отново след малко.",
   metricsAutoRefreshHint: "Автоматично обновяване при отворен таб",
   metricsAllocatedCeiling: "Общо: :total",
   metricsVcpuCount: ":count vCPU",

@@ -136,9 +136,12 @@ export function VmMetricsTab({ vm }: VmTabComponentProps) {
         if (err instanceof Error && err.name === "AbortError") {
           return;
         }
-        if (err instanceof ApiError && err.status === 503) {
+        if (err instanceof ApiError && err.status === 503 && err.code === "metrics_disabled") {
           setIsDisabledError(true);
           setError(null);
+        } else if (err instanceof ApiError && err.status === 503 && err.code === "metrics_store_unavailable") {
+          setIsDisabledError(false);
+          setError(t("metricsStoreUnavailableNotice"));
         } else {
           setError(err instanceof Error ? err.message : "Failed to load metrics");
         }

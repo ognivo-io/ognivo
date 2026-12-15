@@ -399,7 +399,8 @@ export const vmsApi = {
         );
       }
       const message = errData.message || "An unexpected error occurred.";
-      throw new ApiError(response.status, message, errData.errors);
+      const code = typeof errData.code === "string" ? errData.code : null;
+      throw new ApiError(response.status, message, errData.errors, null, code);
     }
 
     const data = (await response.json()) as VmMetricsResponse;

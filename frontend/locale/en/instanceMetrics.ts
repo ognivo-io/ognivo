@@ -21,6 +21,7 @@ export default {
   metricsEmptyTitle: "No telemetry data yet",
   metricsEmptyDesc: "Metrics are collected every minute while the instance is running.",
   metricsDisabledNotice: "Instance metrics are currently disabled.",
+  metricsStoreUnavailableNotice: "Metrics storage is temporarily unavailable. Please try again shortly.",
   metricsAutoRefreshHint: "Auto-refreshing while visible",
   metricsAllocatedCeiling: "Total: :total",
   metricsVcpuCount: ":count vCPU",

@@ -28,18 +28,21 @@ export class ApiError extends Error {
   status: number;
   errors?: Record<string, string[]> | null;
   retryAfter?: number | null;
+  code?: string | null;
 
   constructor(
     status: number,
     message: string,
     errors?: Record<string, string[]> | null,
-    retryAfter?: number | null
+    retryAfter?: number | null,
+    code?: string | null
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.errors = errors;
     this.retryAfter = retryAfter;
+    this.code = code ?? null;
   }
 }
 

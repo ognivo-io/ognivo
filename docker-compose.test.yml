@@ -25,3 +25,18 @@ services:
       interval: 3s
       timeout: 3s
       retries: 10
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.116.0
+    container_name: ognivo-test-victoriametrics
+    command:
+      - "-storageDataPath=/storage"
+      - "-retentionPeriod=35d"
+      - "-httpListenAddr=:8428"
+    ports:
+      - "${TEST_VM_PORT:-8428}:8428"
+    healthcheck:
+      test: ["CMD", "/victoria-metrics-prod", "-healthcheck"]
+      interval: 3s
+      timeout: 3s
+      retries: 10

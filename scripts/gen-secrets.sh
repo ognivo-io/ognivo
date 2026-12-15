@@ -129,6 +129,10 @@ generate_env() {
     set_or_append_var "${target}" "AUDIT_ATTEMPTED_EMAIL_DAYS" "30" 0
     set_or_append_var "${target}" "AUDIT_LOG_STDERR" "false" 0
 
+    # 3. VictoriaMetrics Credentials
+    set_or_append_var "${target}" "VICTORIAMETRICS_HTTP_USER" "ognivo_metrics" 0
+    set_or_append_var "${target}" "VICTORIAMETRICS_HTTP_PASSWORD" "$(openssl rand -hex 16)" 1
+
     chmod 600 "${target}" 2>/dev/null || true
     echo "[secrets] Successfully processed '${target}'."
 }

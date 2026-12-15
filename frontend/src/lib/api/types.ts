@@ -575,12 +575,8 @@ export interface SystemSettings {
   smtp?: SmtpSettings;
   metrics_enabled?: boolean;
   metrics_interval_seconds?: number;
+  metrics_retention_days?: number;
   metrics_available_ranges?: Array<"1h" | "6h" | "24h" | "7d" | "30d">;
-  metrics_retention?: {
-    raw_hours: number;
-    rollup_5m_days: number;
-    rollup_1h_days: number;
-  };
 }
 
 export type SshServerMode = "present" | "install" | "absent";
