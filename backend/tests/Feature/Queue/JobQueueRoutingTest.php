@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\QueueName;
+use App\Jobs\AccessProvisionJob;
 use App\Jobs\CollectHostMetricsJob;
 use App\Jobs\CreateSnapshotJob;
 use App\Jobs\DeleteSnapshotJob;
@@ -28,6 +29,7 @@ dataset('jobQueueRouting', [
     'PurgeVmMetricsJob -> default' => [PurgeVmMetricsJob::class, QueueName::Default->value],
     'WarnExpiringPanelCertificateJob -> default' => [WarnExpiringPanelCertificateJob::class, QueueName::Default->value],
     'ProvisionVmJob -> heavy' => [ProvisionVmJob::class, QueueName::Heavy->value],
+    'AccessProvisionJob -> heavy' => [AccessProvisionJob::class, QueueName::Heavy->value],
     'ReinstallVmJob -> heavy' => [ReinstallVmJob::class, QueueName::Heavy->value],
     'CreateSnapshotJob -> heavy' => [CreateSnapshotJob::class, QueueName::Heavy->value],
     'RestoreSnapshotJob -> heavy' => [RestoreSnapshotJob::class, QueueName::Heavy->value],
@@ -50,6 +52,7 @@ function instantiateJobForRoutingTest(string $jobClass): object
         PurgeVmMetricsJob::class => new PurgeVmMetricsJob(1),
         WarnExpiringPanelCertificateJob::class => new WarnExpiringPanelCertificateJob,
         ProvisionVmJob::class => new ProvisionVmJob(1),
+        AccessProvisionJob::class => new AccessProvisionJob(1),
         ReinstallVmJob::class => new ReinstallVmJob(1),
         CreateSnapshotJob::class => new CreateSnapshotJob(new VmSnapshot),
         RestoreSnapshotJob::class => new RestoreSnapshotJob(new VmSnapshot),
@@ -74,6 +77,7 @@ function dispatchJobForRoutingTest(string $jobClass): void
         PurgeVmMetricsJob::class => PurgeVmMetricsJob::dispatch(1),
         WarnExpiringPanelCertificateJob::class => WarnExpiringPanelCertificateJob::dispatch(),
         ProvisionVmJob::class => ProvisionVmJob::dispatch(1),
+        AccessProvisionJob::class => AccessProvisionJob::dispatch(1),
         ReinstallVmJob::class => ReinstallVmJob::dispatch(1),
         CreateSnapshotJob::class => CreateSnapshotJob::dispatch(new VmSnapshot),
         RestoreSnapshotJob::class => RestoreSnapshotJob::dispatch(new VmSnapshot),
