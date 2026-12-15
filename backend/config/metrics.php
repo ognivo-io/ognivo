@@ -8,9 +8,9 @@ return [
     | Instance Metrics Feature Flag
     |--------------------------------------------------------------------------
     |
-    | Master toggle for instance metrics collection and query API (FR-11).
+    | Master toggle for instance metrics collection and query API.
     | When false, no hypervisor metrics requests are made and the UI tab is
-    | hidden, while rollup and retention jobs continue to maintain local data.
+    | hidden.
     |
     */
     'enabled' => (bool) env('METRICS_ENABLED', true),
@@ -29,19 +29,15 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Three-Tier Retention Periods
+    | VictoriaMetrics Retention & Deletion Lifecycle
     |--------------------------------------------------------------------------
     |
-    | Raw samples serve 1h and 6h ranges (minimum 6h, default 12h).
-    | 5-minute rollups serve 24h and 7d ranges (minimum 8d, default 8d).
-    | 1-hour rollups serve 30d range (minimum 35d, default 35d).
+    | Single-node VictoriaMetrics retention period in days (default: 35d) and
+    | whether deleting a virtual machine immediately purges its TSDB series.
     |
     */
-    'retention' => [
-        'raw_hours' => (int) env('METRICS_RETENTION_RAW_HOURS', 12),
-        'rollup_5m_days' => (int) env('METRICS_RETENTION_5M_DAYS', 8),
-        'rollup_1h_days' => (int) env('METRICS_RETENTION_1H_DAYS', 35),
-    ],
+    'retention_days' => (int) env('METRICS_RETENTION_DAYS', 35),
+    'purge_on_delete' => (bool) env('METRICS_PURGE_ON_DELETE', true),
 
     /*
     |--------------------------------------------------------------------------
@@ -49,9 +45,25 @@ return [
     |--------------------------------------------------------------------------
     |
     | Window in seconds for deduplicating cross-tenant admin metric view audit
-    | records (FR-14, default 900s = 15m), and per-user query API rate limit.
+    | records (default 900s = 15m), and per-user query API rate limit.
     |
     */
     'audit_window_seconds' => (int) env('METRICS_AUDIT_WINDOW_SECONDS', 900),
     'rate_limit_per_minute' => (int) env('METRICS_RATE_LIMIT_PER_MINUTE', 60),
+
+    /*
+    |--------------------------------------------------------------------------
+    | VictoriaMetrics HTTP Connection
+    |--------------------------------------------------------------------------
+    |
+    | Internal Docker network endpoint and HTTP Basic Auth credentials for
+    | single-node VictoriaMetrics ingestion, MetricsQL queries, and deletion.
+    |
+    */
+    'victoriametrics' => [
+        'url' => (string) env('VICTORIAMETRICS_URL', 'http://victoriametrics:8428'),
+        'http_user' => (string) env('VICTORIAMETRICS_HTTP_USER', 'ognivo_metrics'),
+        'http_password' => (string) env('VICTORIAMETRICS_HTTP_PASSWORD', ''),
+        'timeout_seconds' => (int) env('VICTORIAMETRICS_TIMEOUT_SECONDS', 5),
+    ],
 ];

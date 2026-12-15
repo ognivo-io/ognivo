@@ -95,6 +95,7 @@ services:
       - app_storage:/var/www/html/storage/app
     networks:
       - app-network
+      - metrics-network
     healthcheck:
       test: ["CMD-SHELL", "SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 || exit 1"]
       interval: 10s
@@ -142,10 +143,13 @@ services:
         condition: service_healthy
       backend:
         condition: service_healthy
+      victoriametrics:
+        condition: service_healthy
     volumes:
       - app_storage:/var/www/html/storage/app
     networks:
       - app-network
+      - metrics-network
 
   # 4b. Laravel Heavy Queue Worker (Provisioning, Reinstalls, Snapshots)
   queue-worker-heavy:
@@ -236,6 +240,7 @@ services:
       - app_storage:/var/www/html/storage/app
     networks:
       - app-network
+      - metrics-network
 
   # 6. Incus Lifecycle Events Listener
   incus-events:
@@ -417,11 +422,44 @@ services:
       retries: 3
       start_period: 5s
 
+  # 11. Time-Series Metrics Database (VictoriaMetrics single-node, isolated internal network)
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.116.0
+    container_name: ognivo-victoriametrics
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command:
+      - "-storageDataPath=/storage"
+      - "-retentionPeriod=${METRICS_RETENTION_DAYS:-35}d"
+      - "-httpListenAddr=:8428"
+      - "-envflag.enable=true"
+      - "-envflag.prefix=VM_"
+    environment:
+      VM_httpAuth_username: ${VICTORIAMETRICS_HTTP_USER:-ognivo_metrics}
+      VM_httpAuth_password: ${VICTORIAMETRICS_HTTP_PASSWORD:-}
+    volumes:
+      - vm_data:/storage
+    networks:
+      - metrics-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8428/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
 networks:
   app-network:
     driver: bridge
+  metrics-network:
+    driver: bridge
+    internal: true
 
 volumes:
   db_data:
   redis_data:
   app_storage:
+  vm_data:

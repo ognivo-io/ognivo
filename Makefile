@@ -96,8 +96,8 @@ seed-dev: .env.development
 reset-dev: .env.development
 	@$(MAKE) down-prod
 	@$(MAKE) down-dev
-	@echo "Removing dev database volumes..."
-	@for vol in $$(docker volume ls -q | grep -E '(^|_)db_data_dev$$'); do \
+	@echo "Removing dev database and metrics volumes..."
+	@for vol in $$(docker volume ls -q | grep -E '(^|_)(db_data_dev|vm_data_dev)$$'); do \
      		echo "Removing volume: $$vol"; \
      		docker volume rm "$$vol"; \
     done

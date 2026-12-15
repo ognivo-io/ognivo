@@ -29,7 +29,7 @@ SQLite does not exercise `SELECT ... FOR UPDATE` row locks (`lockForUpdate()`), 
 ```bash
 docker compose -f docker-compose.test.yml up -d
 ```
-Starts `ognivo-test-mysql` (`:3306`) and `ognivo-test-redis` (`:6379`). Custom host ports can be passed via `TEST_DB_PORT` and `TEST_REDIS_PORT`.
+Starts `ognivo-test-mysql` (`:3306`), `ognivo-test-redis` (`:6379`), and `ognivo-test-victoriametrics` (`:8428`). Custom host ports can be passed via `TEST_DB_PORT`, `TEST_REDIS_PORT`, and `TEST_VM_PORT`.
 
 ### Step 2: Run Migrations & Execute Integration Suite
 ```bash

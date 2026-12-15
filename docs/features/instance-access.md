@@ -64,8 +64,7 @@ Provisioning (`POST /api/v1/vms`) and reinstall (`POST /api/v1/vms/{vm}/action` 
 - **`custom` mode:** Accepts `12`–`128` characters. Ognivo never returns custom passwords in API responses.
 - **Ephemeral `access_provisions` TTL & cleanup:** The `$6$` hash stored in `access_provisions` is encrypted with `APP_KEY` and expires after `ACCESS_MATERIAL_TTL_MINUTES` (default `30` minutes). It is nullified as soon as `AccessProvisionJob` consumes it (or when the instance is provisioned/reinstalled), and expired rows are scrubbed every 5 minutes by `php artisan access:purge-expired`.
 
-> [!NOTE]
-> The legacy screenshot [`docs/assets/provision-instance-modal.png`](../assets/provision-instance-modal.png) is outdated: it predates the guest access controls (two-card Password / SSH key login-method selector, inline SSH key creation, and one-time reveal modal), the sectioned `CreateVmModal` layout, the conditional dual-stack IPv6 **Network** section, and the gated **Advanced** custom cloud-init section.
+![Instance Provisioning and Guest Access](../assets/provision-instance-modal.png)
 
 ---
 

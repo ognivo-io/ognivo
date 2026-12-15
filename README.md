@@ -16,11 +16,11 @@ Ognivo lets you offer VPS-style hosting on your own **Incus** hypervisors. Custo
 
 *Ognivo* (Огниво) is the Bulgarian word for a flint-and-steel fire starter.
 
-| Dashboard Overview                                                                                                                 | Instance Provisioning                                                                                                                             | Compute Nodes & mTLS                                                                                                                     | IPAM Pool Inspector                                                                                                                           |
-|:----------------------------------------------------------------------------------------------------------------------------------:|:-------------------------------------------------------------------------------------------------------------------------------------------------:|:----------------------------------------------------------------------------------------------------------------------------------------:|:---------------------------------------------------------------------------------------------------------------------------------------------:|
-| [<img src="docs/assets/dashboard-overview.png" width="210" alt="Ognivo Dashboard Overview" />](docs/assets/dashboard-overview.png) | [<img src="docs/assets/provision-instance-modal.png" width="210" alt="Ognivo Instance Provisioning" />](docs/assets/provision-instance-modal.png) | [<img src="docs/assets/compute-nodes-mtls.png" width="210" alt="Ognivo Compute Nodes Management" />](docs/assets/compute-nodes-mtls.png) | [<img src="docs/assets/ipam-pool-inspector.png" width="210" alt="Ognivo IPAM Pool Address Inspector" />](docs/assets/ipam-pool-inspector.png) |
-
-> *Note: `docs/assets/provision-instance-modal.png` is outdated—it predates the guest access controls (two-card Password / SSH key login-method selector, inline SSH key creation, and one-time password reveal) and the sectioned `CreateVmModal` layout (collapsible Access, conditional IPv6 Network, and gated Advanced custom cloud-init sections).*
+| Dashboard Overview                                                                                                                 | Instance Provisioning & Access                                                                                                                                  | Compute Nodes & mTLS                                                                                                                                   | Dual-Stack IPAM Inspector                                                                                                                   |
+|:----------------------------------------------------------------------------------------------------------------------------------:|:---------------------------------------------------------------------------------------------------------------------------------------------------------------:|:------------------------------------------------------------------------------------------------------------------------------------------------------:|:-------------------------------------------------------------------------------------------------------------------------------------------:|
+| [<img src="docs/assets/dashboard-overview.png" width="210" alt="Ognivo Dashboard Overview" />](docs/assets/dashboard-overview.png) | [<img src="docs/assets/provision-instance-modal.png" width="210" alt="Ognivo Instance Provisioning and Guest Access" />](docs/assets/provision-instance-modal.png) | [<img src="docs/assets/compute-nodes-mtls.png" width="210" alt="Ognivo Compute Nodes and Capacity Overcommit" />](docs/assets/compute-nodes-mtls.png) | [<img src="docs/assets/ipam-pool-inspector.png" width="210" alt="Ognivo Dual-Stack IPAM Pool Inspector" />](docs/assets/ipam-pool-inspector.png) |
+| **Historical Instance Metrics**                                                                                                    | **VPS Plans & Online Upgrades**                                                                                                                                 | **Live Web Terminal**                                                                                                                                  | **External API & Webhooks**                                                                                                                 |
+| [<img src="docs/assets/instance-metrics.png" width="210" alt="Ognivo VictoriaMetrics Instance Telemetry" />](docs/assets/instance-metrics.png) | [<img src="docs/assets/vps-plans-catalog.png" width="210" alt="Ognivo Versioned VPS Plans Catalog" />](docs/assets/vps-plans-catalog.png)                       | [<img src="docs/assets/web-terminal-console.png" width="210" alt="Ognivo Live xterm.js Web Terminal" />](docs/assets/web-terminal-console.png)         | [<img src="docs/assets/integrations-webhooks.png" width="210" alt="Ognivo Service Tokens and Outbound Webhooks" />](docs/assets/integrations-webhooks.png) |
 
 ## Contents
 
@@ -86,6 +86,10 @@ flowchart TB
     Redis[("Redis 7<br/>(queues [high, metrics, default, heavy], locks, terminal tickets)")]
   end
 
+  subgraph MetricsNet["Isolated Docker network (metrics-network, internal)"]
+    VictoriaMetrics[("VictoriaMetrics<br/>(single-node TSDB :8428)")]
+  end
+
   Incus["Incus / LXD hypervisor<br/>(mTLS REST and WSS API :8443)"]
 
   Browser -->|"HTTPS / HTTP"| Nginx
@@ -96,9 +100,11 @@ flowchart TB
 
   Backend --> MySQL
   Backend --> Redis
+  Backend -->|"MetricsQL + Basic Auth"| VictoriaMetrics
   Backend -->|"Broadcast events"| Reverb
   Workers --> MySQL
   Workers --> Redis
+  Workers -->|"Prometheus import + Basic Auth"| VictoriaMetrics
 
   ConsoleProxy -->|"Atomic GETDEL ticket"| Redis
   Backend -->|"mTLS REST (:8443)"| Incus
@@ -142,7 +148,7 @@ Prefer a release over the moving `main` branch? List the tags and check one out:
 
 ```bash
 git tag --list
-git checkout v1.0.0-alpha.2
+git checkout 1.0.0-alpha.2
 ```
 
 Downloaded a ZIP instead (for example `ognivo-main.zip`)? Unpack it and `cd` into the folder. The folder name does not matter, because the Compose project name is fixed to `ognivo`.
@@ -347,9 +353,7 @@ Planned work is tracked in [`CHANGELOG.md`](CHANGELOG.md). Current priorities: s
 
 - **MySQL grants:** the users `ognivo_user`, `audit_writer` and `audit_maintenance` are created at first install and not modified on upgrade. When a release changes privileges, re-apply them with `php artisan audit:grants --force`.
 
-- **What to back up:** the MySQL volume, `.env.production`, `docker/certs/`. Database restores require the matching `APP_KEY` (and `APP_PREVIOUS_KEYS` if secrets are unmigrated); for key rotation, see [docs/operations/configuration.md#6-app_key-rotation-procedure](docs/operations/configuration.md#6-app_key-rotation-procedure). Details in [Installation — Back up what cannot be regenerated](docs/getting-started/installation.md#back-up-what-cannot-be-regenerated).
-
-- **Excluding telemetry from `mysqldump`:** the consumable metrics tables (`vm_metric_samples`, `vm_metric_rollups_5m`, `vm_metric_rollups_1h`, `vm_metric_totals`) can be excluded from logical `mysqldump` backups via `--ignore-table`. See [Instance metrics](docs/features/metrics.md#7-excluding-metrics-from-database-backups).
+- **What to back up:** the MySQL volume (`db_data`), `.env.production`, `docker/certs/`, and optionally the VictoriaMetrics telemetry volume (`vm_data` via volume snapshot or `vmbackup`). MySQL `mysqldump` backups contain strictly core control-plane and audit data (no time-series telemetry tables). Details in [Installation — Back up what cannot be regenerated](docs/getting-started/installation.md#back-up-what-cannot-be-regenerated).
 
 ## Security
 
@@ -366,7 +370,7 @@ Contributions are welcome, including translations (the UI is available in Englis
 | Backend   | PHP 8.5 (FPM Alpine), Laravel 13, Sanctum 4, Spatie Permission and Model States, Dedoc Scramble (OpenAPI 3) |
 | Frontend  | Next.js 16 (App Router, Turbopack), React 19, strict TypeScript, Tailwind CSS 4, Lucide, `xterm.js`         |
 | Real-time | Laravel Reverb 1.12, Laravel Echo, Node.js 26 `console-proxy`                                               |
-| Data      | MySQL 8.4 LTS, Redis 7 (`predis`), Nginx                                                                    |
+| Data      | MySQL 8.4 LTS, VictoriaMetrics (single-node TSDB), Redis 7 (`predis`), Nginx                                |
 | Quality   | Pest 5 / PHPUnit 13, Pint, Larastan (level 10), Psalm (level 1), ESLint 9, Node test runner                 |
 
 ## License

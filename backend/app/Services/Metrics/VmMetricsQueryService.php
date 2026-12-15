@@ -4,32 +4,19 @@ declare(strict_types=1);
 
 namespace App\Services\Metrics;
 
+use App\Contracts\MetricsStoreInterface;
+use App\DTO\Metrics\VmMetricBucketDTO;
 use App\Models\VirtualMachine;
 use App\Support\Cast;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 
 /**
- * Queries multi-tier VM telemetry series with dynamic bucket widening,
- * freshness tail seam filling, capacity total resolution, and explicit gap/unavailability markers.
+ * Queries VM telemetry series from VictoriaMetrics with dynamic bucket widening,
+ * capacity total resolution via Redis/VM attributes, and explicit gap/unavailability markers.
  */
 final class VmMetricsQueryService
 {
-    /**
-     * Metric column mapping across raw samples and rollup tables.
-     *
-     * @var array<string, array{raw: string, avg: string, min: string, max: string}>
-     */
-    private const array METRIC_COLUMNS = [
-        'cpu' => ['raw' => 'cpu_usage_bp', 'avg' => 'cpu_avg_bp', 'min' => 'cpu_min_bp', 'max' => 'cpu_max_bp'],
-        'ram' => ['raw' => 'ram_used_bytes', 'avg' => 'ram_avg_bytes', 'min' => 'ram_min_bytes', 'max' => 'ram_max_bytes'],
-        'disk' => ['raw' => 'disk_used_bytes', 'avg' => 'disk_avg_bytes', 'min' => 'disk_min_bytes', 'max' => 'disk_max_bytes'],
-        'disk_read' => ['raw' => 'disk_read_bps', 'avg' => 'disk_read_avg_bps', 'min' => 'disk_read_min_bps', 'max' => 'disk_read_max_bps'],
-        'disk_write' => ['raw' => 'disk_write_bps', 'avg' => 'disk_write_avg_bps', 'min' => 'disk_write_min_bps', 'max' => 'disk_write_max_bps'],
-        'net_rx' => ['raw' => 'net_rx_bps', 'avg' => 'net_rx_avg_bps', 'min' => 'net_rx_min_bps', 'max' => 'net_rx_max_bps'],
-        'net_tx' => ['raw' => 'net_tx_bps', 'avg' => 'net_tx_avg_bps', 'min' => 'net_tx_min_bps', 'max' => 'net_tx_max_bps'],
-    ];
-
     /**
      * Metric availability bitmask mapping for each internal metric key.
      *
@@ -43,8 +30,14 @@ final class VmMetricsQueryService
         'network' => VmMetricsCollectorService::BIT_NETWORK,
     ];
 
+    /**
+     * @var list<string>
+     */
+    private const array METRIC_KEYS = ['cpu', 'ram', 'disk', 'disk_read', 'disk_write', 'net_rx', 'net_tx'];
+
     public function __construct(
         private readonly ?VmMetricsConfigService $config = null,
+        private readonly ?MetricsStoreInterface $store = null,
     ) {}
 
     /**
@@ -87,39 +80,18 @@ final class VmMetricsQueryService
         $count = $plan['bucket_count'];
         $endTs = intdiv($now, $step) * $step;
         $startTs = $endTs - (($count - 1) * $step);
-        $windowEndExclusive = $endTs + $step;
 
-        $normalizedRows = $this->fetchTierRows($vm->id, $plan['tier'], $startTs, $windowEndExclusive);
+        $storeResult = ($this->store ?? app(MetricsStoreInterface::class))->queryBuckets(
+            virtualMachineId: $vm->id,
+            tenantId: $vm->user_id,
+            startTs: $startTs,
+            endTs: $endTs,
+            stepSeconds: $step,
+            retentionDays: $cfg->retentionDays(),
+        );
 
         /** @var list<int> $gridTimestamps */
         $gridTimestamps = [];
-        /** @var array<int, list<array{
-         *     bucket_ts: int,
-         *     sample_count: int,
-         *     avail_mask: int,
-         *     metrics: array<string, array{avg: int|null, min: int|null, max: int|null}>
-         * }>> $gridRows
-         */
-        $gridRows = [];
-
-        for ($i = 0; $i < $count; $i++) {
-            $gridTs = $startTs + ($i * $step);
-            $gridTimestamps[] = $gridTs;
-            $gridRows[$gridTs] = [];
-        }
-
-        foreach ($normalizedRows as $row) {
-            $rowTs = $row['bucket_ts'];
-            if ($rowTs < $startTs || $rowTs >= $windowEndExclusive) {
-                continue;
-            }
-
-            $gridTs = $startTs + (intdiv($rowTs - $startTs, $step) * $step);
-            if (isset($gridRows[$gridTs])) {
-                $gridRows[$gridTs][] = $row;
-            }
-        }
-
         /** @var array<int, array{
          *     has_rows: bool,
          *     avail_mask: int,
@@ -127,13 +99,18 @@ final class VmMetricsQueryService
          * }> $buckets
          */
         $buckets = [];
-        foreach ($gridTimestamps as $gridTs) {
-            $buckets[$gridTs] = $this->aggregateGridBucket($gridRows[$gridTs]);
+
+        for ($i = 0; $i < $count; $i++) {
+            $gridTs = $startTs + ($i * $step);
+            $gridTimestamps[] = $gridTs;
+            $buckets[$gridTs] = $this->normalizeBucket($storeResult->buckets[$gridTs] ?? null);
         }
 
         $series = $this->buildSeries($metrics, $gridTimestamps, $buckets);
         $totals = $this->resolveTotals($vm);
-        $lastSampleAt = $this->resolveLastSampleAt($vm->id, $normalizedRows);
+        $lastSampleAt = $storeResult->lastSampleTs !== null
+            ? Carbon::createFromTimestampUTC($storeResult->lastSampleTs)->toIso8601ZuluString()
+            : null;
 
         return [
             'virtual_machine_id' => $vm->id,
@@ -151,237 +128,49 @@ final class VmMetricsQueryService
     }
 
     /**
-     * Fetch normalized rows for the selected tier and fill freshness tail seams from finer tiers.
-     *
-     * @return list<array{
-     *     bucket_ts: int,
-     *     sample_count: int,
-     *     avail_mask: int,
-     *     metrics: array<string, array{avg: int|null, min: int|null, max: int|null}>
-     * }>
-     */
-    private function fetchTierRows(int $vmId, string $tier, int $startTs, int $windowEndExclusive): array
-    {
-        if ($tier === 'rollup_5m') {
-            $rows5m = $this->fetchRollupRows('vm_metric_rollups_5m', $vmId, $startTs, $windowEndExclusive);
-            $max5mTs = $this->maxBucketTs($rows5m);
-            $seamRawStart = $max5mTs !== null ? ($max5mTs + 300) : $startTs;
-            $seamRawRows = $this->fetchRawRows($vmId, $seamRawStart, $windowEndExclusive);
-
-            return [...$rows5m, ...$seamRawRows];
-        }
-
-        if ($tier === 'rollup_1h') {
-            $rows1h = $this->fetchRollupRows('vm_metric_rollups_1h', $vmId, $startTs, $windowEndExclusive);
-            $max1hTs = $this->maxBucketTs($rows1h);
-            $seam5mStart = $max1hTs !== null ? ($max1hTs + 3600) : $startTs;
-            $rows5m = $this->fetchRollupRows('vm_metric_rollups_5m', $vmId, $seam5mStart, $windowEndExclusive);
-            $max5mTs = $this->maxBucketTs($rows5m);
-            $seamRawStart = $max5mTs !== null ? ($max5mTs + 300) : $seam5mStart;
-            $seamRawRows = $this->fetchRawRows($vmId, $seamRawStart, $windowEndExclusive);
-
-            return [...$rows1h, ...$rows5m, ...$seamRawRows];
-        }
-
-        return $this->fetchRawRows($vmId, $startTs, $windowEndExclusive);
-    }
-
-    /**
-     * Fetch and normalize raw sample rows from vm_metric_samples.
-     *
-     * @return list<array{
-     *     bucket_ts: int,
-     *     sample_count: int,
-     *     avail_mask: int,
-     *     metrics: array<string, array{avg: int|null, min: int|null, max: int|null}>
-     * }>
-     */
-    private function fetchRawRows(int $vmId, int $fromTs, int $toExclusiveTs): array
-    {
-        if ($fromTs >= $toExclusiveTs) {
-            return [];
-        }
-
-        $rows = DB::table('vm_metric_samples')
-            ->where('virtual_machine_id', $vmId)
-            ->where('bucket_ts', '>=', $fromTs)
-            ->where('bucket_ts', '<', $toExclusiveTs)
-            ->orderBy('bucket_ts')
-            ->get();
-
-        $normalized = [];
-        foreach ($rows as $row) {
-            $attrs = get_object_vars($row);
-            $metrics = [];
-
-            foreach (self::METRIC_COLUMNS as $key => $cols) {
-                $val = Cast::intOrNull($attrs[$cols['raw']] ?? null);
-                $metrics[$key] = [
-                    'avg' => $val,
-                    'min' => $val,
-                    'max' => $val,
-                ];
-            }
-
-            $normalized[] = [
-                'bucket_ts' => Cast::int($attrs['bucket_ts'] ?? 0),
-                'sample_count' => 1,
-                'avail_mask' => Cast::int($attrs['avail_mask'] ?? 0),
-                'metrics' => $metrics,
-            ];
-        }
-
-        return $normalized;
-    }
-
-    /**
-     * Fetch and normalize rollup rows from a rollup table.
-     *
-     * @return list<array{
-     *     bucket_ts: int,
-     *     sample_count: int,
-     *     avail_mask: int,
-     *     metrics: array<string, array{avg: int|null, min: int|null, max: int|null}>
-     * }>
-     */
-    private function fetchRollupRows(string $table, int $vmId, int $fromTs, int $toExclusiveTs): array
-    {
-        if ($fromTs >= $toExclusiveTs) {
-            return [];
-        }
-
-        $rows = DB::table($table)
-            ->where('virtual_machine_id', $vmId)
-            ->where('bucket_ts', '>=', $fromTs)
-            ->where('bucket_ts', '<', $toExclusiveTs)
-            ->orderBy('bucket_ts')
-            ->get();
-
-        $normalized = [];
-        foreach ($rows as $row) {
-            $attrs = get_object_vars($row);
-            $metrics = [];
-
-            foreach (self::METRIC_COLUMNS as $key => $cols) {
-                $metrics[$key] = [
-                    'avg' => Cast::intOrNull($attrs[$cols['avg']] ?? null),
-                    'min' => Cast::intOrNull($attrs[$cols['min']] ?? null),
-                    'max' => Cast::intOrNull($attrs[$cols['max']] ?? null),
-                ];
-            }
-
-            $normalized[] = [
-                'bucket_ts' => Cast::int($attrs['bucket_ts'] ?? 0),
-                'sample_count' => max(1, Cast::int($attrs['sample_count'] ?? 1)),
-                'avail_mask' => Cast::int($attrs['avail_mask'] ?? 0),
-                'metrics' => $metrics,
-            ];
-        }
-
-        return $normalized;
-    }
-
-    /**
-     * Return the maximum bucket_ts across a list of normalized rows, or null if empty.
-     *
-     * @param  list<array{
-     *     bucket_ts: int,
-     *     sample_count: int,
-     *     avail_mask: int,
-     *     metrics: array<string, array{avg: int|null, min: int|null, max: int|null}>
-     * }>  $rows
-     */
-    private function maxBucketTs(array $rows): ?int
-    {
-        $max = null;
-        foreach ($rows as $row) {
-            if ($max === null || $row['bucket_ts'] > $max) {
-                $max = $row['bucket_ts'];
-            }
-        }
-
-        return $max;
-    }
-
-    /**
-     * Aggregate all normalized rows assigned to a single grid bucket.
-     *
-     * @param  list<array{
-     *     bucket_ts: int,
-     *     sample_count: int,
-     *     avail_mask: int,
-     *     metrics: array<string, array{avg: int|null, min: int|null, max: int|null}>
-     * }>  $rows
      * @return array{
      *     has_rows: bool,
      *     avail_mask: int,
      *     metrics: array<string, array{avg: float|int|null, min: float|int|null, max: float|int|null}>
      * }
      */
-    private function aggregateGridBucket(array $rows): array
+    private function normalizeBucket(?VmMetricBucketDTO $bucket): array
     {
-        if ($rows === []) {
-            $emptyMetrics = [];
-            foreach (array_keys(self::METRIC_COLUMNS) as $key) {
-                $emptyMetrics[$key] = ['avg' => null, 'min' => null, 'max' => null];
+        $normalizedMetrics = [];
+
+        if ($bucket === null || ! $bucket->hasRows) {
+            foreach (self::METRIC_KEYS as $key) {
+                $normalizedMetrics[$key] = ['avg' => null, 'min' => null, 'max' => null];
             }
 
             return [
                 'has_rows' => false,
                 'avail_mask' => 0,
-                'metrics' => $emptyMetrics,
+                'metrics' => $normalizedMetrics,
             ];
         }
 
-        $availMask = 0;
-        foreach ($rows as $row) {
-            $availMask |= $row['avail_mask'];
-        }
-
-        $aggregatedMetrics = [];
-        foreach (array_keys(self::METRIC_COLUMNS) as $key) {
-            $weightedSum = 0.0;
-            $weightCount = 0;
-            $minVal = null;
-            $maxVal = null;
-
-            foreach ($rows as $row) {
-                $stat = $row['metrics'][$key];
-                $weight = max(1, $row['sample_count']);
-
-                if ($stat['avg'] !== null) {
-                    $weightedSum += (float) $stat['avg'] * (float) $weight;
-                    $weightCount += $weight;
-                }
-
-                if ($stat['min'] !== null) {
-                    $minVal = $minVal === null ? $stat['min'] : min($minVal, $stat['min']);
-                }
-
-                if ($stat['max'] !== null) {
-                    $maxVal = $maxVal === null ? $stat['max'] : max($maxVal, $stat['max']);
-                }
-            }
-
+        foreach (self::METRIC_KEYS as $key) {
+            $stat = $bucket->metrics[$key] ?? ['avg' => null, 'min' => null, 'max' => null];
             if ($key === 'cpu') {
-                $aggregatedMetrics[$key] = [
-                    'avg' => $weightCount > 0 ? round(($weightedSum / (float) $weightCount) / 100.0, 2) : null,
-                    'min' => $minVal !== null ? round((float) $minVal / 100.0, 2) : null,
-                    'max' => $maxVal !== null ? round((float) $maxVal / 100.0, 2) : null,
+                $normalizedMetrics[$key] = [
+                    'avg' => $stat['avg'] !== null ? round(((float) $stat['avg']) / 100.0, 2) : null,
+                    'min' => $stat['min'] !== null ? round(((float) $stat['min']) / 100.0, 2) : null,
+                    'max' => $stat['max'] !== null ? round(((float) $stat['max']) / 100.0, 2) : null,
                 ];
             } else {
-                $aggregatedMetrics[$key] = [
-                    'avg' => $weightCount > 0 ? (int) round($weightedSum / (float) $weightCount) : null,
-                    'min' => $minVal,
-                    'max' => $maxVal,
+                $normalizedMetrics[$key] = [
+                    'avg' => $stat['avg'] !== null ? (int) round((float) $stat['avg']) : null,
+                    'min' => $stat['min'] !== null ? (int) round((float) $stat['min']) : null,
+                    'max' => $stat['max'] !== null ? (int) round((float) $stat['max']) : null,
                 ];
             }
         }
 
         return [
             'has_rows' => true,
-            'avail_mask' => $availMask,
-            'metrics' => $aggregatedMetrics,
+            'avail_mask' => $bucket->availMask,
+            'metrics' => $normalizedMetrics,
         ];
     }
 
@@ -503,56 +292,32 @@ final class VmMetricsQueryService
             $bucket = $buckets[$gridTs];
 
             if (! $bucket['has_rows']) {
-                $points[] = [
-                    'ts' => $gridTs,
-                    'avg' => null,
-                    'min' => null,
-                    'max' => null,
-                    'reason' => 'gap',
-                ];
+                $points[] = ['ts' => $gridTs, 'avg' => null, 'min' => null, 'max' => null, 'reason' => 'gap'];
 
                 continue;
             }
 
             if (($bucket['avail_mask'] & $bit) === 0) {
-                $points[] = [
-                    'ts' => $gridTs,
-                    'avg' => null,
-                    'min' => null,
-                    'max' => null,
-                    'reason' => 'unavailable',
-                ];
+                $points[] = ['ts' => $gridTs, 'avg' => null, 'min' => null, 'max' => null, 'reason' => 'unavailable'];
 
                 continue;
             }
 
             $stat = $bucket['metrics'][$metricKey];
             if ($stat['avg'] === null) {
-                $points[] = [
-                    'ts' => $gridTs,
-                    'avg' => null,
-                    'min' => null,
-                    'max' => null,
-                    'reason' => 'gap',
-                ];
+                $points[] = ['ts' => $gridTs, 'avg' => null, 'min' => null, 'max' => null, 'reason' => 'gap'];
 
                 continue;
             }
 
-            $points[] = [
-                'ts' => $gridTs,
-                'avg' => $stat['avg'],
-                'min' => $stat['min'],
-                'max' => $stat['max'],
-                'reason' => null,
-            ];
+            $points[] = ['ts' => $gridTs, 'avg' => $stat['avg'], 'min' => $stat['min'], 'max' => $stat['max'], 'reason' => null];
         }
 
         return $points;
     }
 
     /**
-     * Resolve latest capacity totals from vm_metric_totals with fallback to VirtualMachine attributes.
+     * Resolve latest capacity totals from Redis cache with fallback to VirtualMachine attributes.
      *
      * @return array{
      *     cpu_cores: int,
@@ -562,16 +327,12 @@ final class VmMetricsQueryService
      */
     private function resolveTotals(VirtualMachine $vm): array
     {
-        $latest = DB::table('vm_metric_totals')
-            ->where('virtual_machine_id', $vm->id)
-            ->orderByDesc('recorded_at_ts')
-            ->first(['cpu_cores', 'ram_total_bytes', 'disk_total_bytes']);
-
-        if ($latest !== null) {
+        $cached = Cast::arrayOrNull(Cache::get("metrics:totals_latest:{$vm->id}"));
+        if ($cached !== null) {
             return [
-                'cpu_cores' => max(1, Cast::int($latest->cpu_cores)),
-                'memory_total_bytes' => Cast::int($latest->ram_total_bytes),
-                'disk_total_bytes' => Cast::int($latest->disk_total_bytes),
+                'cpu_cores' => max(1, Cast::int($cached['cpu_cores'] ?? $vm->cpu_cores)),
+                'memory_total_bytes' => Cast::int($cached['ram_total_bytes'] ?? ($vm->ram_mb * 1024 * 1024)),
+                'disk_total_bytes' => Cast::int($cached['disk_total_bytes'] ?? ($vm->disk_gb * 1024 * 1024 * 1024)),
             ];
         }
 
@@ -580,36 +341,5 @@ final class VmMetricsQueryService
             'memory_total_bytes' => $vm->ram_mb * 1024 * 1024,
             'disk_total_bytes' => $vm->disk_gb * 1024 * 1024 * 1024,
         ];
-    }
-
-    /**
-     * Resolve ISO-8601 UTC timestamp of the most recent telemetry sample for this VM.
-     *
-     * @param  list<array{
-     *     bucket_ts: int,
-     *     sample_count: int,
-     *     avail_mask: int,
-     *     metrics: array<string, array{avg: int|null, min: int|null, max: int|null}>
-     * }>  $normalizedRows
-     */
-    private function resolveLastSampleAt(int $vmId, array $normalizedRows): ?string
-    {
-        /** @var mixed $rawMax */
-        $rawMax = DB::table('vm_metric_samples')
-            ->where('virtual_machine_id', $vmId)
-            ->max('bucket_ts');
-
-        $lastSampleTs = Cast::intOrNull($rawMax);
-        $queryMaxTs = $this->maxBucketTs($normalizedRows);
-
-        if ($lastSampleTs === null) {
-            $lastSampleTs = $queryMaxTs;
-        } elseif ($queryMaxTs !== null && $queryMaxTs > $lastSampleTs) {
-            $lastSampleTs = $queryMaxTs;
-        }
-
-        return $lastSampleTs !== null
-            ? Carbon::createFromTimestampUTC($lastSampleTs)->toIso8601ZuluString()
-            : null;
     }
 }

@@ -8,6 +8,7 @@ use App\Models\Host;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
 
@@ -22,6 +23,11 @@ beforeEach(function (): void {
         'metrics.rate_limit_per_minute' => 60,
     ]);
     $this->app->instance(AuditContext::class, new AuditContext);
+
+    Http::fake([
+        '*/api/v1/query_range*' => Http::response(['status' => 'success', 'data' => ['resultType' => 'matrix', 'result' => []]], 200),
+        '*/api/v1/query*' => Http::response(['status' => 'success', 'data' => ['resultType' => 'vector', 'result' => []]], 200),
+    ]);
 });
 
 it('deduplicates direct admin cross-tenant metric views within a 15-minute window (AC-10, FR-14)', function (): void {

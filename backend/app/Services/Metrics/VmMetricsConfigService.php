@@ -11,7 +11,7 @@ use Throwable;
 
 /**
  * Single source of truth for instance metrics feature flags, collection intervals,
- * tier retentions, available UI ranges, and query tier/bucket planning.
+ * VictoriaMetrics retention, available UI ranges, and query bucket planning.
  */
 final class VmMetricsConfigService
 {
@@ -30,12 +30,6 @@ final class VmMetricsConfigService
     public const array SUPPORTED_METRICS = ['cpu', 'memory', 'disk_space', 'disk_io', 'network'];
 
     public const int MAX_POINTS_CAP = 500;
-
-    public const int MIN_RAW_RETENTION_HOURS = 6;
-
-    public const int MIN_ROLLUP_5M_RETENTION_DAYS = 8;
-
-    public const int MIN_ROLLUP_1H_RETENTION_DAYS = 35;
 
     /**
      * Determine whether instance metrics collection and query API are enabled.
@@ -72,33 +66,41 @@ final class VmMetricsConfigService
     }
 
     /**
-     * Return raw sample retention in hours (minimum 1).
+     * Return unified VictoriaMetrics retention in days (minimum 1).
      */
-    public function rawRetentionHours(): int
+    public function retentionDays(): int
     {
-        $val = $this->getIntSetting('metrics.retention.raw_hours', 'metrics.retention.raw_hours', 12);
+        $val = Cast::int(config('metrics.retention_days', 35), 35);
 
         return max(1, $val);
     }
 
     /**
-     * Return 5-minute rollup retention in days (minimum 1).
+     * Determine whether deleting a VM immediately purges its VictoriaMetrics series.
      */
-    public function rollup5mRetentionDays(): int
+    public function purgeOnDelete(): bool
     {
-        $val = $this->getIntSetting('metrics.retention.rollup_5m_days', 'metrics.retention.rollup_5m_days', 8);
-
-        return max(1, $val);
+        return Cast::bool(config('metrics.purge_on_delete', true), true);
     }
 
-    /**
-     * Return 1-hour rollup retention in days (minimum 1).
-     */
-    public function rollup1hRetentionDays(): int
+    public function victoriaMetricsUrl(): string
     {
-        $val = $this->getIntSetting('metrics.retention.rollup_1h_days', 'metrics.retention.rollup_1h_days', 35);
+        return rtrim(Cast::string(config('metrics.victoriametrics.url', 'http://victoriametrics:8428'), 'http://victoriametrics:8428'), '/');
+    }
 
-        return max(1, $val);
+    public function victoriaMetricsHttpUser(): string
+    {
+        return Cast::string(config('metrics.victoriametrics.http_user', 'ognivo_metrics'), 'ognivo_metrics');
+    }
+
+    public function victoriaMetricsHttpPassword(): string
+    {
+        return Cast::string(config('metrics.victoriametrics.http_password', ''), '');
+    }
+
+    public function victoriaMetricsTimeoutSeconds(): int
+    {
+        return max(1, Cast::int(config('metrics.victoriametrics.timeout_seconds', 5), 5));
     }
 
     /**
@@ -112,22 +114,20 @@ final class VmMetricsConfigService
     }
 
     /**
-     * Return the list of UI time ranges supported by currently configured tier retentions.
+     * Return the list of UI time ranges supported by configured VictoriaMetrics retention.
      *
      * @return list<string>
      */
     public function availableRanges(): array
     {
-        $rawHours = $this->rawRetentionHours();
-        $rollup5mDays = $this->rollup5mRetentionDays();
-        $rollup1hDays = $this->rollup1hRetentionDays();
+        $retentionDays = $this->retentionDays();
 
         $checks = [
-            '1h' => $rawHours >= 1,
-            '6h' => $rawHours >= self::MIN_RAW_RETENTION_HOURS,
-            '24h' => $rollup5mDays >= 1,
-            '7d' => $rollup5mDays >= self::MIN_ROLLUP_5M_RETENTION_DAYS,
-            '30d' => $rollup1hDays >= self::MIN_ROLLUP_1H_RETENTION_DAYS,
+            '1h' => $retentionDays >= 1,
+            '6h' => $retentionDays >= 1,
+            '24h' => $retentionDays >= 1,
+            '7d' => $retentionDays >= 7,
+            '30d' => $retentionDays >= 30,
         ];
 
         $available = [];
@@ -141,7 +141,7 @@ final class VmMetricsConfigService
     }
 
     /**
-     * Check whether a time range is currently available under configured retentions.
+     * Check whether a time range is currently available under configured retention.
      */
     public function isRangeAvailable(string $range): bool
     {
@@ -149,12 +149,11 @@ final class VmMetricsConfigService
     }
 
     /**
-     * Resolve storage tier, table, bucket width, bucket count, and refresh interval for a query range.
+     * Resolve bucket width, bucket count, and refresh interval for a query range.
      *
      * @return array{
      *     range: string,
      *     tier: string,
-     *     table: string,
      *     duration_seconds: int,
      *     tier_resolution_seconds: int,
      *     bucket_width_seconds: int,
@@ -176,26 +175,25 @@ final class VmMetricsConfigService
 
         $interval = $this->intervalSeconds();
 
-        [$duration, $tier, $table, $tierResolution, $refreshInterval] = match ($range) {
-            '1h' => [3600, 'raw', 'vm_metric_samples', $interval, $interval],
-            '6h' => [21600, 'raw', 'vm_metric_samples', $interval, $interval],
-            '24h' => [86400, 'rollup_5m', 'vm_metric_rollups_5m', 300, 300],
-            '7d' => [604800, 'rollup_5m', 'vm_metric_rollups_5m', 300, 3600],
-            '30d' => [2592000, 'rollup_1h', 'vm_metric_rollups_1h', 3600, 3600],
+        [$duration, $baseResolution, $refreshInterval] = match ($range) {
+            '1h' => [3600, $interval, $interval],
+            '6h' => [21600, $interval, $interval],
+            '24h' => [86400, 300, 300],
+            '7d' => [604800, 300, 3600],
+            '30d' => [2592000, 3600, 3600],
             default => throw new InvalidArgumentException(sprintf('Unsupported metrics range "%s".', $range)),
         };
 
-        $nativePoints = max(1, intdiv($duration, $tierResolution));
+        $nativePoints = max(1, intdiv($duration, $baseResolution));
         $multiplier = max(1, (int) ceil($nativePoints / $maxPoints));
-        $bucketWidth = $multiplier * $tierResolution;
+        $bucketWidth = $multiplier * $baseResolution;
         $bucketCount = max(1, intdiv($duration, $bucketWidth));
 
         return [
             'range' => $range,
-            'tier' => $tier,
-            'table' => $table,
+            'tier' => 'victoriametrics',
             'duration_seconds' => $duration,
-            'tier_resolution_seconds' => $tierResolution,
+            'tier_resolution_seconds' => $baseResolution,
             'bucket_width_seconds' => $bucketWidth,
             'bucket_count' => $bucketCount,
             'refresh_interval_seconds' => $refreshInterval,

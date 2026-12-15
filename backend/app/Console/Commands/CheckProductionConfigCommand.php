@@ -236,6 +236,20 @@ final class CheckProductionConfigCommand extends Command
             $violations[] = "CONSOLE_ALLOWED_ORIGINS contains wildcard '*' ('$consoleAllowedOrigins'). Wildcard origins are forbidden in production.";
         }
 
+        // 24. VictoriaMetrics credentials check when metrics are enabled
+        $metricsEnabled = filter_var(config('metrics.enabled') ?? Env::get('METRICS_ENABLED', true), FILTER_VALIDATE_BOOLEAN);
+        if ($metricsEnabled) {
+            $vmUrl = trim(Cast::string(config('metrics.victoriametrics.url') ?? Env::get('VICTORIAMETRICS_URL', '')));
+            if ($vmUrl === '') {
+                $violations[] = 'VICTORIAMETRICS_URL is empty while instance metrics are enabled.';
+            }
+
+            $vmPassword = Cast::string(config('metrics.victoriametrics.http_password') ?? Env::get('VICTORIAMETRICS_HTTP_PASSWORD', ''));
+            if ($vmPassword === '' || $vmPassword === 'CHANGE_ME' || $vmPassword === 'secret_password') {
+                $violations[] = 'VICTORIAMETRICS_HTTP_PASSWORD is empty or set to an unsafe default while instance metrics are enabled.';
+            }
+        }
+
         if (! empty($violations)) {
             $this->error('================================================================');
             $this->error(' PRODUCTION CONFIGURATION CHECK FAILED: UNSAFE DEFAULTS DETECTED');

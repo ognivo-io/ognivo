@@ -10,7 +10,7 @@ The platform is built as a decoupled, containerized stack:
 - **Backend API:** **Laravel 13** (PHP 8.5-FPM) using immutable `readonly` DTOs, constructor-injected domain services, Eloquent Policies, Spatie Model States (`VmState`), and a pluggable hypervisor driver layer (`HypervisorDriverInterface`).
 - **Frontend Web App:** **Next.js 16** (App Router, React 19, TypeScript, Tailwind CSS v4) organized with Route Groups (`(auth)` and `(dashboard)`), scoped domain contexts, bilingual i18n (`en` / `bg`), Dark/Light/OS themes, and real-time Echo WebSocket synchronization.
 - **Console Proxy:** A standalone **Node.js 26** microservice (`console-proxy`) that redeems single-use 60-second Redis tickets (`GETDEL`) and pipes `xterm.js` WebSocket frames over mTLS to Incus/LXD.
-- **Data & Messaging:** **MySQL 8.4 LTS** (transactional state + privilege-separated audit tables), **Redis 7 Alpine** (queues, distributed locks, cache, console tickets), and **Laravel Reverb** (real-time WebSocket broadcasting).
+- **Data & Messaging:** **MySQL 8.4 LTS** (transactional state + privilege-separated audit tables), **VictoriaMetrics** (single-node time-series telemetry on an isolated `internal: true` `metrics-network`), **Redis 7 Alpine** (queues, distributed locks, cache, console tickets), and **Laravel Reverb** (real-time WebSocket broadcasting).
 
 ```mermaid
 flowchart TB
@@ -30,6 +30,10 @@ flowchart TB
         Redis[("Redis 7 Alpine<br/>(:6379 internal)")]
     end
 
+    subgraph MetricsNet["Isolated Metrics Network (metrics-network, internal)"]
+        VictoriaMetrics[("VictoriaMetrics<br/>(:8428 internal)")]
+    end
+
     Incus["Incus / LXD Hypervisor Nodes<br/>(mTLS REST & WSS :8443)"]
 
     Browser --> Nginx
@@ -40,9 +44,11 @@ flowchart TB
 
     Backend --> MySQL
     Backend --> Redis
+    Backend --> VictoriaMetrics
     Backend --> Reverb
     Queue --> MySQL
     Queue --> Redis
+    Queue --> VictoriaMetrics
     QueueHeavy --> MySQL
     QueueHeavy --> Redis
     Scheduler --> MySQL

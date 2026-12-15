@@ -188,8 +188,6 @@ test('arch: Services and Support collaborators stay at or below 400 lines with a
         'Services/Hypervisor/RemoteImageValidatorService.php',
         'Services/Hypervisor/TenantProjectProvisioner.php',
         'Services/IncusTrustService.php',
-        'Services/Metrics/VmMetricsCollectorService.php',
-        'Services/Metrics/VmMetricsQueryService.php',
         'Services/SystemOverviewService.php',
         'Services/UserService.php',
         'Services/VmLifecycleService.php',
@@ -212,6 +210,33 @@ test('arch: Services and Support collaborators stay at or below 400 lines with a
     }
 
     $violations = ArchSourceScanner::scanCollaboratorLineCounts($files, 400, $legacyOversizedAllowlist);
+
+    expect($violations)->toBeEmpty();
+});
+
+test('arch: legacy MySQL metrics tables and rollup/partition classes do not exist in app codebase', function () {
+    $forbidden = [
+        'vm_metric_samples',
+        'vm_metric_rollups_5m',
+        'vm_metric_rollups_1h',
+        'vm_metric_totals',
+        'MetricsPartitionManager',
+        'VmMetricsRollupService',
+    ];
+
+    $violations = [];
+    foreach (ArchSourceScanner::collectPhpFiles(app_path()) as $entry) {
+        $content = file_get_contents($entry['path']);
+        if ($content === false) {
+            continue;
+        }
+
+        foreach ($forbidden as $identifier) {
+            if (str_contains($content, $identifier)) {
+                $violations[] = sprintf('%s references forbidden legacy metrics identifier "%s"', $entry['relative'], $identifier);
+            }
+        }
+    }
 
     expect($violations)->toBeEmpty();
 });

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\External;
 
+use App\Exceptions\MetricsStoreUnavailableException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Vm\VmMetricsRequest;
 use App\Models\VirtualMachine;
@@ -42,13 +43,22 @@ final class ExternalVmMetricsController extends Controller
 
         $validated = VmMetricsRequest::validateQuery($request, $this->metricsConfig);
 
-        return response()->json(
-            $this->cachedMetricsQuery->handle(
+        try {
+            $payload = $this->cachedMetricsQuery->handle(
                 $virtualMachine,
                 $validated['range'],
                 $validated['metrics'],
                 $validated['max_points'],
-            ),
-        );
+            );
+        } catch (MetricsStoreUnavailableException) {
+            return response()->json([
+                'message' => 'Instance metrics storage is temporarily unavailable.',
+                'code' => 'metrics_store_unavailable',
+            ], 503)->withHeaders([
+                'Cache-Control' => 'no-store',
+            ]);
+        }
+
+        return response()->json($payload);
     }
 }

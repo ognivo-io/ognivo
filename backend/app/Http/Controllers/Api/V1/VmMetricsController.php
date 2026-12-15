@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Exceptions\MetricsStoreUnavailableException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Vm\VmMetricsRequest;
 use App\Models\User;
@@ -92,7 +93,16 @@ final class VmMetricsController extends Controller
             /** @var array<string, mixed> $payload */
             $payload = $cached['payload'];
         } else {
-            $payload = $this->queryService->query($vm, $range, $metrics, $maxPoints);
+            try {
+                $payload = $this->queryService->query($vm, $range, $metrics, $maxPoints);
+            } catch (MetricsStoreUnavailableException) {
+                return response()->json([
+                    'message' => 'Instance metrics storage is temporarily unavailable.',
+                    'code' => 'metrics_store_unavailable',
+                ], 503)->withHeaders([
+                    'Cache-Control' => 'no-store',
+                ]);
+            }
             $encoded = json_encode($payload);
             $etag = 'W/"'.substr(hash('sha256', $encoded !== false ? $encoded : ''), 0, 32).'"';
             $ttl = match ($range) {

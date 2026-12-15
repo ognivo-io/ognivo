@@ -1,6 +1,6 @@
 # Instance Metrics
 
-Per-instance historical resource telemetry for KVM virtual machines and LXC containers running on Incus hypervisors.
+Per-instance historical resource telemetry for KVM virtual machines and LXC containers running on Incus hypervisors, stored in single-node **VictoriaMetrics**.
 
 ---
 
@@ -9,13 +9,15 @@ Per-instance historical resource telemetry for KVM virtual machines and LXC cont
 Ognivo collects per-instance historical resource metrics by scraping Incus's Prometheus-format `GET /1.0/metrics` endpoint through `HypervisorGateway` over mTLS with SPKI public-key pinning.
 
 Collected metrics per instance:
-- **CPU utilization (`%`)**: Derived from cumulative CPU nanoseconds across guest/container cores.
-- **Memory (`used` / `total` bytes)**: Active memory usage against allocated memory capacity.
-- **Root filesystem (`/` `used` / `total` bytes)**: Space consumed on the instance's root mount.
-- **Disk I/O (`read` / `write` B/s)**: Aggregated throughput across whole block devices.
-- **Network traffic (`RX` / `TX` B/s)**: Aggregated throughput across non-loopback network interfaces.
+- **CPU utilization (`%`)**: Derived from cumulative CPU nanoseconds across guest/container cores (`ognivo_vm_cpu_usage_bp`).
+- **Memory (`used` / `total` bytes)**: Active memory usage against allocated memory capacity (`ognivo_vm_ram_used_bytes`).
+- **Root filesystem (`/` `used` / `total` bytes)**: Space consumed on the instance's root mount (`ognivo_vm_disk_used_bytes`).
+- **Disk I/O (`read` / `write` B/s)**: Aggregated throughput across whole block devices (`ognivo_vm_disk_read_bps`, `ognivo_vm_disk_write_bps`).
+- **Network traffic (`RX` / `TX` B/s)**: Aggregated throughput across non-loopback network interfaces (`ognivo_vm_net_rx_bps`, `ognivo_vm_net_tx_bps`).
 
-Telemetry is stored in compact `RANGE`-partitioned MySQL 8.4 tables, served with tenant-isolated Redis response caching (`ETag`), and rendered as responsive SVG charts on the instance detail modal.
+Telemetry is written in bulk batches from the `metrics` queue worker into single-node **VictoriaMetrics** (`victoriametrics/victoria-metrics:v1.116.0`), queried via MetricsQL `rollup()` and `max_over_time()`, served with tenant-isolated Redis response caching (`ETag`), and rendered as responsive SVG charts on the instance detail modal.
+
+![Historical Instance Metrics](../assets/instance-metrics.png)
 
 ---
 
@@ -29,7 +31,6 @@ When `METRICS_ENABLED=false`:
 - No `GET /1.0/metrics` requests are sent to hypervisor nodes (`metrics:collect` performs no scrapes).
 - The metrics query API returns HTTP `503 Service Unavailable` with error code `metrics_disabled`.
 - The **Metrics** tab in the instance detail modal is hidden in the frontend UI.
-- Local maintenance commands (`metrics:rollup` and `metrics:prune`) continue running on schedule so any previously collected data remains aggregated, partitioned, and bounded by retention limits.
 
 ---
 
@@ -42,86 +43,60 @@ Metric availability depends on the virtualization type and guest configuration:
   - **Always available from host kernel / QEMU:** CPU utilization, Disk Read/Write B/s, and Network RX/TX B/s.
   - **Requires `incus-agent` inside the guest:** VM memory usage (`incus_memory_*`) and root `/` filesystem usage (`incus_filesystem_*`).
 
-When `incus-agent` is not installed or not running inside a KVM guest, Ognivo stores `NULL` for those fields alongside an availability bitmask, and the UI explicitly displays **`Metric not available`** rather than misleading zeros.
+When `incus-agent` is not installed or not running inside a KVM guest, Ognivo emits `ognivo_vm_avail{group="memory"|"disk_space"}=0` alongside the host-level metrics, and the UI explicitly displays **`Metric not available`** (`reason: "unavailable"`) rather than misleading zeros.
 
 ---
 
-## 4. Counter Semantics & Gap Handling
+## 4. Counter Semantics, Gap Handling & Failure Isolation
 
 Incus exposes CPU, disk I/O, and network metrics as cumulative monotonic counters rather than instantaneous rates.
 
 - **Rate Conversion:** Each collection cycle compares the latest counter reading against the prior counter state stored in Redis (`metrics:counters:{vm_id}`).
-- **Explicit Gaps (`reason: "gap"`):** Ognivo records an explicit gap rather than emitting negative rates, artificial spikes, or false zeros whenever:
+- **Explicit Gaps (`reason: "gap"`):** Ognivo omits the affected rate series while still recording `ognivo_vm_avail=1` whenever:
   - A counter decreases (for example, following an instance reboot or hypervisor restart).
   - Redis has no prior counter state (first collection cycle or cache eviction/seeding).
   - The elapsed interval between consecutive samples exceeds **$2.5\times$ the configured collection interval** (`METRICS_INTERVAL_SECONDS`).
+- **Write Outage Isolation:** If VictoriaMetrics is temporarily unreachable during ingestion, `CollectHostMetricsJob` drops the sample batch cleanly (incrementing `metrics:store:dropped_batches` in Redis with rate-limited warning logs) without applying exponential backoff to healthy Incus hypervisors.
+- **Read Outage Degradation:** If VictoriaMetrics is unreachable during a chart query, the API returns HTTP `503` with `code: "metrics_store_unavailable"` (`Cache-Control: no-store`, never cached in Redis), and the UI displays a retryable banner without hiding cached charts.
 
 ---
 
-## 5. Three-Tier Storage, Retention Defaults & UI Ranges
+## 5. Retention, Query Bucketing & Tenant Isolation
 
-To keep database growth predictable while serving both high-resolution short windows and multi-week trends, telemetry is organized into three time-series tiers plus an on-change totals table.
-
-### Storage Tiers
-
-| Tier | Resolution | Aggregation | Default Retention | Table |
-| :--- | :--- | :--- | :--- | :--- |
-| **Raw** | `60s` default (`METRICS_INTERVAL_SECONDS`) | Point samples | `12 hours` (`METRICS_RETENTION_RAW_HOURS`) | `vm_metric_samples` |
-| **Rollup 5 min** | `5 minutes` | `avg`, `min`, `max` | `8 days` (`METRICS_RETENTION_5M_DAYS`) | `vm_metric_rollups_5m` |
-| **Rollup 1 hour** | `1 hour` | `avg`, `min`, `max` | `35 days` (`METRICS_RETENTION_1H_DAYS`) | `vm_metric_rollups_1h` |
-| **Totals** | On change only | Capacity metadata | Retained while instance data exists | `vm_metric_totals` |
-
-**Why `12h / 8d / 35d`?** Each retention default is sized to cover only the UI time ranges that query that tier, plus a small safety buffer for partition boundaries and freshness seams:
-- `12 hours` of raw samples covers the `1h` and `6h` ranges without retaining days of per-minute rows.
-- `8 days` of 5-minute rollups covers the `24h` and `7d` ranges.
-- `35 days` of 1-hour rollups covers the `30d` range.
+VictoriaMetrics manages retention natively via `-retentionPeriod=${METRICS_RETENTION_DAYS:-35}d` (default **35 days**) with automatic background compaction — no rollup or prune jobs are required in Laravel.
 
 ### UI Query Ranges & Auto-Refresh
 
-| Range | Primary Source Tier | Query Bucketing | Max Points / Series | Freshness Seam & Auto-Refresh |
-| :--- | :--- | :--- | :--- | :--- |
-| `1h` | Raw | Native (`60s` default) | `<= 500` | Served from raw samples; visibility-gated auto-refresh |
-| `6h` | Raw | Native (`60s` default) | `<= 500` | Served from raw samples; visibility-gated auto-refresh |
-| `24h` | Rollup 5 min | `5m` buckets | `<= 500` | Trailing unrolled window filled from raw samples; visibility-gated auto-refresh |
-| `7d` | Rollup 5 min | Widened to `25m` buckets | `<= 500` | Trailing unrolled window filled from raw samples; visibility-gated auto-refresh |
-| `30d` | Rollup 1 hour | Widened to `2h` buckets | `<= 500` | Trailing unrolled window filled from `5m` rollup and raw tiers; visibility-gated auto-refresh |
+| Range | Base Resolution | Query Bucketing (`max_points <= 500`) | Auto-Refresh |
+| :--- | :--- | :--- | :--- |
+| `1h` | Native (`60s` default) | `60s` | `60s` (visibility-gated) |
+| `6h` | Native (`60s` default) | `60s` | `60s` (visibility-gated) |
+| `24h` | `5m` (`300s`) | `300s` (`min` / `avg` / `max` via `rollup()`) | `300s` |
+| `7d` | `5m` (`300s`) | Widened to `1500s` (`25m` `min` / `avg` / `max`) | `3600s` |
+| `30d` | `1h` (`3600s`) | Widened to `7200s` (`2h` `min` / `avg` / `max`) | `3600s` |
 
-Auto-refresh polling in the UI is visibility-gated (paused when the browser tab or Metrics tab is inactive) and uses range-appropriate intervals.
+### Tenant Isolation & Network Security
 
----
-
-## 6. Storage Growth Estimation Formula
-
-You can estimate total MySQL row counts for **`N`** monitored instances using the following formulas:
-
-```text
-raw rows        = N × (86400 / interval_s) × raw_days
-rollup-5m rows  = N × 288 × rollup5m_days
-rollup-1h rows  = N × 24  × rollup1h_days
-```
-
-### Example: `N = 500` Instances at Default Settings
-
-With `interval_s = 60`, `raw_days = 0.5` (`12 hours`), `rollup5m_days = 8`, and `rollup1h_days = 35`:
-
-- **Raw (`vm_metric_samples`):** `500 × (86400 / 60) × 0.5 = 360,000` (`0.36M` rows)
-- **Rollup 5m (`vm_metric_rollups_5m`):** `500 × 288 × 8 = 1,152,000` (`~1.15M` rows)
-- **Rollup 1h (`vm_metric_rollups_1h`):** `500 × 24 × 35 = 420,000` (`0.42M` rows)
-- **Total:** `~1.93M` rows, occupying **`~0.38 GB`** in MySQL 8.4 including InnoDB page overhead — staying well under the `0.5 GB` storage budget.
+- **Application-Enforced Tenant Selectors:** Clients never submit PromQL/MetricsQL. After `Gate` authorization (or `ServiceToken` `metrics:read` validation on `/api/v1/external/vms/{id}/metrics`), `VictoriaMetricsStore` constructs queries exclusively from integer IDs `{vm_id="<int>",tenant_id="<int>"}`.
+- **Internal Network & Basic Auth:** The `victoriametrics` container attaches only to `metrics-network` (`internal: true`), publishes zero host ports, and enforces HTTP Basic Auth (`VICTORIAMETRICS_HTTP_USER` / `VICTORIAMETRICS_HTTP_PASSWORD`) via `VM_httpAuth_*` envflags.
 
 ---
 
-## 7. Excluding Metrics from Database Backups
+## 6. Capacity Sizing Reference (`60s` Interval, `35d` Retention, 12 Series/Instance)
 
-The four metrics tables contain consumable historical telemetry that can be rebuilt over time and do not hold account, quota, IPAM, certificate, or audit records. Excluding them from logical `mysqldump` backups keeps core control-plane backups fast and compact:
+| Fleet Size | Active Series | Ingest Rate (`60s` / `30s`) | `victoriametrics` RAM | Disk (`35d` Compressed) | Queue Worker Guidance |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **100 instances** | `~1,200` | `20` / `40` samples/s | `~100–130 MB` | `~60–90 MB` | Default single `ognivo-queue` |
+| **1,000 instances** | `~12,000` | `200` / `400` samples/s | `~180–260 MB` | `~0.6–0.9 GB` | Default single `ognivo-queue` |
+| **5,000 instances** | `~60,000` | `1,000` / `2,000` samples/s | `~350–550 MB` | `~3.0–4.5 GB` | Add 2nd `metrics` worker replica if `> 40` hypervisor nodes |
 
-```bash
-mysqldump -u root -p ognivo \
-  --ignore-table=ognivo.vm_metric_samples \
-  --ignore-table=ognivo.vm_metric_rollups_5m \
-  --ignore-table=ognivo.vm_metric_rollups_1h \
-  --ignore-table=ognivo.vm_metric_totals > ognivo-core-backup.sql
-```
+---
+
+## 7. Backups & Series Deletion
+
+- **Pure Control-Plane MySQL Backups:** MySQL holds no time-series telemetry tables, so standard `mysqldump` backups remain fast and compact without `--ignore-table` flags.
+- **Telemetry Volume Backup (Optional):** Historical metrics live in the separate `vm_data` Docker volume (`/storage`), which can be backed up independently via volume snapshots or VictoriaMetrics `vmbackup`.
+- **Instance Deletion (`METRICS_PURGE_ON_DELETE`):** By default (`true`), deleting an instance dispatches `PurgeVmMetricsJob` to call `/api/v1/admin/tsdb/delete_series` for `{vm_id="<id>"}`. Set `METRICS_PURGE_ON_DELETE=false` on high-churn fleets to let `-retentionPeriod` expire blocks naturally without index tombstones.
 
 ---
 

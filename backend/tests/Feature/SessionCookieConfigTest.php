@@ -132,6 +132,9 @@ function applyValidProductionConfig(): void
         'session.domain' => null,
         'session.cookie' => '__Host-ognivo_session',
         'sanctum.stateful' => ['panel.example.com'],
+        'metrics.enabled' => true,
+        'metrics.victoriametrics.url' => 'http://victoriametrics:8428',
+        'metrics.victoriametrics.http_password' => 'super_secure_vm_password_1234',
     ]);
 
     setProdCheckEnv('APP_KEY', $validKey);
