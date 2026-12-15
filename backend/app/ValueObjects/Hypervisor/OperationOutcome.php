@@ -9,11 +9,11 @@ namespace App\ValueObjects\Hypervisor;
  */
 final readonly class OperationOutcome
 {
-    public const STATUS_SUCCEEDED = 'succeeded';
+    public const string STATUS_SUCCEEDED = 'succeeded';
 
-    public const STATUS_RUNNING = 'running';
+    public const string STATUS_RUNNING = 'running';
 
-    public const STATUS_FAILED = 'failed';
+    public const string STATUS_FAILED = 'failed';
 
     /**
      * @param  self::STATUS_*  $status

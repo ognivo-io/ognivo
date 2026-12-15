@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Extension;
 
+use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Foundation\Application;
 use InvalidArgumentException;
 use JsonException;
@@ -13,9 +14,9 @@ use JsonException;
  */
 final class ExtensionRegistry
 {
-    private const MANIFEST_FILENAME = 'ognivo-extension.json';
+    private const string MANIFEST_FILENAME = 'ognivo-extension.json';
 
-    private const DEFAULT_CORE_VERSION = '1.0.0';
+    private const string DEFAULT_CORE_VERSION = '1.0.0';
 
     /**
      * @var array<string, ExtensionMetadata>
@@ -94,6 +95,7 @@ final class ExtensionRegistry
 
     /**
      * Register service providers for all discovered compatible extensions into the application container.
+     * @throws BindingResolutionException
      */
     public function registerProviders(): void
     {
@@ -119,6 +121,7 @@ final class ExtensionRegistry
 
     /**
      * Determine whether the given extension is compatible with the current Ognivo core version.
+     * @throws BindingResolutionException
      */
     public function isCompatible(ExtensionMetadata $metadata): bool
     {
@@ -259,6 +262,9 @@ final class ExtensionRegistry
         }
     }
 
+    /**
+     * @throws BindingResolutionException
+     */
     private function resolveCoreVersion(): string
     {
         if ($this->app->bound('config')) {

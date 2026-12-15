@@ -14,12 +14,12 @@ final class OpenMetricsParser
     /**
      * CPU modes counted toward busy CPU time (excludes idle and iowait).
      */
-    public const BUSY_CPU_MODES = ['user', 'nice', 'system', 'irq', 'softirq', 'steal'];
+    public const array BUSY_CPU_MODES = ['user', 'nice', 'system', 'irq', 'softirq', 'steal'];
 
     /**
      * Virtual/ephemeral filesystem types ignored when selecting the root (/) filesystem.
      */
-    public const IGNORED_ROOT_FSTYPES = ['tmpfs', 'ramfs', 'devtmpfs'];
+    public const array IGNORED_ROOT_FSTYPES = ['tmpfs', 'ramfs', 'devtmpfs'];
 
     /**
      * Parse raw OpenMetrics payload into RawInstanceMetricsDTO instances keyed by "{project}/{name}".

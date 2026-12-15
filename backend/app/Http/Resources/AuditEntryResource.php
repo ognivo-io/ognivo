@@ -27,7 +27,7 @@ final class AuditEntryResource extends JsonResource
      *
      * @var array<int, string>
      */
-    private const TENANT_VISIBLE_FIELDS = [
+    private const array TENANT_VISIBLE_FIELDS = [
         'name',
         'status',
         'state',

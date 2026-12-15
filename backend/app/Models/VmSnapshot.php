@@ -36,19 +36,19 @@ final class VmSnapshot extends Model
 
     use HasStates;
 
-    public const SOURCE_MANUAL = 'manual';
+    public const string SOURCE_MANUAL = 'manual';
 
-    public const SOURCE_SCHEDULED = 'scheduled';
+    public const string SOURCE_SCHEDULED = 'scheduled';
 
-    public const STATUS_CREATING = 'creating';
+    public const string STATUS_CREATING = 'creating';
 
-    public const STATUS_READY = 'ready';
+    public const string STATUS_READY = 'ready';
 
-    public const STATUS_RESTORING = 'restoring';
+    public const string STATUS_RESTORING = 'restoring';
 
-    public const STATUS_DELETING = 'deleting';
+    public const string STATUS_DELETING = 'deleting';
 
-    public const STATUS_FAILED = 'failed';
+    public const string STATUS_FAILED = 'failed';
 
     /**
      * The table associated with the model.
