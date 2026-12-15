@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Admin;
 
 use App\DTO\Host\CreateHostDTO;
+use App\DTO\Host\HostOnboardingDTO;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -49,6 +50,14 @@ final class CreateHostRequest extends FormRequest
         $validated = $this->validated();
 
         return CreateHostDTO::fromArray($validated, $this->allowsFakeDriver() ? 'fake' : 'incus');
+    }
+
+    public function toOnboardingDTO(): HostOnboardingDTO
+    {
+        /** @var array<string, mixed> $validated */
+        $validated = $this->validated();
+
+        return HostOnboardingDTO::fromArray($validated, $this->toDTO());
     }
 
     private function allowsFakeDriver(): bool
