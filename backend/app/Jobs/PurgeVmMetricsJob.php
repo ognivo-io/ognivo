@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Contracts\MetricsStoreInterface;
 use App\Enums\QueueName;
+use App\Services\Metrics\VmMetricsConfigService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -12,10 +14,9 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 
 /**
- * Asynchronous job to remove all stored metrics for a deleted instance in bounded batches (FR-12).
+ * Asynchronous job to clear cached counters and purge VictoriaMetrics series for a deleted instance.
  */
 final class PurgeVmMetricsJob implements ShouldQueue
 {
@@ -42,30 +43,13 @@ final class PurgeVmMetricsJob implements ShouldQueue
         ];
     }
 
-    public function handle(): void
+    public function handle(MetricsStoreInterface $store, VmMetricsConfigService $config): void
     {
         Cache::forget("metrics:counters:{$this->virtualMachineId}");
         Cache::forget("metrics:totals_latest:{$this->virtualMachineId}");
 
-        $driver = DB::connection()->getDriverName();
-        $tables = [
-            'vm_metric_samples',
-            'vm_metric_rollups_5m',
-            'vm_metric_rollups_1h',
-            'vm_metric_totals',
-        ];
-
-        foreach ($tables as $table) {
-            if ($driver === 'mysql') {
-                do {
-                    $deleted = DB::affectingStatement(
-                        "DELETE FROM `{$table}` WHERE virtual_machine_id = ? LIMIT 2000",
-                        [$this->virtualMachineId]
-                    );
-                } while ($deleted > 0);
-            } else {
-                DB::table($table)->where('virtual_machine_id', $this->virtualMachineId)->delete();
-            }
+        if ($config->purgeOnDelete()) {
+            $store->deleteInstance($this->virtualMachineId);
         }
     }
 }

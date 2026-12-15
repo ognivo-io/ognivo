@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Metrics;
 
+use App\Contracts\MetricsStoreInterface;
 use App\DTO\Hypervisor\RawInstanceMetricsDTO;
+use App\DTO\Metrics\VmMetricSampleDTO;
 use App\Exceptions\FingerprintMismatchException;
 use App\Exceptions\MissingPinException;
 use App\Models\Host;
@@ -17,14 +19,13 @@ use App\States\Host\Unreachable;
 use App\Support\Cast;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
  * Collects per-host instance metrics from hypervisor /1.0/metrics endpoints,
  * converts cumulative counters into per-interval rates, detects counter resets
- * and gap windows, and persists bulk samples and capacity totals.
+ * and gap windows, and writes normalized samples to VictoriaMetrics.
  */
 final class VmMetricsCollectorService
 {
@@ -43,6 +44,7 @@ final class VmMetricsCollectorService
     public function __construct(
         private readonly ?HypervisorManager $hypervisorManager = null,
         private readonly ?VmMetricsConfigService $config = null,
+        private readonly ?MetricsStoreInterface $store = null,
     ) {}
 
     /**
@@ -188,7 +190,7 @@ final class VmMetricsCollectorService
     }
 
     /**
-     * Scrape a single host node, map managed VMs, compute samples/totals, bulk upsert, and update host health.
+     * Scrape a single host node, compute samples/totals, update host health, and write samples to VictoriaMetrics.
      */
     public function collectForHost(Host $host, ?int $nowEpoch = null): int
     {
@@ -208,7 +210,7 @@ final class VmMetricsCollectorService
         $managedVms = VirtualMachine::query()
             ->where('host_id', $host->id)
             ->where('status', '!=', 'deleted')
-            ->get(['id', 'name', 'incus_project', 'instance_type', 'cpu_cores', 'ram_mb', 'disk_gb']);
+            ->get(['id', 'user_id', 'host_id', 'name', 'incus_project', 'instance_type', 'cpu_cores', 'ram_mb', 'disk_gb']);
 
         /** @var array<string, VirtualMachine> $vmByProjectName */
         $vmByProjectName = [];
@@ -239,39 +241,7 @@ final class VmMetricsCollectorService
 
         $nextCounters = [];
         $nextTotals = [];
-
-        // Resolve any missing cached totals in a single batch DB query.
-        $missingTotalsVmIds = [];
-        foreach ($targetVms as $vm) {
-            $tKey = "metrics:totals_latest:{$vm->id}";
-            if (! isset($totalsMap[$tKey])) {
-                $missingTotalsVmIds[] = $vm->id;
-            }
-        }
-
-        if ($missingTotalsVmIds !== []) {
-            $latestTotalsRows = DB::table('vm_metric_totals')
-                ->whereIn('virtual_machine_id', array_values(array_unique($missingTotalsVmIds)))
-                ->orderByDesc('recorded_at_ts')
-                ->get(['virtual_machine_id', 'cpu_cores', 'ram_total_bytes', 'disk_total_bytes']);
-
-            foreach ($latestTotalsRows as $row) {
-                $vId = Cast::int($row->virtual_machine_id);
-                $tKey = "metrics:totals_latest:{$vId}";
-                if (! isset($totalsMap[$tKey])) {
-                    $resolvedTotals = [
-                        'cpu_cores' => Cast::int($row->cpu_cores),
-                        'ram_total_bytes' => Cast::int($row->ram_total_bytes),
-                        'disk_total_bytes' => Cast::int($row->disk_total_bytes),
-                    ];
-                    $totalsMap[$tKey] = $resolvedTotals;
-                    $nextTotals[$tKey] = $resolvedTotals;
-                }
-            }
-        }
-
-        $sampleRows = [];
-        $totalRows = [];
+        $sampleDtos = [];
 
         foreach ($rawMap as $key => $dto) {
             if (! isset($targetVms[$key])) {
@@ -295,33 +265,41 @@ final class VmMetricsCollectorService
                 $vm->id,
             );
 
-            $sampleRows[] = $computed['sample'];
+            $sample = $computed['sample'];
             $nextCounters[$cKey] = $computed['next_counters'];
 
             $effRamTotal = $dto->memoryTotalBytes ?? ($vm->ram_mb * 1024 * 1024);
             $effDiskTotal = $dto->filesystemTotalBytes ?? ($vm->disk_gb * 1024 * 1024 * 1024);
 
             $cachedTotals = Cast::arrayOrNull($totalsMap[$tKey] ?? null);
-
             $totalsChanged = $cachedTotals === null
                 || Cast::int($cachedTotals['cpu_cores'] ?? 0) !== $effCpu
                 || Cast::int($cachedTotals['ram_total_bytes'] ?? 0) !== $effRamTotal
                 || Cast::int($cachedTotals['disk_total_bytes'] ?? 0) !== $effDiskTotal;
 
             if ($totalsChanged) {
-                $totalRows[] = [
-                    'virtual_machine_id' => $vm->id,
-                    'recorded_at_ts' => $bucketTs,
-                    'cpu_cores' => $effCpu,
-                    'ram_total_bytes' => $effRamTotal,
-                    'disk_total_bytes' => $effDiskTotal,
-                ];
                 $nextTotals[$tKey] = [
                     'cpu_cores' => $effCpu,
                     'ram_total_bytes' => $effRamTotal,
                     'disk_total_bytes' => $effDiskTotal,
                 ];
             }
+
+            $sampleDtos[] = new VmMetricSampleDTO(
+                virtualMachineId: $vm->id,
+                tenantId: $vm->user_id,
+                hostId: $host->id,
+                instanceType: $vm->instance_type->value,
+                bucketTs: $bucketTs,
+                availMask: $sample['avail_mask'],
+                cpuUsageBp: $sample['cpu_usage_bp'],
+                ramUsedBytes: $sample['ram_used_bytes'],
+                diskUsedBytes: $sample['disk_used_bytes'],
+                diskReadBps: $sample['disk_read_bps'],
+                diskWriteBps: $sample['disk_write_bps'],
+                netRxBps: $sample['net_rx_bps'],
+                netTxBps: $sample['net_tx_bps'],
+            );
         }
 
         if ($nextCounters !== []) {
@@ -330,24 +308,6 @@ final class VmMetricsCollectorService
 
         if ($nextTotals !== []) {
             Cache::putMany($nextTotals, 86400 * 7);
-        }
-
-        if ($sampleRows !== []) {
-            usort($sampleRows, static fn (array $a, array $b): int => $a['virtual_machine_id'] <=> $b['virtual_machine_id']);
-            DB::table('vm_metric_samples')->upsert(
-                $sampleRows,
-                ['virtual_machine_id', 'bucket_ts'],
-                ['avail_mask', 'cpu_usage_bp', 'ram_used_bytes', 'disk_used_bytes', 'disk_read_bps', 'disk_write_bps', 'net_rx_bps', 'net_tx_bps'],
-            );
-        }
-
-        if ($totalRows !== []) {
-            usort($totalRows, static fn (array $a, array $b): int => $a['virtual_machine_id'] <=> $b['virtual_machine_id']);
-            DB::table('vm_metric_totals')->upsert(
-                $totalRows,
-                ['virtual_machine_id', 'recorded_at_ts'],
-                ['cpu_cores', 'ram_total_bytes', 'disk_total_bytes'],
-            );
         }
 
         $durationMs = max(1, (int) round((microtime(true) - $t0) * 1000.0));
@@ -362,7 +322,12 @@ final class VmMetricsCollectorService
             }
         });
 
-        return count($sampleRows);
+        if ($sampleDtos !== []) {
+            usort($sampleDtos, static fn (VmMetricSampleDTO $a, VmMetricSampleDTO $b): int => $a->virtualMachineId <=> $b->virtualMachineId);
+            ($this->store ?? app(MetricsStoreInterface::class))->writeSamples($sampleDtos);
+        }
+
+        return count($sampleDtos);
     }
 
     /**

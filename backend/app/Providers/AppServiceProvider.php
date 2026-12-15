@@ -8,6 +8,7 @@ use App\Audit\AuditConfigValidator;
 use App\Audit\AuditContext;
 use App\Audit\AuditLogger;
 use App\Contracts\BackupTargetInterface;
+use App\Contracts\MetricsStoreInterface;
 use App\Listeners\AuditLockoutListener;
 use App\Listeners\HostStateChangedListener;
 use App\Listeners\SnapshotStateChangedListener;
@@ -24,6 +25,7 @@ use App\Services\Hypervisor\Contracts\IncusEventTransportInterface;
 use App\Services\Hypervisor\TlsPeerCertificateFetcher;
 use App\Services\Hypervisor\TlsPeerCertificateFetcherInterface;
 use App\Services\Hypervisor\Transports\WebSocketIncusEventTransport;
+use App\Services\Metrics\VictoriaMetricsStore;
 use App\Services\SystemOverviewService;
 use App\Support\Cast;
 use Illuminate\Auth\Events\Lockout;
@@ -65,6 +67,7 @@ final class AppServiceProvider extends ServiceProvider
             WebSocketIncusEventTransport::class
         );
         $this->app->bind(BackupTargetInterface::class, LocalSnapshotTarget::class);
+        $this->app->bind(MetricsStoreInterface::class, VictoriaMetricsStore::class);
     }
 
     /**
