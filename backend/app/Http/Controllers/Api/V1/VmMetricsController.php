@@ -26,7 +26,7 @@ use Spatie\RouteAttributes\Attributes\Middleware;
 use Spatie\RouteAttributes\Attributes\Prefix;
 
 /**
- * Controller serving historical per-instance telemetry series (FR-8, FR-10, FR-11).
+ * Controller serving historical per-instance telemetry series .
  */
 #[Group('Virtual Machine Metrics')]
 #[Prefix('vms')]

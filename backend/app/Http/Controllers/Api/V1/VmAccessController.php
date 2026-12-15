@@ -58,14 +58,14 @@ final class VmAccessController extends Controller
         if ($generatedPassword !== null) {
             $payload['generated_password'] = $generatedPassword;
 
-            return response()->json($payload, 200)->header('Cache-Control', 'no-store');
+            return response()->json($payload)->header('Cache-Control', 'no-store');
         }
 
-        return response()->json($payload, 200);
+        return response()->json($payload);
     }
 
     /**
-     * Synchronize the Ognivo-managed SSH authorized_keys block and attached SSH keys for an instance.
+     * Synchronize the Ognivo managed SSH authorized_keys block and attached SSH keys for an instance.
      */
     #[Put(
         'vms/{virtualMachine}/access/ssh-keys',
@@ -89,7 +89,7 @@ final class VmAccessController extends Controller
         return response()->json([
             'message' => Cast::string(__('messages.vm.ssh_keys_updated')),
             'virtual_machine' => new VirtualMachineResource($vm),
-        ], 200);
+        ]);
     }
 
     /**
@@ -100,7 +100,7 @@ final class VmAccessController extends Controller
         name: 'vms.access.retry',
         middleware: ['auth:sanctum', 'active', 'throttle:vm-actions', 'idempotency:redact=generated_password'],
     )]
-    public function retry(Request $request, VirtualMachine $virtualMachine): JsonResponse
+    public function retry(VirtualMachine $virtualMachine): JsonResponse
     {
         Gate::authorize('executeAction', $virtualMachine);
 

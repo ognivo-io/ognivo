@@ -68,9 +68,9 @@ final class SnapshotController extends Controller
         if ($request->filled('search')) {
             $search = $request->string('search')->value();
             $query->where(function (Builder $q) use ($search): void {
-                $q->where('name', 'like', "%{$search}%")
+                $q->where('name', 'like', "%$search%")
                     ->orWhereHas('virtualMachine', function (Builder $vq) use ($search): void {
-                        $vq->where('name', 'like', "%{$search}%");
+                        $vq->where('name', 'like', "%$search%");
                     });
             });
         }

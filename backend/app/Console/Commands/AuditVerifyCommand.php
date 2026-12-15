@@ -45,7 +45,7 @@ final class AuditVerifyCommand extends Command
             $failedId = (int) $result['first_failed_id'];
 
             // Log at critical level
-            Log::critical("Audit seal verification failed: seal #{$failedId} failed verification (checked: {$result['checked']}).");
+            Log::critical("Audit seal verification failed: seal #$failedId failed verification (checked: {$result['checked']}).");
 
             // Notify active admins by mail
             try {
@@ -57,7 +57,7 @@ final class AuditVerifyCommand extends Command
                 Log::error('Failed to notify admins of audit verification failure: '.$e->getMessage());
             }
 
-            $this->error("Audit seal verification failed at seal #{$failedId}. first_failed_id: {$failedId}");
+            $this->error("Audit seal verification failed at seal #$failedId. first_failed_id: $failedId");
 
             return self::FAILURE;
         }

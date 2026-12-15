@@ -96,6 +96,7 @@ final class SshKeyController extends Controller
             throw ValidationException::withMessages([
                 'public_key' => [Cast::string(__('messages.ssh_key.duplicate_fingerprint'))],
             ]);
+        } catch (\Throwable $e) {
         }
 
         return response()->json([
@@ -106,6 +107,7 @@ final class SshKeyController extends Controller
 
     /**
      * Delete a tenant-owned SSH public key and its VM pivot associations.
+     * @throws \Throwable
      */
     #[Delete('ssh-keys/{sshKey}', name: 'ssh-keys.destroy', middleware: ['auth:sanctum', 'active'])]
     public function destroy(Request $request, SshKey $sshKey): JsonResponse

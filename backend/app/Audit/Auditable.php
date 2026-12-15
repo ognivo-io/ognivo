@@ -299,7 +299,7 @@ trait Auditable
         }
 
         $userId = $this->getAttribute('user_id');
-        if ($userId !== null && is_numeric($userId)) {
+        if (is_numeric($userId)) {
             return Cast::int($userId);
         }
 

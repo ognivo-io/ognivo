@@ -35,13 +35,13 @@ final class CreateAdminCommand extends Command
         $email = trim((string) $this->argument('email'));
 
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $this->error("Invalid email address '{$email}'.");
+            $this->error("Invalid email address '$email'.");
 
             return self::FAILURE;
         }
 
         if (User::where('email', $email)->exists()) {
-            $this->error("A user with email '{$email}' already exists.");
+            $this->error("A user with email '$email' already exists.");
 
             return self::FAILURE;
         }
@@ -88,10 +88,10 @@ final class CreateAdminCommand extends Command
             ]
         );
 
-        $this->info("Admin user '{$email}' created successfully.");
+        $this->info("Admin user '$email' created successfully.");
 
         if ($generated) {
-            $this->line("Generated password: {$password}");
+            $this->line("Generated password: $password");
         }
 
         return self::SUCCESS;

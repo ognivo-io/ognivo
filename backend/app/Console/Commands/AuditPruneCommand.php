@@ -71,7 +71,7 @@ final class AuditPruneCommand extends Command
 
             /** @var array<string, mixed>|null $context */
             $context = is_string($row->context) ? json_decode($row->context, true) : (array) $row->context;
-            if (is_array($context) && isset($context['pii']) && is_array($context['pii']) && isset($context['pii']['attempted_email'])) {
+            if (isset($context['pii']['attempted_email']) && is_array($context) && is_array($context['pii'])) {
                 unset($context['pii']['attempted_email']);
                 if (empty($context['pii'])) {
                     unset($context['pii']);
@@ -88,7 +88,7 @@ final class AuditPruneCommand extends Command
         }
 
         if ($scrubbedCount > 0) {
-            $this->info("Scrubbed attempted_email from {$scrubbedCount} failed login record(s) older than {$days} days.");
+            $this->info("Scrubbed attempted_email from $scrubbedCount failed login record(s) older than $days days.");
         }
     }
 
@@ -119,7 +119,7 @@ final class AuditPruneCommand extends Command
         }
 
         if (empty($eligibleSeals)) {
-            $this->info("No sealed audit logs older than retention period ({$retentionDays} days) eligible for pruning.");
+            $this->info("No sealed audit logs older than retention period ($retentionDays days) eligible for pruning.");
 
             return;
         }
@@ -163,7 +163,7 @@ final class AuditPruneCommand extends Command
             // 1. Export range to temporary archive file
             $gz = gzopen($tmpPath, 'wb9');
             if ($gz === false) {
-                $this->error("Failed to open archive file for writing: {$tmpPath}");
+                $this->error("Failed to open archive file for writing: $tmpPath");
 
                 continue;
             }
@@ -175,7 +175,7 @@ final class AuditPruneCommand extends Command
                     /** @var AuditLog $log */
                     foreach ($rows as $log) {
                         $resource = (new AdminAuditEntryResource($log))->resolve();
-                        $line = (string) json_encode($resource, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n";
+                        $line = json_encode($resource, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n";
                         gzwrite($gz, $line);
                         $exportedCount++;
                     }
@@ -186,7 +186,7 @@ final class AuditPruneCommand extends Command
             // 2. Verify temporary archive is readable and line count matches exported count
             $verifyGz = gzopen($tmpPath, 'rb');
             if ($verifyGz === false) {
-                $this->error("Failed to open temporary archive for verification: {$tmpPath}");
+                $this->error("Failed to open temporary archive for verification: $tmpPath");
                 if (file_exists($tmpPath)) {
                     @unlink($tmpPath);
                 }
@@ -204,7 +204,7 @@ final class AuditPruneCommand extends Command
             gzclose($verifyGz);
 
             if ($verifiedLineCount !== $exportedCount) {
-                $this->error("Archive verification failed for {$month}: expected {$exportedCount} rows, verified {$verifiedLineCount} lines.");
+                $this->error("Archive verification failed for $month: expected $exportedCount rows, verified $verifiedLineCount lines.");
                 if (file_exists($tmpPath)) {
                     @unlink($tmpPath);
                 }
@@ -215,7 +215,7 @@ final class AuditPruneCommand extends Command
             // 3. Compute sha256 of the verified archive and atomically rename to final path
             $archiveSha256 = hash_file('sha256', $tmpPath);
             if ($archiveSha256 === false) {
-                $this->error("Failed to compute sha256 for archive: {$tmpPath}");
+                $this->error("Failed to compute sha256 for archive: $tmpPath");
                 if (file_exists($tmpPath)) {
                     @unlink($tmpPath);
                 }
@@ -224,7 +224,7 @@ final class AuditPruneCommand extends Command
             }
 
             if (! rename($tmpPath, $archivePath)) {
-                $this->error("Failed to move temporary archive to final destination: {$archivePath}");
+                $this->error("Failed to move temporary archive to final destination: $archivePath");
                 if (file_exists($tmpPath)) {
                     @unlink($tmpPath);
                 }
@@ -260,7 +260,7 @@ final class AuditPruneCommand extends Command
                     ->delete();
             } while ($chunkIds->count() === 5000);
 
-            $this->info("Archived and pruned {$exportedCount} rows for {$month} into {$archivePath} (sha256: {$archiveSha256}).");
+            $this->info("Archived and pruned $exportedCount rows for $month into $archivePath (sha256: $archiveSha256).");
         }
     }
 }

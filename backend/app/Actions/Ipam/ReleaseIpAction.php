@@ -23,6 +23,9 @@ final readonly class ReleaseIpAction
         private ?AuditLogger $auditLogger = null,
     ) {}
 
+    /**
+     * @throws \Throwable
+     */
     public function handle(VirtualMachine $vm): void
     {
         DB::transaction(function () use ($vm): void {

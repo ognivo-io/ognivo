@@ -13,8 +13,9 @@ use Override;
 final class ServiceTokenCreated extends AbstractOgnivoEvent
 {
     /**
-     * @param  array<int, string>  $abilities
-     * @param  array{type: string, id: string|null, label: string|null}|null  $actor
+     * @param array<int, string> $abilities
+     * @param array{type: string, id: string|null, label: string|null}|null $actor
+     * @throws \DateMalformedStringException
      */
     public function __construct(
         public readonly int $tokenId,

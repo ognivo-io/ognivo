@@ -26,7 +26,7 @@ final readonly class DeletePoolAction
     ) {}
 
     /**
-     * @throws PoolHasActiveAllocationsException
+     * @throws PoolHasActiveAllocationsException|\Throwable
      */
     public function handle(IpPool $ipPool): void
     {

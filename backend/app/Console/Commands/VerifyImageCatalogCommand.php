@@ -38,7 +38,7 @@ final class VerifyImageCatalogCommand extends Command
             $query->where('id', Cast::int($idOption));
         }
 
-        if ((bool) $this->option('skip-disabled')) {
+        if ($this->option('skip-disabled')) {
             $query->where('enabled', true);
         }
 

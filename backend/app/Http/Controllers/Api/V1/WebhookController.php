@@ -19,6 +19,7 @@ use App\Support\Cast;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Random\RandomException;
 use Spatie\RouteAttributes\Attributes\Delete;
 use Spatie\RouteAttributes\Attributes\Get;
 use Spatie\RouteAttributes\Attributes\Middleware;
@@ -66,6 +67,7 @@ final class WebhookController extends Controller
 
     /**
      * Create a new webhook endpoint and return the generated plain-text signing secret once.
+     * @throws RandomException|\Throwable
      */
     #[Post('', name: 'webhooks.store')]
     public function store(CreateWebhookEndpointRequest $request): JsonResponse
@@ -122,6 +124,7 @@ final class WebhookController extends Controller
 
     /**
      * Update an existing webhook endpoint's metadata, URL, subscribed events, or active state.
+     * @throws \Throwable
      */
     #[Patch('{id}', name: 'webhooks.update')]
     #[WhereNumber('id')]
@@ -190,6 +193,7 @@ final class WebhookController extends Controller
 
     /**
      * Rotate the signing secret for a webhook endpoint and return the new plain-text secret once.
+     * @throws \Throwable
      */
     #[Post('{id}/rotate-secret', name: 'webhooks.rotate_secret')]
     #[WhereNumber('id')]
@@ -223,6 +227,7 @@ final class WebhookController extends Controller
 
     /**
      * Delete a webhook endpoint and cascade its delivery records.
+     * @throws \Throwable
      */
     #[Delete('{id}', name: 'webhooks.destroy')]
     #[WhereNumber('id')]

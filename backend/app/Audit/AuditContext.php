@@ -63,7 +63,7 @@ final class AuditContext
     /**
      * Populate audit context from an incoming HTTP request.
      */
-    public function fromRequest(Request $request): static
+    public function fromRequest(Request $request): AuditContext
     {
         $headerReqId = Cast::string($request->header('X-Request-Id'));
         if ($headerReqId !== '') {
@@ -87,7 +87,7 @@ final class AuditContext
             if (($user = $request->user()) !== null) {
                 $this->actorId = Cast::int($user->getAuthIdentifier());
                 $userLabel = Cast::string($user->email ?? $user->name);
-                $this->actorLabel = $userLabel !== '' ? $userLabel : "User #{$this->actorId}";
+                $this->actorLabel = $userLabel !== '' ? $userLabel : "User #$this->actorId";
             }
 
             $attrImpersonatorId = $request->attributes->get('impersonator_id');
@@ -100,7 +100,7 @@ final class AuditContext
         }
 
         $opId = $request->header('X-Operation-Id') ?? $request->input('operation_id');
-        $this->operationId = $opId !== null && is_numeric($opId) ? (int) $opId : null;
+        $this->operationId = is_numeric($opId) ? (int) $opId : null;
 
         return $this;
     }
@@ -108,10 +108,10 @@ final class AuditContext
     /**
      * Configure context for an authenticated service token.
      */
-    public function forServiceToken(ServiceToken $token): static
+    public function forServiceToken(ServiceToken $token): AuditContext
     {
         $this->actorType = 'system';
-        $this->actorId = (int) $token->id;
+        $this->actorId = $token->id;
         $this->actorLabel = 'service_token:'.$token->name;
         $this->impersonatorId = null;
 
@@ -121,7 +121,7 @@ final class AuditContext
     /**
      * Configure context for automated system actions.
      */
-    public function forSystem(): static
+    public function forSystem(): AuditContext
     {
         $this->actorType = 'system';
         $this->actorId = null;
@@ -163,7 +163,7 @@ final class AuditContext
      *
      * @param  array<string, mixed>  $payload
      */
-    public function fromPayload(array $payload, bool $isJob = false): static
+    public function fromPayload(array $payload, bool $isJob = false): AuditContext
     {
         $this->requestId = isset($payload['request_id']) ? Cast::string($payload['request_id']) : Str::uuid()->toString();
         $this->ip = isset($payload['ip']) ? Cast::stringOrNull($payload['ip']) : null;
@@ -191,7 +191,7 @@ final class AuditContext
         return $this->requestId;
     }
 
-    public function setRequestId(?string $requestId): static
+    public function setRequestId(?string $requestId): AuditContext
     {
         $this->requestId = $requestId;
 
@@ -203,7 +203,7 @@ final class AuditContext
         return $this->ip;
     }
 
-    public function setIp(?string $ip): static
+    public function setIp(?string $ip): AuditContext
     {
         $this->ip = $ip;
 
@@ -215,7 +215,7 @@ final class AuditContext
         return $this->userAgent;
     }
 
-    public function setUserAgent(?string $userAgent): static
+    public function setUserAgent(?string $userAgent): AuditContext
     {
         $this->userAgent = $userAgent !== null && $userAgent !== '' ? mb_substr($userAgent, 0, 255) : null;
 
@@ -227,7 +227,7 @@ final class AuditContext
         return $this->actorType;
     }
 
-    public function setActorType(string $actorType): static
+    public function setActorType(string $actorType): AuditContext
     {
         $this->actorType = $actorType;
 
@@ -245,7 +245,7 @@ final class AuditContext
         return Cast::intOrNull($id);
     }
 
-    public function setActorId(?int $actorId): static
+    public function setActorId(?int $actorId): AuditContext
     {
         $this->actorId = $actorId;
 
@@ -264,13 +264,13 @@ final class AuditContext
             $label = Cast::string($user->email ?? $user->name);
             $userId = Cast::string($user->getAuthIdentifier());
 
-            return $label !== '' ? $label : "User #{$userId}";
+            return $label !== '' ? $label : "User #$userId";
         }
 
         return null;
     }
 
-    public function setActorLabel(?string $actorLabel): static
+    public function setActorLabel(?string $actorLabel): AuditContext
     {
         $this->actorLabel = $actorLabel;
 
@@ -282,7 +282,7 @@ final class AuditContext
         return $this->impersonatorId;
     }
 
-    public function setImpersonatorId(?int $impersonatorId): static
+    public function setImpersonatorId(?int $impersonatorId): AuditContext
     {
         $this->impersonatorId = $impersonatorId;
 
@@ -294,7 +294,7 @@ final class AuditContext
         return $this->operationId;
     }
 
-    public function setOperationId(?int $operationId): static
+    public function setOperationId(?int $operationId): AuditContext
     {
         $this->operationId = $operationId;
 

@@ -116,12 +116,12 @@ final class VirtualMachineController extends Controller
         if ($filter->search !== null) {
             $search = $filter->search;
             $query->where(function (Builder $q) use ($search): void {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('incus_project', 'like', "%{$search}%")
-                    ->orWhere('ipv4_address', 'like', "%{$search}%")
+                $q->where('name', 'like', "%$search%")
+                    ->orWhere('incus_project', 'like', "%$search%")
+                    ->orWhere('ipv4_address', 'like', "%$search%")
                     ->orWhereHas('user', function (Builder $uq) use ($search): void {
-                        $uq->where('name', 'like', "%{$search}%")
-                            ->orWhere('email', 'like', "%{$search}%");
+                        $uq->where('name', 'like', "%$search%")
+                            ->orWhere('email', 'like', "%$search%");
                     });
             });
         }
@@ -205,7 +205,7 @@ final class VirtualMachineController extends Controller
      * Retrieve details for a specific virtual machine.
      */
     #[Get('{virtualMachine}', name: 'vms.show')]
-    public function show(Request $request, VirtualMachine $virtualMachine): JsonResponse
+    public function show(VirtualMachine $virtualMachine): JsonResponse
     {
         Gate::authorize('view', $virtualMachine);
 

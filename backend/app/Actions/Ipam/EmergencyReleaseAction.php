@@ -23,6 +23,9 @@ final readonly class EmergencyReleaseAction
         private ?AuditLogger $auditLogger = null,
     ) {}
 
+    /**
+     * @throws \Throwable
+     */
     public function handle(IpAllocation $allocation, bool $forceDelete = false): void
     {
         DB::transaction(function () use ($allocation, $forceDelete): void {

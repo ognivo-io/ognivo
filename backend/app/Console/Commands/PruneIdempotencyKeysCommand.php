@@ -53,7 +53,7 @@ final class PruneIdempotencyKeysCommand extends Command
             $totalDeleted += $deleted;
         } while ($ids->count() === self::CHUNK_SIZE && $deleted > 0);
 
-        $this->info("Pruned {$totalDeleted} expired idempotency key record(s).");
+        $this->info("Pruned $totalDeleted expired idempotency key record(s).");
 
         return self::SUCCESS;
     }

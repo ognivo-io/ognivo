@@ -34,7 +34,7 @@ final readonly class CreatePoolAction
     ) {}
 
     /**
-     * @throws ValidationException
+     * @throws ValidationException|\Throwable
      */
     public function handle(CreateIpPoolDTO $dto): IpPool
     {

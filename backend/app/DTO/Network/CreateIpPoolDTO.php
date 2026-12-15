@@ -63,7 +63,7 @@ final readonly class CreateIpPoolDTO
             firstUsable: Cast::stringOrNull($data['first_usable'] ?? null),
             lastUsable: Cast::stringOrNull($data['last_usable'] ?? null),
             networkMode: NetworkMode::from(Cast::string($data['network_mode'] ?? NetworkMode::Routed->value, NetworkMode::Routed->value)),
-            parentInterface: Cast::string($data['parent_interface'] ?? '', ''),
+            parentInterface: Cast::string($data['parent_interface'] ?? ''),
             gateway: Cast::stringOrNull($data['gateway'] ?? null),
             dnsServers: $dnsServers,
             excludedIps: $excludedIps,

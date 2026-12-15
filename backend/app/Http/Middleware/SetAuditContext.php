@@ -10,10 +10,10 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-final class SetAuditContext
+final readonly class SetAuditContext
 {
     public function __construct(
-        private readonly AuditContext $auditContext,
+        private AuditContext $auditContext,
     ) {}
 
     /**

@@ -57,6 +57,7 @@ final class AdminImageController extends Controller
 
     /**
      * List all images in allowlist catalog with keyset cursor pagination and optional filtering.
+     * @throws JsonException
      */
     #[Get('admin/images', name: 'admin.images.index', middleware: ['auth:sanctum', 'active', 'admin'])]
     public function index(Request $request): JsonResponse
@@ -90,8 +91,6 @@ final class AdminImageController extends Controller
                     }
                     if (! is_array($decoded) || ! isset($decoded['id']) || ! is_numeric($decoded['id']) || (int) $decoded['id'] <= 0) {
                         $fail('The cursor is invalid.');
-
-                        return;
                     }
                 },
             ],
@@ -108,9 +107,9 @@ final class AdminImageController extends Controller
         if ($filter->search !== null) {
             $escaped = addcslashes($filter->search, '%_\\');
             $catalogQuery->where(function (Builder $q) use ($escaped): void {
-                $q->where('images.name', 'like', "%{$escaped}%")
-                    ->orWhere('images.alias', 'like', "%{$escaped}%")
-                    ->orWhere('images.source', 'like', "%{$escaped}%");
+                $q->where('images.name', 'like', "%$escaped%")
+                    ->orWhere('images.alias', 'like', "%$escaped%")
+                    ->orWhere('images.source', 'like', "%$escaped%");
             });
         }
 
@@ -247,6 +246,7 @@ final class AdminImageController extends Controller
 
     /**
      * Create a new approved image allowlist entry and link compute nodes.
+     * @throws \Throwable
      */
     #[Post('admin/images', name: 'admin.images.store', middleware: ['auth:sanctum', 'active', 'admin'])]
     public function store(CreateImageRequest $request, RemoteImageValidatorService $validator): JsonResponse
@@ -408,7 +408,7 @@ final class AdminImageController extends Controller
         $activeVmsCount = $image->virtualMachines()->whereNotIn('status', ['deleted'])->count();
         if ($activeVmsCount > 0) {
             throw ValidationException::withMessages([
-                'image' => ["Cannot delete image '{$image->alias}' because it is currently used by {$activeVmsCount} active virtual machine(s)."],
+                'image' => ["Cannot delete image '$image->alias' because it is currently used by $activeVmsCount active virtual machine(s)."],
             ]);
         }
 

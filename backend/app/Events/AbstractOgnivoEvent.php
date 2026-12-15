@@ -33,7 +33,8 @@ abstract class AbstractOgnivoEvent implements OgnivoEventInterface, ShouldDispat
     public readonly ?array $actor;
 
     /**
-     * @param  array{type: string, id: string|null, label: string|null}|null  $actor
+     * @param array{type: string, id: string|null, label: string|null}|null $actor
+     * @throws \DateMalformedStringException
      */
     public function __construct(
         ?DateTimeImmutable $occurredAt = null,
@@ -105,7 +106,7 @@ abstract class AbstractOgnivoEvent implements OgnivoEventInterface, ShouldDispat
                     return [
                         'type' => 'user',
                         'id' => $id !== '' ? $id : null,
-                        'label' => $label !== '' ? $label : ($id !== '' ? "User #{$id}" : null),
+                        'label' => $label !== '' ? $label : ($id !== '' ? "User #$id" : null),
                     ];
                 }
             }

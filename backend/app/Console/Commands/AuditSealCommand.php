@@ -88,7 +88,7 @@ final class AuditSealCommand extends Command
             'archived' => false,
         ]);
 
-        $this->info("Sealed block [{$fromId}..{$toId}] with key {$keyId} (hash: ".substr($hash, 0, 12).'...).');
+        $this->info("Sealed block [$fromId..$toId] with key $keyId (hash: ".substr($hash, 0, 12).'...).');
 
         return self::SUCCESS;
     }

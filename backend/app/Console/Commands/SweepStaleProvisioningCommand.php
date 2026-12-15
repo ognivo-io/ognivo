@@ -52,7 +52,7 @@ final class SweepStaleProvisioningCommand extends Command
         $sweptCount = 0;
 
         foreach ($staleVms as $vm) {
-            $lock = Cache::lock("vm:{$vm->id}", 30);
+            $lock = Cache::lock("vm:$vm->id", 30);
 
             if (! $lock->get()) {
                 $this->line(sprintf('Skipping VM #%d (%s): lock is held by another process.', $vm->id, $vm->name));

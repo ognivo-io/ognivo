@@ -319,7 +319,7 @@ final class AdminVpsPlanChangeController extends Controller
         $isSqlite = $connection instanceof Connection && $connection->getDriverName() === 'sqlite';
 
         if ($isSqlite) {
-            $sql = "{$column} LIKE ? ESCAPE '\\'";
+            $sql = "$column LIKE ? ESCAPE '\\'";
             if ($booleanOr) {
                 $query->orWhereRaw($sql, [$pattern]);
             } else {

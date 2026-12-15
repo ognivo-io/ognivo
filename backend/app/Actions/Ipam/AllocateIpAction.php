@@ -40,7 +40,7 @@ final readonly class AllocateIpAction
     ) {}
 
     /**
-     * @throws IpPoolExhaustedException
+     * @throws IpPoolExhaustedException|\Throwable
      */
     public function handle(IpPool $pool, VirtualMachine $vm, User $user, ?string $mac = null): IpAllocation
     {

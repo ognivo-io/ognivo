@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Services\Extension\ExtensionMetadata;
 use App\Services\Extension\ExtensionRegistry;
+use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Http\JsonResponse;
 use Spatie\RouteAttributes\Attributes\Get;
 use Spatie\RouteAttributes\Attributes\Where;
@@ -22,6 +23,7 @@ final class ExtensionController extends Controller
 
     /**
      * List all discovered extensions and their core compatibility status.
+     * @throws BindingResolutionException
      */
     #[Get('extensions', name: 'extensions.index', middleware: ['auth:sanctum', 'active', 'admin'])]
     public function index(): JsonResponse
@@ -36,6 +38,7 @@ final class ExtensionController extends Controller
 
     /**
      * Inspect detailed metadata for a single discovered extension by name.
+     * @throws BindingResolutionException
      */
     #[Get('extensions/{name}', name: 'extensions.show', middleware: ['auth:sanctum', 'active', 'admin'])]
     #[Where('name', '.*')]
@@ -65,6 +68,7 @@ final class ExtensionController extends Controller
      *     event_subscribers: list<string>,
      *     compatible: bool,
      * }
+     * @throws BindingResolutionException
      */
     private function serializeExtension(ExtensionMetadata $extension): array
     {

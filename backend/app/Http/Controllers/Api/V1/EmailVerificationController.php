@@ -14,6 +14,7 @@ use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Spatie\ModelStates\Exceptions\CouldNotPerformTransition;
 use Spatie\RouteAttributes\Attributes\Get;
 use Spatie\RouteAttributes\Attributes\Post;
 
@@ -24,6 +25,7 @@ final class EmailVerificationController extends Controller
 {
     /**
      * Verify email address using cryptographic HMAC signature payload (POST from frontend).
+     * @throws CouldNotPerformTransition
      */
     #[Post('email/verify', name: 'auth.verify_email', middleware: ['throttle:10,1'])]
     public function verify(Request $request): JsonResponse
@@ -49,7 +51,7 @@ final class EmailVerificationController extends Controller
         }
 
         $appKey = Cast::string(config('app.key'));
-        $expectedSignature = hash_hmac('sha256', "verify:{$id}:{$hash}:{$expires}", $appKey);
+        $expectedSignature = hash_hmac('sha256', "verify:$id:$hash:$expires", $appKey);
 
         if (! hash_equals($expectedSignature, $signature)) {
             return response()->json([
@@ -95,6 +97,7 @@ final class EmailVerificationController extends Controller
 
     /**
      * Fallback verification via direct GET link in email or external client.
+     * @throws CouldNotPerformTransition
      */
     #[Get('email/verify/{id}/{hash}', name: 'verification.verify', middleware: ['throttle:10,1'])]
     public function verifyViaGet(Request $request, int $id, string $hash): JsonResponse|RedirectResponse
@@ -116,7 +119,7 @@ final class EmailVerificationController extends Controller
         }
 
         $appKey = Cast::string(config('app.key'));
-        $expectedSignature = hash_hmac('sha256', "verify:{$id}:{$hash}:{$expires}", $appKey);
+        $expectedSignature = hash_hmac('sha256', "verify:$id:$hash:$expires", $appKey);
 
         if (! hash_equals($expectedSignature, $signature)) {
             if ($request->wantsJson()) {
@@ -201,6 +204,7 @@ final class EmailVerificationController extends Controller
 
     /**
      * Mark email as verified and activate a pending user account.
+     * @throws CouldNotPerformTransition
      */
     private function completeVerification(User $user): void
     {

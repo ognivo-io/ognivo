@@ -20,11 +20,11 @@ use Illuminate\Pipeline\Pipeline;
  * Orchestrates instance provisioning through the pre-lock validation pipeline
  * followed by atomic quota reservation, persistence, IP allocation, and job dispatch.
  */
-final class ProvisionInstanceAction
+final readonly class ProvisionInstanceAction
 {
     public function __construct(
-        private readonly Pipeline $pipeline,
-        private readonly ReserveAndPersistInstanceAction $reserveAndPersist,
+        private Pipeline $pipeline,
+        private ReserveAndPersistInstanceAction $reserveAndPersist,
     ) {}
 
     public function handle(User $user, CreateVmDTO $dto): ProvisionedInstance

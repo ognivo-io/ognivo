@@ -38,7 +38,7 @@ final class AuditController extends Controller
 
         $query = $this->auditQueryService->buildQuery(
             filters: $dto,
-            forcedTenantUserId: (int) $user->id,
+            forcedTenantUserId: $user->id,
             forcedVisibility: 'tenant',
         );
 

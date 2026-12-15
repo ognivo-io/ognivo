@@ -62,7 +62,6 @@ final class ImpersonationController extends Controller
             outcome: AuditOutcome::Success,
             subject: $user,
             tenantUserId: $user->id,
-            impersonatorId: $impersonatorId,
             visibility: 'tenant',
             context: [
                 'impersonator_id' => $impersonatorId,
@@ -72,6 +71,7 @@ final class ImpersonationController extends Controller
             pii: [
                 'user_email' => $user->email,
             ],
+            impersonatorId: $impersonatorId,
         ));
 
         Auth::guard('web')->login($impersonator);

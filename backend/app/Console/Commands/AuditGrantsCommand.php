@@ -49,15 +49,15 @@ final class AuditGrantsCommand extends Command
         $mainUser = ($configuredMysqlUser === '' || $configuredMysqlUser === 'root') ? 'ognivo_user' : $configuredMysqlUser;
         $strictGrants = Cast::bool(config('audit.strict_grants', false));
 
-        $this->info("Applying audit grants on schema [{$dbName}] via migration connection...");
+        $this->info("Applying audit grants on schema [$dbName] via migration connection...");
 
         // 1. Ensure users exist
         try {
             if ($auditWriterPassword !== '') {
-                $connection->statement("CREATE USER IF NOT EXISTS '{$auditWriter}'@'%' IDENTIFIED BY '{$auditWriterPassword}'");
+                $connection->statement("CREATE USER IF NOT EXISTS '$auditWriter'@'%' IDENTIFIED BY '$auditWriterPassword'");
             }
             if ($auditMaintPassword !== '') {
-                $connection->statement("CREATE USER IF NOT EXISTS '{$auditMaint}'@'%' IDENTIFIED BY '{$auditMaintPassword}'");
+                $connection->statement("CREATE USER IF NOT EXISTS '$auditMaint'@'%' IDENTIFIED BY '$auditMaintPassword'");
             }
         } catch (Throwable $e) {
             $this->comment('User creation note: '.$e->getMessage());
@@ -71,30 +71,30 @@ final class AuditGrantsCommand extends Command
                 $exists = true; // Cannot inspect mysql.user; let GRANT report the real error
             }
             if (! $exists) {
-                $this->error("MySQL user '{$user}' does not exist. Set {$passwordEnv} so audit:grants can create it, or create it manually (see docker/mysql-init/01-create-users.sh).");
+                $this->error("MySQL user '$user' does not exist. Set $passwordEnv so audit:grants can create it, or create it manually (see docker/mysql-init/01-create-users.sh).");
 
                 return Command::FAILURE;
             }
         }
 
         // 2. Grant table-level permissions to audit_writer (INSERT, SELECT on audit_logs and audit_seals)
-        $connection->statement("GRANT SELECT, INSERT ON `{$dbName}`.`audit_logs` TO '{$auditWriter}'@'%'");
-        $connection->statement("GRANT SELECT, INSERT ON `{$dbName}`.`audit_seals` TO '{$auditWriter}'@'%'");
-        $this->info("Granted SELECT, INSERT on audit tables to [{$auditWriter}].");
+        $connection->statement("GRANT SELECT, INSERT ON `$dbName`.`audit_logs` TO '$auditWriter'@'%'");
+        $connection->statement("GRANT SELECT, INSERT ON `$dbName`.`audit_seals` TO '$auditWriter'@'%'");
+        $this->info("Granted SELECT, INSERT on audit tables to [$auditWriter].");
 
         // 3. Grant table-level permissions to audit_maintenance (SELECT, UPDATE, DELETE on audit_logs; SELECT, UPDATE on audit_seals)
-        $connection->statement("GRANT SELECT, UPDATE, DELETE ON `{$dbName}`.`audit_logs` TO '{$auditMaint}'@'%'");
-        $connection->statement("GRANT SELECT, UPDATE ON `{$dbName}`.`audit_seals` TO '{$auditMaint}'@'%'");
-        $this->info("Granted maintenance permissions on audit tables to [{$auditMaint}].");
+        $connection->statement("GRANT SELECT, UPDATE, DELETE ON `$dbName`.`audit_logs` TO '$auditMaint'@'%'");
+        $connection->statement("GRANT SELECT, UPDATE ON `$dbName`.`audit_seals` TO '$auditMaint'@'%'");
+        $this->info("Granted maintenance permissions on audit tables to [$auditMaint].");
 
         // 4. In strict mode, enforce main user isolation (only SELECT, INSERT on audit tables; no UPDATE or DELETE)
         if ($strictGrants) {
-            $this->info("Enforcing strict mode (AUDIT_STRICT_GRANTS=true) for main user [{$mainUser}]...");
+            $this->info("Enforcing strict mode (AUDIT_STRICT_GRANTS=true) for main user [$mainUser]...");
 
             $hosts = ['%'];
             try {
                 /** @var array<int, object> $userHosts */
-                $userHosts = $connection->select("SELECT DISTINCT Host FROM mysql.user WHERE User = '{$mainUser}'");
+                $userHosts = $connection->select("SELECT DISTINCT Host FROM mysql.user WHERE User = '$mainUser'");
                 if (! empty($userHosts)) {
                     $hosts = [];
                     foreach ($userHosts as $r) {
@@ -112,7 +112,7 @@ final class AuditGrantsCommand extends Command
 
             // Retrieve all tables in the database
             /** @var array<int, object> $tablesResult */
-            $tablesResult = $connection->select("SHOW TABLES FROM `{$dbName}`");
+            $tablesResult = $connection->select("SHOW TABLES FROM `$dbName`");
             $tables = [];
             foreach ($tablesResult as $row) {
                 $rowArray = array_values((array) $row);
@@ -125,13 +125,13 @@ final class AuditGrantsCommand extends Command
                 try {
                     // Check if user has database-level ALL PRIVILEGES (accounting for MySQL underscore wildcard escaping)
                     /** @var array<int, object> $grants */
-                    $grants = $connection->select("SHOW GRANTS FOR '{$mainUser}'@'{$host}'");
+                    $grants = $connection->select("SHOW GRANTS FOR '$mainUser'@'$host'");
                     $escapedDb = addcslashes($dbName, '_%');
                     $hasDbLevelGrant = false;
                     foreach ($grants as $g) {
                         $grantArr = array_values((array) $g);
                         $grantStr = isset($grantArr[0]) ? Cast::string($grantArr[0]) : '';
-                        if (str_contains($grantStr, "ON `{$dbName}`.*") || str_contains($grantStr, "ON `{$escapedDb}`.*")) {
+                        if (str_contains($grantStr, "ON `$dbName`.*") || str_contains($grantStr, "ON `$escapedDb`.*")) {
                             $hasDbLevelGrant = true;
                             break;
                         }
@@ -139,18 +139,18 @@ final class AuditGrantsCommand extends Command
 
                     if ($hasDbLevelGrant) {
                         try {
-                            $connection->statement("REVOKE ALL PRIVILEGES ON `{$dbName}`.* FROM '{$mainUser}'@'{$host}'");
+                            $connection->statement("REVOKE ALL PRIVILEGES ON `$dbName`.* FROM '$mainUser'@'$host'");
                         } catch (Throwable) {
                         }
                         try {
-                            $connection->statement("REVOKE ALL PRIVILEGES ON `{$escapedDb}`.* FROM '{$mainUser}'@'{$host}'");
+                            $connection->statement("REVOKE ALL PRIVILEGES ON `$escapedDb`.* FROM '$mainUser'@'$host'");
                         } catch (Throwable) {
                         }
 
                         // Re-grant all privileges on non-audit tables
                         foreach ($tables as $table) {
                             if ($table !== 'audit_logs' && $table !== 'audit_seals') {
-                                $connection->statement("GRANT ALL PRIVILEGES ON `{$dbName}`.`{$table}` TO '{$mainUser}'@'{$host}'");
+                                $connection->statement("GRANT ALL PRIVILEGES ON `$dbName`.`$table` TO '$mainUser'@'$host'");
                             }
                         }
                     } else {
@@ -158,7 +158,7 @@ final class AuditGrantsCommand extends Command
                         foreach ($tables as $table) {
                             if ($table !== 'audit_logs' && $table !== 'audit_seals') {
                                 try {
-                                    $connection->statement("GRANT ALL PRIVILEGES ON `{$dbName}`.`{$table}` TO '{$mainUser}'@'{$host}'");
+                                    $connection->statement("GRANT ALL PRIVILEGES ON `$dbName`.`$table` TO '$mainUser'@'$host'");
                                 } catch (Throwable) {
                                     // Ignore if already granted
                                 }
@@ -169,19 +169,19 @@ final class AuditGrantsCommand extends Command
                     // Revoke UPDATE, DELETE on audit tables and ensure SELECT, INSERT only
                     foreach (['audit_logs', 'audit_seals'] as $auditTable) {
                         try {
-                            $connection->statement("REVOKE UPDATE, DELETE ON `{$dbName}`.`{$auditTable}` FROM '{$mainUser}'@'{$host}'");
+                            $connection->statement("REVOKE UPDATE, DELETE ON `$dbName`.`$auditTable` FROM '$mainUser'@'$host'");
                         } catch (Throwable) {
                             // Ignore if grant was not explicitly present
                         }
-                        $connection->statement("GRANT SELECT, INSERT ON `{$dbName}`.`{$auditTable}` TO '{$mainUser}'@'{$host}'");
+                        $connection->statement("GRANT SELECT, INSERT ON `$dbName`.`$auditTable` TO '$mainUser'@'$host'");
                     }
                 } catch (Throwable $e) {
-                    $this->warn("Could not adjust grants for '{$mainUser}'@'{$host}': ".$e->getMessage());
+                    $this->warn("Could not adjust grants for '$mainUser'@'$host': ".$e->getMessage());
                 }
             }
             $this->info('Strict mode grants configured: main user cannot UPDATE or DELETE audit tables.');
         } else {
-            $this->info("Strict mode is disabled (AUDIT_STRICT_GRANTS=false): main user [{$mainUser}] retains standard privileges.");
+            $this->info("Strict mode is disabled (AUDIT_STRICT_GRANTS=false): main user [$mainUser] retains standard privileges.");
         }
 
         try {
