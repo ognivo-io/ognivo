@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [1.0.0-alpha.2] - 2026-12-15
+## [1.0.0-alpha.2] - 2026-12-16
 
 > **Pre-Release & Upgrade Notice (Alpha):**
 > `1.0.0-alpha.2` introduces breaking changes to API routing, browser authentication, WebSocket console tickets, and environment configuration.
