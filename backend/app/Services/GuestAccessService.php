@@ -9,6 +9,7 @@ use App\Exceptions\GuestAccessException;
 use App\Models\Image;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
+use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\Services\Hypervisor\HypervisorGateway;
 use App\Support\Cast;
 use App\ValueObjects\Hypervisor\SshInstallSpec;
@@ -261,12 +262,14 @@ final class GuestAccessService
     }
 
     /**
-     * Wait for guest `cloud-init status --wait` completion, applying Decision SC-4 exit-code-2 handling.
+     * Wait for guest `cloud-init status --wait` completion, verifying `/run/cloud-init/result.json` on exit code 2.
      *
      * @throws GuestAccessException
      */
-    public function waitCloudInit(VirtualMachine $vm, int $timeoutSeconds = 180, ?string $user = null): void
+    public function waitCloudInit(VirtualMachine $vm, int $timeoutSeconds = 180): void
     {
+        $this->unblockEarlyBootNetworkd($vm);
+
         $timeout = max(1, $timeoutSeconds);
         $result = null;
 
@@ -294,21 +297,63 @@ final class GuestAccessService
         }
 
         if ($result->exitCode === 2 && str_contains($result->stdout, 'status: done')) {
-            $resolvedUser = $this->resolveDefaultUser($vm, $user);
-            if ($resolvedUser === null) {
-                throw GuestAccessException::cloudInitFailed();
-            }
+            // /run/cloud-init/result.json is a symlink to /var/lib/cloud/data/result.json; the Incus files API
+            // returns the link target text instead of following it, so read the real file first.
+            $resultFile = $this->gateway->readFile($vm, '/var/lib/cloud/data/result.json')
+                ?? $this->gateway->readFile($vm, '/run/cloud-init/result.json');
+            if ($resultFile !== null) {
+                $decoded = json_decode($resultFile->content, true);
+                if (
+                    is_array($decoded)
+                    && isset($decoded['v1'])
+                    && is_array($decoded['v1'])
+                    && array_key_exists('errors', $decoded['v1'])
+                    && is_array($decoded['v1']['errors'])
+                ) {
+                    if ($decoded['v1']['errors'] === []) {
+                        return;
+                    }
 
-            try {
-                $this->resolveHome($vm, $resolvedUser);
-
-                return;
-            } catch (GuestAccessException) {
-                throw GuestAccessException::cloudInitFailed();
+                    throw GuestAccessException::cloudInitFailed();
+                }
             }
         }
 
         throw GuestAccessException::cloudInitFailed();
+    }
+
+    /**
+     * Best-effort early-boot patch for systemd-networkd so cloud-init.service does not block
+     * 120s on systemd-networkd-wait-online when a /32 or /128 route lacks GatewayOnLink=yes.
+     */
+    private function unblockEarlyBootNetworkd(VirtualMachine $vm): void
+    {
+        if ($vm->ipv4_address === null && $vm->ipv6_address === null) {
+            return;
+        }
+
+        $adapter = (new GuestOsResolver)->resolve($vm->os_image);
+        if ($adapter->family() === 'bsd') {
+            return;
+        }
+
+        $iface = $adapter->primaryInterfaceName($vm->instance_type);
+        $safeIface = preg_match('/^[a-zA-Z0-9_.-]+$/', $iface) === 1 ? $iface : 'eth0';
+        $script = implode('; ', [
+            sprintf('CI="/etc/systemd/network/10-cloud-init-%s.network"', $safeIface),
+            sprintf('OG="/etc/systemd/network/05-ognivo-%s.network"', $safeIface),
+            'if [ -f "$CI" ] && [ ! -f "$OG" ] && grep -q "^Gateway=" "$CI" 2>/dev/null && ! grep -q "^GatewayOnLink=" "$CI" 2>/dev/null; then '
+            .'T=$(mktemp) && awk \'/^\\[Route\\]/{r=1;o=0;print;next} /^\\[/{r=0;print;next} r&&/^GatewayOnLink=/{o=1;print;next} r&&/^Gateway=/{print;if(!o)print "GatewayOnLink=yes";next} {print}\' "$CI" > "$T" '
+            .'&& mv "$T" "$OG" && chmod 0644 "$OG" '
+            .'&& (id systemd-network >/dev/null 2>&1 && chown systemd-network:systemd-network "$OG" || true) '
+            .sprintf('&& (networkctl reload >/dev/null 2>&1 || true) && (networkctl reconfigure %s >/dev/null 2>&1 || true); fi', $safeIface),
+        ]);
+
+        try {
+            $this->gateway->execInstance($vm, ['/bin/sh', '-c', $script], 10);
+        } catch (Throwable) {
+            // Non-fatal: vendor-data reconciler will still run once cloud-init completes.
+        }
     }
 
     /**
@@ -484,7 +529,9 @@ final class GuestAccessService
 
             $sudoersDropInPath = '/etc/sudoers.d/99-ognivo-access';
             $policy = $requirePassword
-                ? "{$trimmedUser} ALL=(ALL:ALL) ALL\n"
+                ? ($osAdapter?->family() === 'suse'
+                    ? "Defaults:{$trimmedUser} !targetpw, !rootpw, !runaspw\n{$trimmedUser} ALL=(ALL:ALL) ALL\n"
+                    : "{$trimmedUser} ALL=(ALL:ALL) ALL\n")
                 : "{$trimmedUser} ALL=(ALL) NOPASSWD:ALL\n";
 
             // 99-ognivo-access sorts after 90-cloud-init-users so it takes precedence cleanly.

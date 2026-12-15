@@ -424,55 +424,108 @@ final class GuestAccessServiceTest extends TestCase
         $this->assertSame([1, 2], $sleepDelays);
     }
 
-    public function test_wait_cloud_init_accepts_zero_and_sc4_exit_two_with_valid_user_and_rejects_exit_one(): void
+    public function test_wait_cloud_init_accepts_zero_and_exit_two_with_empty_errors_and_rejects_failures(): void
     {
+        $key = 'default/'.$this->vm->name;
+
         // Case 1: exit 0
         $this->driver->setExecHandler($this->vm, static fn (): ExecResult => new ExecResult(0, "status: done\n", ''));
-        $this->service->waitCloudInit($this->vm, 120, 'ubuntu');
+        $this->service->waitCloudInit($this->vm, 120);
 
-        // Case 2: SC-4 exit 2 + status: done + valid getent passwd
-        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
-            if (($command[0] ?? '') === 'cloud-init') {
-                return new ExecResult(2, "status: done\nextended_status: degraded done\n", '');
-            }
-
-            if (($command[0] ?? '') === 'getent' && ($command[2] ?? '') === 'ubuntu') {
-                return new ExecResult(0, "ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n", '');
-            }
-
-            return new ExecResult(1, '', '');
-        });
-        $this->service->waitCloudInit($this->vm, 120, 'ubuntu');
+        // Case 2: exit 2 + status: done + /run/cloud-init/result.json with empty v1.errors (e.g. schema warning)
+        $this->driver->writeFile($this->vm, '/var/lib/cloud/data/result.json', json_encode([
+            'v1' => [
+                'datasource' => 'DataSourceLXD',
+                'errors' => [],
+            ],
+        ], JSON_THROW_ON_ERROR), 0, 0, '0644');
+        $this->driver->setExecHandler($this->vm, static fn (): ExecResult => new ExecResult(2, "status: done\nextended_status: degraded done\n", ''));
+        $this->service->waitCloudInit($this->vm, 120);
 
         // Case 2b: exit 127 (cloud-init not installed in booted non-cloud variant) -> returns cleanly
         $this->driver->setExecHandler($this->vm, static fn (): ExecResult => new ExecResult(127, '', 'Command not found.'));
-        $this->service->waitCloudInit($this->vm, 120, 'debian');
+        $this->service->waitCloudInit($this->vm, 120);
 
         // Case 3: exit 1 -> cloud_init_failed
         $this->driver->setExecHandler($this->vm, static fn (): ExecResult => new ExecResult(1, "status: error\n", ''));
 
         try {
-            $this->service->waitCloudInit($this->vm, 120, 'ubuntu');
+            $this->service->waitCloudInit($this->vm, 120);
             $this->fail('Expected GuestAccessException for cloud-init exit 1.');
         } catch (GuestAccessException $e) {
             $this->assertSame(GuestAccessException::ERROR_CLOUD_INIT_FAILED, $e->errorCode);
         }
 
-        // Case 4: exit 2 with status: done but missing user -> cloud_init_failed
-        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command): ExecResult {
-            if (($command[0] ?? '') === 'cloud-init') {
-                return new ExecResult(2, "status: done\n", '');
-            }
-
-            return new ExecResult(2, '', '');
-        });
+        // Case 4: exit 2 with status: done and non-empty v1.errors -> cloud_init_failed
+        $this->driver->writeFile($this->vm, '/var/lib/cloud/data/result.json', json_encode([
+            'v1' => [
+                'datasource' => 'DataSourceLXD',
+                'errors' => ['cc_scripts_user failed'],
+            ],
+        ], JSON_THROW_ON_ERROR), 0, 0, '0644');
+        $this->driver->setExecHandler($this->vm, static fn (): ExecResult => new ExecResult(2, "status: done\nextended_status: degraded done\n", ''));
 
         try {
-            $this->service->waitCloudInit($this->vm, 120, 'missinguser');
-            $this->fail('Expected GuestAccessException for exit 2 without valid user.');
+            $this->service->waitCloudInit($this->vm, 120);
+            $this->fail('Expected GuestAccessException for exit 2 with module errors.');
         } catch (GuestAccessException $e) {
             $this->assertSame(GuestAccessException::ERROR_CLOUD_INIT_FAILED, $e->errorCode);
         }
+
+        // Case 5: exit 2 with status: done but missing result.json -> cloud_init_failed
+        unset($this->driver->files[$key]['/var/lib/cloud/data/result.json']);
+
+        try {
+            $this->service->waitCloudInit($this->vm, 120);
+            $this->fail('Expected GuestAccessException for exit 2 without result.json.');
+        } catch (GuestAccessException $e) {
+            $this->assertSame(GuestAccessException::ERROR_CLOUD_INIT_FAILED, $e->errorCode);
+        }
+    }
+
+    public function test_wait_cloud_init_runs_best_effort_early_networkd_unblock_for_linux_and_skips_bsd_or_unassigned(): void
+    {
+        $this->vm->os_image = 'fedora/43';
+        $this->vm->ipv4_address = '192.168.100.205';
+
+        $commands = [];
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command) use (&$commands): ExecResult {
+            $commands[] = $command;
+            if (($command[0] ?? '') === '/bin/sh') {
+                throw new RuntimeException('transient early exec error');
+            }
+
+            return new ExecResult(0, "status: done\n", '');
+        });
+
+        $this->service->waitCloudInit($this->vm, 120);
+        $this->assertCount(2, $commands);
+        $this->assertSame('/bin/sh', $commands[0][0]);
+        $this->assertStringContainsString('05-ognivo-eth0.network', $commands[0][2]);
+        $this->assertSame(['cloud-init', 'status', '--wait'], $commands[1]);
+
+        // BSD and VMs without IP addresses skip the early networkd unblock.
+        $bsdCommands = [];
+        $this->vm->os_image = 'freebsd/14.1';
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command) use (&$bsdCommands): ExecResult {
+            $bsdCommands[] = $command;
+
+            return new ExecResult(0, "status: done\n", '');
+        });
+        $this->service->waitCloudInit($this->vm, 120);
+        $this->assertSame([['cloud-init', 'status', '--wait']], $bsdCommands);
+
+        $noIpCommands = [];
+        $this->vm->os_image = 'opensuse/16.1';
+        $this->vm->ipv4_address = null;
+        $this->vm->ipv6_address = null;
+        $this->driver->setExecHandler($this->vm, static function (VirtualMachine $vm, array $command) use (&$noIpCommands): ExecResult {
+            $noIpCommands[] = $command;
+
+            return new ExecResult(0, "status: done\n", '');
+        });
+        $this->service->waitCloudInit($this->vm, 120);
+        $this->assertSame([['cloud-init', 'status', '--wait']], $noIpCommands);
     }
 
     public function test_ensure_user_exists_creates_missing_user_on_alpine_and_debian_and_is_idempotent(): void
@@ -630,6 +683,13 @@ final class GuestAccessServiceTest extends TestCase
         $this->service->configureSudoPolicy($this->vm, 'debian', false, $debian);
         $this->assertSame("debian ALL=(ALL) NOPASSWD:ALL\n", $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content);
         $this->assertSame(1, substr_count($this->driver->files[$key]['/etc/sudoers']->content, '#includedir /etc/sudoers.d'));
+
+        // SUSE with requirePassword: true disables Defaults targetpw for the managed user
+        $this->service->configureSudoPolicy($this->vm, 'opensuse', true, new \App\Services\Hypervisor\GuestOs\Adapters\SuseOsAdapter);
+        $this->assertSame(
+            "Defaults:opensuse !targetpw, !rootpw, !runaspw\nopensuse ALL=(ALL:ALL) ALL\n",
+            $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content,
+        );
 
         // visudo failure deletes drop-in and throws ssh_install_failed
         $commandsOnFail = [];
