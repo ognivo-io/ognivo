@@ -14,7 +14,7 @@ Ognivo provides an isolated, stateless REST API under `/api/v1/external/*` for e
 3. Assign only the required explicit [`TokenAbility`](#3-tokenability-scopes) scopes (wildcard `'*'` is rejected), set an appropriate per-token rate limit (`rate_limit_per_minute`, 10–6000 req/min), and optionally set an expiration date.
 4. Copy the generated `srv_<secret>` token from the one-time reveal modal immediately — it is stored as a SHA-256 hash and cannot be retrieved again.
 
-![Service Tokens and Outbound Webhooks](../assets/integrations-webhooks.png)
+![Service Tokens and Outbound Webhooks](../assets/integrations-webhooks.webp)
 
 ---
 

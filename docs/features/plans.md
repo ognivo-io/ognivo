@@ -15,7 +15,7 @@ Ognivo provides a versioned **VPS Plan Catalog** and an **Online Plan-Change** o
 - **Custom-to-Plan Assignment:** Existing instances provisioned with custom specs (`vps_plan_version_id = NULL`) can be assigned to any published plan version via an online plan change (`from_version_id = NULL`).
 - **Extension Hooks (`@experimental`):** External billing, approval, or UI integrations can participate via `VpsProvisioningAuthorizerInterface`, `VpsPlanChangeAuthorizerInterface`, domain events, and UI slots.
 
-![VPS Plans Catalog](../assets/vps-plans-catalog.png)
+![VPS Plans Catalog](../assets/vps-plans-catalog.webp)
 
 ---
 

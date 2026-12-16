@@ -282,7 +282,7 @@ Before putting an IP pool into production, administrators can trigger a prefligh
 
 Administrators can inspect address allocations via `GET /api/v1/admin/ip-pools/{ipPool}/addresses` and the **PoolDetailModal** in the Admin UI (**Networking & IPAM** — accessible via the Eye button, clickable pool name, or `Free: N` / capacity badge on any pool card).
 
-![IPAM Pool Address Inspector](../assets/ipam-pool-inspector.png)
+![IPAM Pool Address Inspector](../assets/ipam-pool-inspector.webp)
 
 ### Query Parameters & Filtering
 - **`state`:** Filters addresses by effective state:

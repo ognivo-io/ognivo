@@ -55,7 +55,7 @@ eyJjbGllbnRfbmFtZSI6InBhbmVsIiwiZmluZ2VycHJpbnQiOiI5YjkzNWY5...
 3. Enter the Node Name and paste the generated token into the **Trust Token** field. Hardware CPU, RAM, and storage capacity are auto-discovered from the hypervisor by default; optionally configure a manual capacity cap (`<=` physical hardware) or per-node **Overcommit Multipliers** (`cpu_overcommit`, `ram_overcommit`, `disk_overcommit`).
 4. Click **Connect with token**.
 
-![Compute Nodes Management](../assets/compute-nodes-mtls.png)
+![Compute Nodes Management](../assets/compute-nodes-mtls.webp)
 
 #### Backend Cryptographic Flow
 1. Decodes and validates the Base64 token structure (`client_name`, `fingerprint`, `addresses`, `secret`, `expires_at`).
