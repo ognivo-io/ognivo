@@ -46,7 +46,7 @@ final class LinuxNetworkReconcileScriptBuilder
                         ? trim($address->gateway)
                         : ($networkSpec->mode->isRouted() ? NetworkConstants::ROUTED_GUEST_GATEWAY : '');
                     $v4OnLink = ($networkSpec->mode->isRouted() || $address->onLink) && $gw4 !== '' ? '1' : '0';
-                } elseif ($address->family === 6) {
+                } else {
                     $v6Addr = $address->address;
                     $v6Prefix = (string) $address->prefix;
                     $gw6 = $address->gateway !== null && trim($address->gateway) !== ''

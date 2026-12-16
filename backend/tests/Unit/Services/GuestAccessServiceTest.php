@@ -16,6 +16,7 @@ use App\Services\GuestAccessService;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\GuestOs\Adapters\AlpineOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\DebianOsAdapter;
+use App\Services\Hypervisor\GuestOs\Adapters\SuseOsAdapter;
 use App\Services\Hypervisor\HypervisorGateway;
 use App\Services\Hypervisor\HypervisorManager;
 use App\ValueObjects\Hypervisor\ExecResult;
@@ -685,7 +686,7 @@ final class GuestAccessServiceTest extends TestCase
         $this->assertSame(1, substr_count($this->driver->files[$key]['/etc/sudoers']->content, '#includedir /etc/sudoers.d'));
 
         // SUSE with requirePassword: true disables Defaults targetpw for the managed user
-        $this->service->configureSudoPolicy($this->vm, 'opensuse', true, new \App\Services\Hypervisor\GuestOs\Adapters\SuseOsAdapter);
+        $this->service->configureSudoPolicy($this->vm, 'opensuse', true, new SuseOsAdapter);
         $this->assertSame(
             "Defaults:opensuse !targetpw, !rootpw, !runaspw\nopensuse ALL=(ALL:ALL) ALL\n",
             $this->driver->files[$key]['/etc/sudoers.d/99-ognivo-access']->content,

@@ -99,6 +99,7 @@ final class CloudConfigComposer
         }
 
         $userData = $tenantUserData;
+        $result = null;
 
         if ($isFallback) {
             $result = $this->applyFallbackConfig(
@@ -132,9 +133,9 @@ final class CloudConfigComposer
             hostname: $normalizedHostname,
             defaultUser: $normalizedDefaultUser,
             tenantData: $inspection['is_cloud_config'] ? $inspection['data'] : [],
-            userDataDefinesUsers: ($isFallback && isset($result['data']['users']))
+            userDataDefinesUsers: ($result !== null && isset($result['data']['users']))
                 || ($inspection['is_cloud_config'] && array_key_exists('users', $inspection['data']) && $inspection['data']['users'] !== null),
-            userDataDefinesDisableRoot: ($isFallback && array_key_exists('disable_root', $result['data']))
+            userDataDefinesDisableRoot: ($result !== null && array_key_exists('disable_root', $result['data']))
                 || ($inspection['is_cloud_config'] && array_key_exists('disable_root', $inspection['data'])),
         );
 
