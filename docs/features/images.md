@@ -103,7 +103,7 @@ When an instance is created, Ognivo sends Incus a source built from the catalog 
 
 The instance type is `container` or `virtual-machine`. In `1.0.0-alpha.2`, all guest instances (both containers and virtual machines) must use Linux images. Non-Linux guest operating systems (such as Windows and BSD) are scheduled for future releases.
 
-![Instance Provisioning Modal](../assets/provision-instance-modal.png)
+![Instance Provisioning Modal](../assets/provision-instance-modal.webp)
 
 ### 2.4 Guest OS Family Abstraction & Cloud-Init Adapters
 

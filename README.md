@@ -18,9 +18,9 @@ Ognivo lets you offer VPS-style hosting on your own **Incus** hypervisors. Custo
 
 | Dashboard Overview                                                                                                                 | Instance Provisioning & Access                                                                                                                                  | Compute Nodes & mTLS                                                                                                                                   | Dual-Stack IPAM Inspector                                                                                                                   |
 |:----------------------------------------------------------------------------------------------------------------------------------:|:---------------------------------------------------------------------------------------------------------------------------------------------------------------:|:------------------------------------------------------------------------------------------------------------------------------------------------------:|:-------------------------------------------------------------------------------------------------------------------------------------------:|
-| [<img src="docs/assets/dashboard-overview.png" width="210" alt="Ognivo Dashboard Overview" />](docs/assets/dashboard-overview.png) | [<img src="docs/assets/provision-instance-modal.png" width="210" alt="Ognivo Instance Provisioning and Guest Access" />](docs/assets/provision-instance-modal.png) | [<img src="docs/assets/compute-nodes-mtls.png" width="210" alt="Ognivo Compute Nodes and Capacity Overcommit" />](docs/assets/compute-nodes-mtls.png) | [<img src="docs/assets/ipam-pool-inspector.png" width="210" alt="Ognivo Dual-Stack IPAM Pool Inspector" />](docs/assets/ipam-pool-inspector.png) |
+| [<img src="docs/assets/dashboard-overview.webp" width="210" alt="Ognivo Dashboard Overview" />](docs/assets/dashboard-overview.webp) | [<img src="docs/assets/provision-instance-modal.webp" width="210" alt="Ognivo Instance Provisioning and Guest Access" />](docs/assets/provision-instance-modal.webp) | [<img src="docs/assets/compute-nodes-mtls.webp" width="210" alt="Ognivo Compute Nodes and Capacity Overcommit" />](docs/assets/compute-nodes-mtls.webp) | [<img src="docs/assets/ipam-pool-inspector.webp" width="210" alt="Ognivo Dual-Stack IPAM Pool Inspector" />](docs/assets/ipam-pool-inspector.webp) |
 | **Historical Instance Metrics**                                                                                                    | **VPS Plans & Online Upgrades**                                                                                                                                 | **Live Web Terminal**                                                                                                                                  | **External API & Webhooks**                                                                                                                 |
-| [<img src="docs/assets/instance-metrics.png" width="210" alt="Ognivo VictoriaMetrics Instance Telemetry" />](docs/assets/instance-metrics.png) | [<img src="docs/assets/vps-plans-catalog.png" width="210" alt="Ognivo Versioned VPS Plans Catalog" />](docs/assets/vps-plans-catalog.png)                       | [<img src="docs/assets/web-terminal-console.png" width="210" alt="Ognivo Live xterm.js Web Terminal" />](docs/assets/web-terminal-console.png)         | [<img src="docs/assets/integrations-webhooks.png" width="210" alt="Ognivo Service Tokens and Outbound Webhooks" />](docs/assets/integrations-webhooks.png) |
+| [<img src="docs/assets/instance-metrics.webp" width="210" alt="Ognivo VictoriaMetrics Instance Telemetry" />](docs/assets/instance-metrics.webp) | [<img src="docs/assets/vps-plans-catalog.webp" width="210" alt="Ognivo Versioned VPS Plans Catalog" />](docs/assets/vps-plans-catalog.webp)                       | [<img src="docs/assets/web-terminal-console.webp" width="210" alt="Ognivo Live xterm.js Web Terminal" />](docs/assets/web-terminal-console.webp)         | [<img src="docs/assets/snapshots.webp" width="210" alt="Ognivo Snapshots" />](docs/assets/snapshots.webp) |
 
 ## Contents
 
@@ -73,43 +73,43 @@ Administrators are blocked by panel policy from opening customer guest terminals
 
 ```mermaid
 flowchart TB
-  Browser["Browser<br/>(Next.js 16 / React 19 / Echo / xterm.js)"]
+    Browser["Browser<br/>(Next.js 16 / React 19 / Echo / xterm.js)"]
 
-  subgraph Docker["Docker network (app-network)"]
-    Nginx["Nginx reverse proxy<br/>(:80 / :443)"]
-    Frontend["Next.js 16 app server<br/>(:3000)"]
-    Backend["Laravel 13 API (PHP 8.5-FPM)<br/>(:9000)"]
-    Reverb["Laravel Reverb WS<br/>(:8080)"]
-    ConsoleProxy["Console proxy (Node.js)<br/>(:8085)"]
-    Workers["Background daemons<br/>(queue-worker, queue-worker-heavy, scheduler, incus-events)"]
-    MySQL[("MySQL 8.4 LTS<br/>(app and audit grants)")]
-    Redis[("Redis 7<br/>(queues [high, metrics, default, heavy], locks, terminal tickets)")]
-  end
+    subgraph Docker["Docker network (app-network)"]
+        Nginx["Nginx reverse proxy<br/>(:80 / :443)"]
+        Frontend["Next.js 16 app server<br/>(:3000)"]
+        Backend["Laravel 13 API (PHP 8.5-FPM)<br/>(:9000)"]
+        Reverb["Laravel Reverb WS<br/>(:8080)"]
+        ConsoleProxy["Console proxy (Node.js)<br/>(:8085)"]
+        Workers["Background daemons<br/>(queue-worker, queue-worker-heavy, scheduler, incus-events)"]
+        MySQL[("MySQL 8.4 LTS<br/>(app and audit grants)")]
+        Redis[("Redis 7<br/>(queues [high, metrics, default, heavy], locks, terminal tickets)")]
+    end
 
-  subgraph MetricsNet["Isolated Docker network (metrics-network, internal)"]
-    VictoriaMetrics[("VictoriaMetrics<br/>(single-node TSDB :8428)")]
-  end
+    subgraph MetricsNet["Isolated Docker network (metrics-network, internal)"]
+        VictoriaMetrics[("VictoriaMetrics<br/>(single-node TSDB :8428)")]
+    end
 
-  Incus["Incus / LXD hypervisor<br/>(mTLS REST and WSS API :8443)"]
+    Incus["Incus / LXD hypervisor<br/>(mTLS REST and WSS API :8443)"]
 
-  Browser -->|"HTTPS / HTTP"| Nginx
-  Nginx -->|"/"| Frontend
-  Nginx -->|"/api/v1, /sanctum, /docs"| Backend
-  Nginx -->|"/app/{key} (WSS)"| Reverb
-  Nginx -->|"/console (WSS)"| ConsoleProxy
+    Browser -->|"HTTPS / HTTP"| Nginx
+    Nginx -->|"/"| Frontend
+    Nginx -->|"/api/v1, /sanctum, /docs"| Backend
+    Nginx -->|"/app/{key} (WSS)"| Reverb
+    Nginx -->|"/console (WSS)"| ConsoleProxy
 
-  Backend --> MySQL
-  Backend --> Redis
-  Backend -->|"MetricsQL + Basic Auth"| VictoriaMetrics
-  Backend -->|"Broadcast events"| Reverb
-  Workers --> MySQL
-  Workers --> Redis
-  Workers -->|"Prometheus import + Basic Auth"| VictoriaMetrics
+    Backend --> MySQL
+    Backend --> Redis
+    Backend -->|"MetricsQL + Basic Auth"| VictoriaMetrics
+    Backend -->|"Broadcast events"| Reverb
+    Workers --> MySQL
+    Workers --> Redis
+    Workers -->|"Prometheus import + Basic Auth"| VictoriaMetrics
 
-  ConsoleProxy -->|"Atomic GETDEL ticket"| Redis
-  Backend -->|"mTLS REST (:8443)"| Incus
-  Workers -->|"mTLS REST / events (:8443)"| Incus
-  ConsoleProxy -->|"WSS (secret + SPKI pinning :8443)"| Incus
+    ConsoleProxy -->|"Atomic GETDEL ticket"| Redis
+    Backend -->|"mTLS REST (:8443)"| Incus
+    Workers -->|"mTLS REST / events (:8443)"| Incus
+    ConsoleProxy -->|"WSS (secret + SPKI pinning :8443)"| Incus
 ```
 
 Full walkthrough: [System Architecture](docs/architecture/overview.md).
@@ -376,3 +376,4 @@ Contributions are welcome, including translations (the UI is available in Englis
 ## License
 
 Distributed under the [MIT License](LICENSE). Release history: [`CHANGELOG.md`](CHANGELOG.md).
+
