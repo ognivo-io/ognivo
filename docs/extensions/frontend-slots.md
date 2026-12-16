@@ -2,6 +2,10 @@
 
 Ognivo's Next.js frontend provides three client-side extension registries under `frontend/src/lib/` so extensions can inject React components, sidebar navigation entries, custom brand logos, and CSS design tokens without editing core UI components.
 
+> [!NOTE]
+> **Status: Experimental (`@experimental`)**  
+> Frontend extension registries, slots, navigation items, and theme tokens are experimental and may evolve in minor `1.x` releases.
+
 ---
 
 ## Slot Registry (`slotRegistry.ts`)
@@ -10,15 +14,15 @@ Module: `frontend/src/lib/registry/slotRegistry.ts`
 
 ### Available Slot IDs
 
-`SlotId` defines five standard extension points plus two `@experimental` VPS plan slots (while accepting custom string IDs for extension-to-extension composition):
+`SlotId` defines seven `@experimental` extension points (while accepting custom string IDs for extension-to-extension composition):
 
 | Slot ID | Status | Intended Surface | Notes |
 | --- | --- | --- | --- |
-| `instance.detail.tabs` | Stable | Tabs inside `VmDetailsModal` | Bridged into `vmRegistry.ts` (`getVmTabs`). Supports `metadata.label`, `metadata.icon`, `metadata.badge`, and `metadata.visible`. |
-| `instance.detail.actions` | Stable | Action buttons inside `VmDetailsModal` | Bridged into `vmRegistry.ts` (`getVmActions`). Supports `metadata.label`, `metadata.icon`, `metadata.variant`, `metadata.disabled`, `metadata.visible`, and `metadata.onClick`. |
-| `settings.sections` | Stable | Additional sections in platform settings | Standard `SlotId` reserved for settings UI panels. |
-| `dashboard.widgets` | Stable | Panels above the main dashboard workspace | Rendered directly in `DashboardShell.tsx` above page `{children}`. |
-| `login.providers` | Stable | Alternative authentication options on login | Standard `SlotId` reserved for external sign-in providers. |
+| `instance.detail.tabs` | `@experimental` | Tabs inside `VmDetailsModal` | Bridged into `vmRegistry.ts` (`getVmTabs`). Supports `metadata.label`, `metadata.icon`, `metadata.badge`, and `metadata.visible`. |
+| `instance.detail.actions` | `@experimental` | Action buttons inside `VmDetailsModal` | Bridged into `vmRegistry.ts` (`getVmActions`). Supports `metadata.label`, `metadata.icon`, `metadata.variant`, `metadata.disabled`, `metadata.visible`, and `metadata.onClick`. |
+| `settings.sections` | `@experimental` | Additional sections in platform settings | Standard `SlotId` reserved for settings UI panels. |
+| `dashboard.widgets` | `@experimental` | Panels above the main dashboard workspace | Rendered directly in `DashboardShell.tsx` above page `{children}`. |
+| `login.providers` | `@experimental` | Alternative authentication options on login | Standard `SlotId` reserved for external sign-in providers. |
 | `vps.plan.card` | `@experimental` | Footer/extra content inside each VPS plan card (`VpsPlanCard.tsx`) | Receives `{ plan: VpsPlanCatalogItem }`. |
 | `vps.plan.change.preview` | `@experimental` | Preview step inside `ChangePlanModal.tsx` | Receives `{ vm: VirtualMachine; preview: VpsPlanChangePreview }`. |
 

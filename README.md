@@ -27,8 +27,7 @@ Ognivo lets you offer VPS-style hosting on your own **Incus** hypervisors. Custo
 - [Why Ognivo?](#why-ognivo)
 - [Features](#features)
 - [Architecture](#architecture)
-- [Installation](#installation)
-- [Connect your first Incus node](#connect-your-first-incus-node)
+- [Quick Start](#quick-start)
 - [Supported versions](#supported-versions)
 - [Documentation](#documentation)
 - [Known limitations](#known-limitations)
@@ -71,105 +70,19 @@ Administrators are blocked by panel policy from opening customer guest terminals
 
 ## Architecture
 
-```mermaid
-flowchart TB
-    Browser["Browser<br/>(Next.js 16 / React 19 / Echo / xterm.js)"]
+See [System Architecture](docs/architecture/overview.md) for the service topology, network isolation, and data flows (and [Security & Audit Log](docs/architecture/security-and-audit.md) for the threat model).
 
-    subgraph Docker["Docker network (app-network)"]
-        Nginx["Nginx reverse proxy<br/>(:80 / :443)"]
-        Frontend["Next.js 16 app server<br/>(:3000)"]
-        Backend["Laravel 13 API (PHP 8.5-FPM)<br/>(:9000)"]
-        Reverb["Laravel Reverb WS<br/>(:8080)"]
-        ConsoleProxy["Console proxy (Node.js)<br/>(:8085)"]
-        Workers["Background daemons<br/>(queue-worker, queue-worker-heavy, scheduler, incus-events)"]
-        MySQL[("MySQL 8.4 LTS<br/>(app and audit grants)")]
-        Redis[("Redis 7<br/>(queues [high, metrics, default, heavy], locks, terminal tickets)")]
-    end
+## Quick Start
 
-    subgraph MetricsNet["Isolated Docker network (metrics-network, internal)"]
-        VictoriaMetrics[("VictoriaMetrics<br/>(single-node TSDB :8428)")]
-    end
-
-    Incus["Incus / LXD hypervisor<br/>(mTLS REST and WSS API :8443)"]
-
-    Browser -->|"HTTPS / HTTP"| Nginx
-    Nginx -->|"/"| Frontend
-    Nginx -->|"/api/v1, /sanctum, /docs"| Backend
-    Nginx -->|"/app/{key} (WSS)"| Reverb
-    Nginx -->|"/console (WSS)"| ConsoleProxy
-
-    Backend --> MySQL
-    Backend --> Redis
-    Backend -->|"MetricsQL + Basic Auth"| VictoriaMetrics
-    Backend -->|"Broadcast events"| Reverb
-    Workers --> MySQL
-    Workers --> Redis
-    Workers -->|"Prometheus import + Basic Auth"| VictoriaMetrics
-
-    ConsoleProxy -->|"Atomic GETDEL ticket"| Redis
-    Backend -->|"mTLS REST (:8443)"| Incus
-    Workers -->|"mTLS REST / events (:8443)"| Incus
-    ConsoleProxy -->|"WSS (secret + SPKI pinning :8443)"| Incus
-```
-
-Full walkthrough: [System Architecture](docs/architecture/overview.md).
-
-## Installation
-
-Ognivo runs as a Docker Compose stack. There is nothing to install on the host except Docker, Make and OpenSSL. PHP, Node.js and the databases all run in containers.
-
-### Requirements
-
-| Requirement             | Version / note                                                                                                                                                              |
-|:----------------------- |:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operating system        | Linux (recommended). macOS works for development. On Windows use WSL2 with Docker Desktop's WSL integration, because the scripts need Bash                                  |
-| Docker Engine           | 24.0 or newer                                                                                                                                                               |
-| Docker Compose          | v2, 2.20 or newer (`docker compose`, not `docker-compose`)                                                                                                                  |
-| GNU Make, Bash, OpenSSL | Any recent version (used by `make secrets`)                                                                                                                                 |
-| Git                     | To clone the repository                                                                                                                                                     |
-| Resources               | 2 CPU cores and 4 GB RAM are enough for a development stack. The first build downloads several images and runs `composer install` and `npm install`, so allow a few minutes |
-| Free host ports         | Development: `80`, `3000`, `8080`, `3306` (MySQL, localhost only). Production: `80`, `443`                                                                                  |
-| An Incus node           | Only needed to manage real instances. The development stack seeds demo data with a fake driver, so you can explore the UI without one                                       |
-
-Check your tools:
-
-```bash
-docker --version && docker compose version && make --version && openssl version && git --version
-```
-
-### 1. Clone the repository
+Ognivo runs as a Docker Compose stack. **Host requirements:** **Docker 24+**, **Docker Compose v2 (`2.20+`)**, **GNU Make**, **Bash**, **OpenSSL**, and **Git** (2 CPU cores / 4 GB RAM minimum for dev) — PHP, Node.js, and databases all run in containers.
 
 ```bash
 git clone https://github.com/ognivo-io/ognivo.git
 cd ognivo
+make up-dev    # builds images, generates .env.development, migrates & seeds demo data
 ```
 
-Prefer a release over the moving `main` branch? List the tags and check one out:
-
-```bash
-git tag --list
-git checkout 1.0.0-alpha.2
-```
-
-Downloaded a ZIP instead (for example `ognivo-main.zip`)? Unpack it and `cd` into the folder. The folder name does not matter, because the Compose project name is fixed to `ognivo`.
-
-### 2a. Development install (hot reload, demo data)
-
-```bash
-make secrets   # creates .env.development and .env.production with random secrets
-make up-dev    # builds images, starts all containers, runs migrations, seeds demo data
-```
-
-`make up-dev` creates the env files for you if they do not exist, so `make secrets` is optional on a fresh clone. It does not overwrite existing values.
-
-The first start takes a few minutes. Watch progress and wait until the containers report `healthy`:
-
-```bash
-make ps
-make logs-dev      # Ctrl+C to stop following
-```
-
-Then open:
+Wait until `make ps` reports containers as `healthy` (use `make logs-dev` to follow progress), then open:
 
 | What                        | URL                         |
 |:--------------------------- |:--------------------------- |
@@ -177,135 +90,17 @@ Then open:
 | API documentation (OpenAPI) | `http://localhost/docs/api` |
 | Health check                | `http://localhost/up`       |
 
-| Role     | Email                   | Password   |
-|:-------- |:----------------------- |:---------- |
-| Admin    | `admin@ognivo.local`    | `password` |
-| Customer | `customer@ognivo.local` | `password` |
+Demo accounts: `admin@ognivo.local` / `password` (Admin) and `customer@ognivo.local` / `password` (Customer).
 
 > [!CAUTION]
-> **Local development only.** The development stack runs with debug tooling and well-known demo credentials, and some ports are published on all network interfaces. Never run it on a server reachable from the internet. Use the production install below.
+> **Local development only.** The dev stack uses debug tooling and well-known demo credentials. Never expose it to the internet.
 
-### 2b. Production install (hardened, HTTPS on port 443)
+### Next steps & full guides
 
-Run these on the server that will host the panel.
-
-**1. Generate secrets.**
-
-```bash
-make secrets
-```
-
-**2. Set your domain** in `.env.production`. Frontend configuration is runtime-driven (Node.js reads container environment variables upon request and feeds `<ConfigProvider>` and `GET /api/v1/config`), so changing variables later only requires restarting or recreating the containers (`make up-prod` or `docker compose restart frontend`), without `make build-prod`.
-
-```ini
-APP_URL=https://panel.example.com
-REVERB_ALLOWED_ORIGINS=https://panel.example.com
-CONSOLE_ALLOWED_ORIGINS=https://panel.example.com
-SANCTUM_STATEFUL_DOMAINS=panel.example.com
-SESSION_COOKIE=__Host-ognivo_session
-SESSION_SAME_SITE=strict
-SESSION_ABSOLUTE_LIFETIME=1440
-SCRAMBLE_ALLOW_PUBLIC=false
-SCRAMBLE_TRY_IT_ENABLED=false
-```
-
-> [!NOTE]
-> When upgrading an existing installation to cookie-based browser sessions, add the keys above (`SESSION_COOKIE`, `SESSION_SAME_SITE`, `SESSION_ABSOLUTE_LIFETIME`, `CONSOLE_ALLOWED_ORIGINS`, `SANCTUM_STATEFUL_DOMAINS`, `SCRAMBLE_ALLOW_PUBLIC`, `SCRAMBLE_TRY_IT_ENABLED`) to `.env.production`. All users will need to sign in again, and operators should run `docker exec ognivo-backend php artisan auth:purge-legacy-tokens` to purge legacy personal access tokens.
-
-**3. Allow private node addresses if needed.** By default production refuses to add Incus nodes on private (RFC 1918) or loopback addresses (an SSRF protection). If your nodes are on a LAN, add:
-
-```ini
-HYPERVISOR_ALLOW_PRIVATE_ENDPOINTS=true
-```
-
-**4. Build and start.**
-
-```bash
-make build-prod
-make up-prod
-make ps            # wait until every container with a healthcheck is "healthy"
-```
-
-If the configuration is unsafe (placeholder passwords, `APP_DEBUG=true`, wildcard origins and so on), the backend refuses to start and says why in `make logs-prod`.
-
-**5. Create the first administrator.** Seeders are disabled in production.
-
-```bash
-docker exec -it ognivo-backend php artisan admin:create admin@yourdomain.com --name="Super Admin"
-```
-
-Without `--password`, a strong password is generated and printed once.
-
-**6. Open the panel** at your `APP_URL` (for a local test: `https://localhost`). The health check is `/up`.
-
-**7. Install a real TLS certificate.** On first start a self-signed certificate is created in `./docker/certs/`, so browsers will warn. Replace it and reload Nginx:
-
-```bash
-cp /path/to/fullchain.pem docker/certs/server.crt
-cp /path/to/privkey.pem   docker/certs/server.key
-chmod 600 docker/certs/server.key
-docker exec ognivo-nginx nginx -s reload
-```
-
-> [!IMPORTANT]
-> Back up `.env.production`, especially `APP_KEY` (and any active `APP_PREVIOUS_KEYS`) and `AUDIT_HMAC_KEY`. Losing `APP_KEY` makes encrypted data (panel certificate key, node tokens, SMTP password) permanently unrecoverable, and database restores require the matching `APP_KEY` (and `APP_PREVIOUS_KEYS` if unmigrated). See [Upgrading and backups](#upgrading-and-backups) and [docs/operations/configuration.md#6-app_key-rotation-procedure](docs/operations/configuration.md#6-app_key-rotation-procedure).
-
-Firewall: expose only `80` and `443` to the internet. The panel host must be able to reach each Incus node on port `8443`.
-
-### Day-to-day commands
-
-| Action                                         | Development      | Production        |
-|:---------------------------------------------- |:---------------- |:----------------- |
-| Start (builds missing images)                  | `make up-dev`    | `make up-prod`    |
-| Rebuild after Dockerfile or dependency changes | `make build-dev` | `make build-prod` |
-| Status and health                              | `make ps`        | `make ps`         |
-| Follow logs                                    | `make logs-dev`  | `make logs-prod`  |
-| Stop                                           | `make down-dev`  | `make down-prod`  |
-| Reset the dev database                         | `make reset-dev` | not applicable    |
-
-Starting one environment stops the other, so they never fight over ports. After editing `.env.development` or `.env.production`, run `make up-dev` or `make up-prod` so the containers are recreated with the new values. More in the [Commands reference](docs/operations/commands.md).
-
-### Uninstall
-
-```bash
-make down-dev            # or make down-prod
-# Optional: also delete the data volumes (irreversible)
-docker volume ls | grep ognivo
-docker volume rm <volume-name>
-```
-
-Full walkthrough with explanations: [Installation guide](docs/getting-started/installation.md) and [Quickstart](docs/getting-started/quickstart.md). Problems? See [Troubleshooting](docs/operations/troubleshooting.md).
-
-## Connect your first Incus node
-
-Ognivo is only useful once it manages a hypervisor.
-
-👉 *For a complete end-to-end host preparation guide (including mandatory packages like `genisoimage`, NAT/firewall persistence, and storage pool sizing), see the [Compute Node Setup Guide](docs/getting-started/compute-node-setup.md).*
-
-**On the Incus host** (Incus 6.0 LTS or newer, with KVM support; nested virtualization if the host is itself a VM):
-
-```bash
-# Make the Incus API reachable by the panel (default is local-only)
-incus config set core.https_address <host-ip>:8443
-
-# Create a one-time trust token for the panel
-incus config trust add ognivo-panel
-```
-
-**In the Ognivo admin UI:**
-
-1. Open **Compute Nodes**, click **Create Node**, choose **Connect with token**.
-2. Enter a name, paste the token and set the CPU, RAM and storage capacity.
-3. Click **Connect with token**. Ognivo verifies the server fingerprint from the token before sending any secret, then pins it.
-4. Select the images this node should offer, then create an IP pool for it under **Networking & IPAM**.
-
-Notes:
-
-- If the Incus host and the panel run on the same machine, the panel containers must reach Incus on a host address that is routable from the Docker network. `localhost` inside a container is the container itself.
-- On a production panel, nodes on private addresses need `HYPERVISOR_ALLOW_PRIVATE_ENDPOINTS=true` (see the production install).
-- For Routed networking, the node also needs IP forwarding and Proxy ARP, see [Networking & IPAM](docs/features/networking.md).
-
-Alternative flow with a pre-trusted certificate and full details: [Host Onboarding & mTLS](docs/features/host-onboarding.md).
+- **Full installation, requirements & uninstall:** [Installation Guide](docs/getting-started/installation.md)
+- **Production deployment (HTTPS, TLS, hardening):** [Production Deployment Guide](docs/operations/production.md)
+- **Connecting an Incus hypervisor:** [Compute Node Setup](docs/getting-started/compute-node-setup.md)
+- **Day-to-day commands & troubleshooting:** [Commands Reference](docs/operations/commands.md) and [Troubleshooting](docs/operations/troubleshooting.md)
 
 ## Supported versions
 
@@ -332,12 +127,11 @@ Alternative flow with a pre-trusted certificate and full details: [Host Onboardi
 
 ## Roadmap
 
-Planned work is tracked in [`CHANGELOG.md`](CHANGELOG.md). Current priorities: storage pool selection, more backup targets, and future IPv6 enhancements (IPv6-only instances, SLAAC/DHCPv6, Prefix Delegation).
+Ognivo is under active development, with a focus on expanding infrastructure capabilities, improving automation, and supporting more flexible hosting environments.
 
-### Planned, not scheduled
+For current development priorities, planned features, and future improvements, see the [ROADMAP.md](ROADMAP.md).
 
-- **Personal API tokens for tenants:** user-created personal API tokens (Bearer) in the UI for self-service automation on first-party routes, complementing the existing admin-managed `srv_` service tokens under `/api/v1/external/*`. Not scheduled.
-
+For a history of implemented features, fixes, and releases, see the [CHANGELOG.md](CHANGELOG.md).
 ## Upgrading and backups
 
 - **Alpha releases:** versions before the first beta may need a fresh install. Each release's notes in [`CHANGELOG.md`](CHANGELOG.md) say whether an in-place upgrade is supported. See [Installation — Update](docs/getting-started/installation.md#update).

@@ -36,11 +36,14 @@ Welcome to the **Ognivo** technical documentation. All guides are organized into
 - **[Manual QA & API Verification](testing/manual-qa.md)** - End-to-end browser verification scenarios and ready-to-use `curl` API commands.
 - **[Manual Incus Network Tests](testing/manual-incus-network-tests.md)** - Hands-on runbook for testing routed, bridged, macvlan, and manual IP pools against a real Incus host.
 
-## 6. Extension Points & Developer Guides (`docs/extensions/`)
+## 6. Extension Points & Developer Guides (`docs/extensions/`) — *Experimental*
+
+> **Status: Experimental** — Extension points and external integrations are experimental unless a specific contract or event is explicitly marked as stable.
+
 - **[Extension Architecture & Manifest](extensions/index.md)** - Architecture overview, `ognivo-extension.json` manifest specification, Composer PSR-4 discovery via `ExtensionRegistry`, and `/api/v1/extensions` API.
-- **[Domain Events Catalog](extensions/events-catalog.md)** - Transaction-safe event dispatching (`ShouldDispatchAfterCommit`), payload schemas, 18 core events (including `instance.resized` plan-change keys and `access.service_token_revoked`), and 14 `@experimental` `vps.plan.*` / `vps.plan.version.*` / `vps.plan_change.*` events.
-- **[Service Contracts](extensions/service-contracts.md)** - Core extension interfaces (`DnsProviderInterface`, `NotificationChannelInterface`, `BillingProviderInterface`, `BackupTargetInterface`) plus `@experimental` `VpsPlanChangeAuthorizerInterface` and `VpsProvisioningAuthorizerInterface` authorizer contracts and container binding.
-- **[Frontend Slots & Theming](extensions/frontend-slots.md)** - UI slot registry (`slotRegistry.ts`, including `@experimental` `vps.plan.card` and `vps.plan.change.preview` slots), navigation registry, and theme token customizations.
+- **[Domain Events Catalog](extensions/events-catalog.md)** - Transaction-safe event dispatching (`ShouldDispatchAfterCommit`), payload schemas, 18 stable core events (including `instance.resized` plan-change keys and `access.service_token_revoked`), and 14 `@experimental` `vps.plan.*` / `vps.plan.version.*` / `vps.plan_change.*` events.
+- **[Service Contracts](extensions/service-contracts.md)** - Stable `BackupTargetInterface` plus `@experimental` interfaces (`DnsProviderInterface`, `NotificationChannelInterface`, `BillingProviderInterface`, `VpsPlanChangeAuthorizerInterface`, `VpsProvisioningAuthorizerInterface`) and container binding.
+- **[Frontend Slots & Theming](extensions/frontend-slots.md)** - `@experimental` UI slot registry (`slotRegistry.ts`, including `vps.plan.card` and `vps.plan.change.preview`), navigation registry, and theme token customizations.
 - **[Webhooks & Service Tokens](extensions/webhooks-and-tokens.md)** - HMAC-SHA256 webhook delivery, retry policies, and `srv_` service tokens with scoped abilities and system audit logging.
 - **[External Integration API (FOSSBilling & WHMCS)](integrations/external-api.md)** - Scoped Bearer `ServiceToken` authentication, `/api/v1/external/*` endpoints, `TokenAbility` scopes, per-token rate limits, and `/docs/external-api`.
 - **[Idempotency Engine](extensions/idempotency.md)** - `Idempotency-Key` header, request fingerprinting, atomic locks, and replay responses.

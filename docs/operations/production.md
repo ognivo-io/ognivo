@@ -28,11 +28,6 @@ APP_URL=https://panel.example.com
 REVERB_ALLOWED_ORIGINS=https://panel.example.com
 SANCTUM_STATEFUL_DOMAINS=panel.example.com
 CONSOLE_ALLOWED_ORIGINS=https://panel.example.com
-SESSION_COOKIE=__Host-ognivo_session
-SESSION_SAME_SITE=strict
-SESSION_ABSOLUTE_LIFETIME=1440
-SCRAMBLE_ALLOW_PUBLIC=false
-SCRAMBLE_TRY_IT_ENABLED=false
 ```
 *(Note: Frontend configuration is runtime-driven — Node.js reads container environment variables upon request and feeds `<ConfigProvider>` and `GET /api/v1/config`. Changing variables in `.env.production` only requires recreating or restarting the container with `make up-prod` or `docker compose restart frontend`, without `make build-prod`.)*
 
