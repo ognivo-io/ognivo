@@ -121,7 +121,8 @@ final class InstanceSpecBuilderTest extends TestCase
         $this->assertEquals('4', $spec['config']['limits.cpu']);
         $this->assertEquals('8192MiB', $spec['config']['limits.memory']);
         $this->assertArrayNotHasKey('migration.stateful', $spec['config']);
-        $this->assertArrayNotHasKey('cloud-init.vendor-data', $spec['config']);
+        $this->assertArrayHasKey('cloud-init.vendor-data', $spec['config']);
+        $this->assertStringContainsString('10-ognivo-net-reconcile.sh', $spec['config']['cloud-init.vendor-data']);
         $this->assertEquals("#cloud-config\npackage_update: true", $spec['config']['cloud-init.user-data']);
 
         // Devices
@@ -671,10 +672,10 @@ final class InstanceSpecBuilderTest extends TestCase
         $debianNetplan = $debianSpec['config']['cloud-init.network-config'];
         $debianParsed = Yaml::parse($debianNetplan);
         $this->assertSame([
-            ['to' => '169.254.0.1/32'],
-            ['to' => '0.0.0.0/0', 'via' => '169.254.0.1'],
+            ['to' => '0.0.0.0/0', 'via' => '169.254.0.1', 'on-link' => true],
         ], $debianParsed['network']['ethernets']['eth0']['routes']);
-        $this->assertStringNotContainsString('on-link: true', $debianNetplan);
+        $this->assertStringContainsString('on-link: true', $debianNetplan);
+        $this->assertStringNotContainsString('169.254.0.1/32', $debianNetplan);
 
         $almaVm = VirtualMachine::create([
             'user_id' => $this->user->id,
@@ -706,9 +707,9 @@ final class InstanceSpecBuilderTest extends TestCase
         $almaNetplan = $almaSpec['config']['cloud-init.network-config'];
         $almaParsed = Yaml::parse($almaNetplan);
         $this->assertSame([
-            ['to' => '0.0.0.0/0', 'via' => '169.254.0.1'],
+            ['to' => '0.0.0.0/0', 'via' => '169.254.0.1', 'on-link' => true],
         ], $almaParsed['network']['ethernets']['eth0']['routes']);
-        $this->assertStringNotContainsString('on-link: true', $almaNetplan);
+        $this->assertStringContainsString('on-link: true', $almaNetplan);
         $this->assertStringNotContainsString('169.254.0.1/32', $almaNetplan);
     }
 
@@ -825,11 +826,12 @@ final class InstanceSpecBuilderTest extends TestCase
         $this->assertArrayHasKey('cloud-init.vendor-data', $containerSpec['config']);
         $this->assertStringContainsString('#cloud-config', $containerSpec['config']['cloud-init.vendor-data']);
         $this->assertStringContainsString('write_files:', $containerSpec['config']['cloud-init.vendor-data']);
-        $this->assertStringContainsString('path: /etc/resolv.conf', $containerSpec['config']['cloud-init.vendor-data']);
-        $this->assertStringContainsString('nameserver 1.1.1.1', $containerSpec['config']['cloud-init.vendor-data']);
-        $this->assertStringContainsString('nameserver 9.9.9.9', $containerSpec['config']['cloud-init.vendor-data']);
+        $this->assertStringContainsString('10-ognivo-net-reconcile.sh', $containerSpec['config']['cloud-init.vendor-data']);
+        $this->assertStringContainsString('DNS_SERVERS="1.1.1.1 9.9.9.9"', $containerSpec['config']['cloud-init.vendor-data']);
         $parsedVendorData = Yaml::parse(str_replace('#cloud-config', '', $containerSpec['config']['cloud-init.vendor-data']));
-        $this->assertSame(["nmcli connection up 'cloud-init eth0' || true"], $parsedVendorData['runcmd']);
+        $this->assertSame(['/var/lib/cloud/scripts/per-boot/10-ognivo-net-reconcile.sh'], $parsedVendorData['runcmd']);
+        $this->assertSame('ct-rocky-01', $parsedVendorData['hostname'] ?? null);
+        $this->assertFalse($parsedVendorData['preserve_hostname'] ?? true);
 
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
@@ -859,7 +861,8 @@ final class InstanceSpecBuilderTest extends TestCase
 
         $vmSpec = $this->builder->build($vm, $vmAllocation);
 
-        $this->assertArrayNotHasKey('cloud-init.vendor-data', $vmSpec['config']);
+        $this->assertArrayHasKey('cloud-init.vendor-data', $vmSpec['config']);
+        $this->assertStringContainsString('10-ognivo-net-reconcile.sh', $vmSpec['config']['cloud-init.vendor-data']);
     }
 
     public function test_resolve_image_alias_does_not_blindly_append_cloud_suffix(): void

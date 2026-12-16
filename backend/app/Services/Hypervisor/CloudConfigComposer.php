@@ -8,6 +8,7 @@ use App\Enums\Vm\InstanceType;
 use App\Exceptions\AccessConflictException;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\ValueObjects\Hypervisor\ComposedCloudConfig;
+use App\ValueObjects\Hypervisor\GuestNetworkSpec;
 use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -53,6 +54,8 @@ final class CloudConfigComposer
         ?string $ipv6Address = null,
         array $dnsServers = [],
         ?bool $sshPasswordAuth = null,
+        ?GuestNetworkSpec $networkSpec = null,
+        ?string $hostname = null,
     ): ComposedCloudConfig {
         if (! in_array($accessMethod, ['exec', 'cloud_init', 'none'], true)) {
             throw new InvalidArgumentException(sprintf('Unsupported guest access method: %s', $accessMethod));
@@ -61,11 +64,12 @@ final class CloudConfigComposer
         $inspection = $this->inspectTenantUserData($tenantUserData);
         $isFallback = $accessMethod === 'cloud_init';
         $normalizedDefaultUser = $defaultUser !== null && trim($defaultUser) !== '' ? trim($defaultUser) : null;
+        $normalizedHostname = $hostname !== null && trim($hostname) !== '' ? trim($hostname) : null;
         $passwordHash = $hashedPassword !== null && $hashedPassword !== '' ? $hashedPassword : null;
         $sshKeys = $this->normalizeStringList($sshPublicKeys);
 
         $warnings = [];
-        $baseVendorData = $osAdapter?->buildVendorData($dnsServers, $instanceType);
+        $baseVendorData = $osAdapter?->buildVendorData($dnsServers, $instanceType, $networkSpec);
         $baseVendorData = ($baseVendorData !== null && $baseVendorData !== '') ? $baseVendorData : null;
 
         if ($inspection['has_content'] && ! $inspection['is_cloud_config']) {
@@ -84,6 +88,7 @@ final class CloudConfigComposer
                 ipv6Address: $ipv6Address,
                 warnings: $warnings,
                 sshPasswordAuth: $sshPasswordAuth,
+                hostname: $normalizedHostname,
             );
 
             return new ComposedCloudConfig(
@@ -94,6 +99,7 @@ final class CloudConfigComposer
         }
 
         $userData = $tenantUserData;
+        $result = null;
 
         if ($isFallback) {
             $result = $this->applyFallbackConfig(
@@ -121,9 +127,21 @@ final class CloudConfigComposer
             }
         }
 
+        $vendorData = $this->composeAuthoritativeLinuxVendorData(
+            baseVendorData: $baseVendorData,
+            osAdapter: $osAdapter,
+            hostname: $normalizedHostname,
+            defaultUser: $normalizedDefaultUser,
+            tenantData: $inspection['is_cloud_config'] ? $inspection['data'] : [],
+            userDataDefinesUsers: ($result !== null && isset($result['data']['users']))
+                || ($inspection['is_cloud_config'] && array_key_exists('users', $inspection['data']) && $inspection['data']['users'] !== null),
+            userDataDefinesDisableRoot: ($result !== null && array_key_exists('disable_root', $result['data']))
+                || ($inspection['is_cloud_config'] && array_key_exists('disable_root', $inspection['data'])),
+        );
+
         return new ComposedCloudConfig(
             userData: $userData,
-            vendorData: $baseVendorData,
+            vendorData: $vendorData,
             warnings: array_values(array_unique($warnings)),
         );
     }
@@ -254,7 +272,10 @@ final class CloudConfigComposer
         if (! array_key_exists('users', $data) || $data['users'] === null) {
             if ($hasCredentials) {
                 if ($defaultUser !== null) {
-                    $data['users'] = ['default', $this->buildUserEntry($defaultUser, $passwordHash, $sshKeys, $osAdapter)];
+                    $data['users'] = [$this->buildUserEntry($defaultUser, $passwordHash, $sshKeys, $osAdapter)];
+                    if ($defaultUser === 'root' && ! array_key_exists('disable_root', $data)) {
+                        $data['disable_root'] = false;
+                    }
                 } else {
                     $this->applyTopLevelCredentials($data, $passwordHash, $sshKeys);
                 }
@@ -304,6 +325,34 @@ final class CloudConfigComposer
 
         if ($credentialsApplied && ! array_key_exists('ssh_pwauth', $data)) {
             $data['ssh_pwauth'] = $sshPasswordAuth ?? ($passwordHash !== null);
+        }
+
+        if ($credentialsApplied && $defaultUser === 'root' && ! array_key_exists('disable_root', $data)) {
+            $data['disable_root'] = false;
+            $modified = true;
+        }
+
+        if (
+            $credentialsApplied
+            && $defaultUser !== null
+            && $defaultUser !== 'root'
+            && $passwordHash !== null
+            && $osAdapter?->family() === 'suse'
+        ) {
+            $existingFiles = isset($data['write_files']) && is_array($data['write_files'])
+                ? array_values($data['write_files'])
+                : [];
+            $existingFiles[] = [
+                'path' => '/etc/sudoers.d/99-ognivo-access',
+                'permissions' => '0440',
+                'content' => sprintf(
+                    "Defaults:%s !targetpw, !rootpw, !runaspw\n%s ALL=(ALL:ALL) ALL\n",
+                    $defaultUser,
+                    $defaultUser,
+                ),
+            ];
+            $data['write_files'] = $existingFiles;
+            $modified = true;
         }
 
         if ($sshInstallSpec !== null) {
@@ -369,6 +418,7 @@ final class CloudConfigComposer
         ?string $ipv6Address,
         array &$warnings,
         ?bool $sshPasswordAuth = null,
+        ?string $hostname = null,
     ): ?string {
         $managedData = [];
 
@@ -396,6 +446,24 @@ final class CloudConfigComposer
             }
         }
 
+        if ($osAdapter !== null && $osAdapter->family() !== 'bsd') {
+            if ($hostname !== null) {
+                $managedData['hostname'] = $hostname;
+                $managedData['preserve_hostname'] = false;
+            }
+
+            if ($defaultUser !== null && ! array_key_exists('users', $managedData)) {
+                if ($defaultUser === 'root') {
+                    $managedData['users'] = [];
+                    if (! array_key_exists('disable_root', $managedData)) {
+                        $managedData['disable_root'] = false;
+                    }
+                } else {
+                    $managedData['users'] = [$this->buildVendorUserEntry($defaultUser, $osAdapter)];
+                }
+            }
+        }
+
         if ($managedData === []) {
             return $baseVendorData;
         }
@@ -408,6 +476,74 @@ final class CloudConfigComposer
         $merged = $this->mergeCloudConfigMappings($baseMapping, $managedData);
 
         return $this->dumpCloudConfigYaml($merged);
+    }
+
+    /**
+     * Merge authoritative Ognivo hostname and user defaults into Linux vendor-data to override guest cloud.cfg.
+     *
+     * @param  array<string, mixed>  $tenantData
+     */
+    private function composeAuthoritativeLinuxVendorData(
+        ?string $baseVendorData,
+        ?GuestOsAdapterInterface $osAdapter,
+        ?string $hostname,
+        ?string $defaultUser,
+        array $tenantData,
+        bool $userDataDefinesUsers,
+        bool $userDataDefinesDisableRoot,
+    ): ?string {
+        if ($osAdapter === null || $osAdapter->family() === 'bsd') {
+            return $baseVendorData;
+        }
+
+        $authoritative = [];
+
+        $tenantDefinesHostname = array_key_exists('hostname', $tenantData)
+            || array_key_exists('fqdn', $tenantData)
+            || array_key_exists('preserve_hostname', $tenantData);
+
+        if ($hostname !== null && ! $tenantDefinesHostname) {
+            $authoritative['hostname'] = $hostname;
+            $authoritative['preserve_hostname'] = false;
+        }
+
+        if ($defaultUser !== null && ! $userDataDefinesUsers) {
+            if ($defaultUser === 'root') {
+                $authoritative['users'] = [];
+                if (! $userDataDefinesDisableRoot) {
+                    $authoritative['disable_root'] = false;
+                }
+            } else {
+                $authoritative['users'] = [$this->buildVendorUserEntry($defaultUser, $osAdapter)];
+            }
+        }
+
+        if ($authoritative === []) {
+            return $baseVendorData;
+        }
+
+        if ($baseVendorData === null || ! $this->isCloudConfigHeader($baseVendorData)) {
+            return $this->dumpCloudConfigYaml($authoritative);
+        }
+
+        $baseMapping = $this->parseCloudConfigYaml($baseVendorData);
+
+        return $this->dumpCloudConfigYaml($this->mergeCloudConfigMappings($baseMapping, $authoritative));
+    }
+
+    /**
+     * Build an authoritative Linux user entry for vendor-data to suppress cloud.cfg's default user.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildVendorUserEntry(string $defaultUser, GuestOsAdapterInterface $osAdapter): array
+    {
+        return [
+            'name' => $defaultUser,
+            'lock_passwd' => true,
+            'groups' => [$osAdapter->sudoGroup()],
+            'shell' => $osAdapter->defaultShell(),
+        ];
     }
 
     /**
@@ -430,7 +566,7 @@ final class CloudConfigComposer
         if ($defaultUser !== 'root') {
             $entry['sudo'] = $this->sudoRule($passwordHash);
             $entry['groups'] = [$osAdapter?->sudoGroup() ?? 'sudo'];
-            $entry['shell'] = $osAdapter?->family() === 'alpine' ? '/bin/sh' : '/bin/bash';
+            $entry['shell'] = $osAdapter?->defaultShell() ?? '/bin/bash';
         }
 
         if ($passwordHash !== null) {

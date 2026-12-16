@@ -372,9 +372,9 @@ final class AccessMaterialProviderTest extends TestCase
             $this->assertTrue($parsed['package_update'] ?? false);
             $this->assertTrue($parsed['ssh_pwauth'] ?? false);
             $this->assertContains('openssh', $parsed['packages'] ?? []);
-            $this->assertSame('alpine', $parsed['users'][1]['name'] ?? null);
-            $this->assertSame($hash, $parsed['users'][1]['passwd'] ?? null);
-            $this->assertSame([$sshKey->public_key], $parsed['users'][1]['ssh_authorized_keys'] ?? null);
+            $this->assertSame('alpine', $parsed['users'][0]['name'] ?? null);
+            $this->assertSame($hash, $parsed['users'][0]['passwd'] ?? null);
+            $this->assertSame([$sshKey->public_key], $parsed['users'][0]['ssh_authorized_keys'] ?? null);
 
             // Tenant's stored virtual_machines.cloud_init must never be mutated with composed secrets
             $this->assertSame(['user-data' => $tenantUserData], $cloudInitVm->fresh()?->cloud_init);

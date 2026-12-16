@@ -9,8 +9,9 @@ use App\Exceptions\AccessConflictException;
 use App\Services\Hypervisor\CloudConfigComposer;
 use App\Services\Hypervisor\GuestOs\Adapters\AlpineOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\BsdOsAdapter;
+use App\Services\Hypervisor\GuestOs\Adapters\DebianOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\RhelOsAdapter;
-use App\Services\Hypervisor\GuestOs\Adapters\UbuntuOsAdapter;
+use App\Services\Hypervisor\GuestOs\Adapters\SuseOsAdapter;
 use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -66,7 +67,6 @@ final class CloudConfigComposerTest extends TestCase
             $parsed = $this->parseCloudConfig($result->userData);
             $this->assertTrue($parsed['ssh_pwauth']);
             $this->assertSame([
-                'default',
                 [
                     'name' => 'ubuntu',
                     'lock_passwd' => false,
@@ -100,7 +100,6 @@ final class CloudConfigComposerTest extends TestCase
         $parsed = $this->parseCloudConfig($result->userData);
         $this->assertFalse($parsed['ssh_pwauth']);
         $this->assertSame([
-            'default',
             [
                 'name' => 'debian',
                 'lock_passwd' => true,
@@ -163,7 +162,6 @@ final class CloudConfigComposerTest extends TestCase
         $this->assertTrue($parsed['package_update']);
         $this->assertTrue($parsed['ssh_pwauth']);
         $this->assertSame([
-            'default',
             [
                 'name' => 'ubuntu',
                 'lock_passwd' => false,
@@ -424,7 +422,6 @@ YAML;
         $this->assertSame(['openssh', 'sudo'], $vendor['packages']);
         $this->assertSame(['rc-update add sshd default', 'rc-service sshd start'], $vendor['runcmd']);
         $this->assertSame([
-            'default',
             [
                 'name' => 'alpine',
                 'lock_passwd' => false,
@@ -532,7 +529,7 @@ YAML;
     {
         $tenantYaml = "#cloud-config\nhostname: bsd-routed\n";
         $bsd = new BsdOsAdapter;
-        $ubuntu = new UbuntuOsAdapter;
+        $ubuntu = new DebianOsAdapter;
 
         $bsdResult = $this->composer->compose(
             tenantUserData: $tenantYaml,
@@ -623,8 +620,8 @@ YAML;
         // Must NOT inject a top-level or nested runcmd key.
         $this->assertArrayNotHasKey('runcmd', $parsed);
         $this->assertIsArray($parsed['users']);
-        $this->assertIsArray($parsed['users'][1]);
-        $this->assertSame([$maliciousKey], $parsed['users'][1]['ssh_authorized_keys']);
+        $this->assertIsArray($parsed['users'][0]);
+        $this->assertSame([$maliciousKey], $parsed['users'][0]['ssh_authorized_keys']);
     }
 
     public function test_injects_sudo_when_merging_existing_user_without_sudo_in_password_and_key_only_modes(): void
@@ -707,14 +704,14 @@ YAML;
             defaultUser: 'root',
             hashedPassword: $hash,
             sshPublicKeys: [$key],
-            osAdapter: new UbuntuOsAdapter,
+            osAdapter: new DebianOsAdapter,
         );
 
         $this->assertNotNull($freshResult->userData);
         $parsedFresh = $this->parseCloudConfig($freshResult->userData);
         $this->assertTrue($parsedFresh['ssh_pwauth']);
+        $this->assertFalse($parsedFresh['disable_root']);
         $this->assertSame([
-            'default',
             [
                 'name' => 'root',
                 'lock_passwd' => false,
@@ -754,12 +751,12 @@ YAML;
             defaultUser: 'ubuntu',
             hashedPassword: null,
             sshPublicKeys: [$key],
-            osAdapter: new UbuntuOsAdapter,
+            osAdapter: new DebianOsAdapter,
         );
         $this->assertNotNull($ubuntuResult->userData);
         $ubuntuParsed = $this->parseCloudConfig($ubuntuResult->userData);
         $this->assertIsArray($ubuntuParsed['users']);
-        $ubuntuUser = $ubuntuParsed['users'][1];
+        $ubuntuUser = $ubuntuParsed['users'][0];
         $this->assertIsArray($ubuntuUser);
         $this->assertSame(['sudo'], $ubuntuUser['groups']);
         $this->assertSame('/bin/bash', $ubuntuUser['shell']);
@@ -775,7 +772,7 @@ YAML;
         $this->assertNotNull($rhelResult->userData);
         $rhelParsed = $this->parseCloudConfig($rhelResult->userData);
         $this->assertIsArray($rhelParsed['users']);
-        $rhelUser = $rhelParsed['users'][1];
+        $rhelUser = $rhelParsed['users'][0];
         $this->assertIsArray($rhelUser);
         $this->assertSame(['wheel'], $rhelUser['groups']);
         $this->assertSame('/bin/bash', $rhelUser['shell']);
@@ -791,10 +788,42 @@ YAML;
         $this->assertNotNull($alpineResult->userData);
         $alpineParsed = $this->parseCloudConfig($alpineResult->userData);
         $this->assertIsArray($alpineParsed['users']);
-        $alpineUser = $alpineParsed['users'][1];
+        $alpineUser = $alpineParsed['users'][0];
         $this->assertIsArray($alpineUser);
         $this->assertSame(['wheel'], $alpineUser['groups']);
         $this->assertSame('/bin/sh', $alpineUser['shell']);
+
+        $bsdResult = $this->composer->compose(
+            tenantUserData: null,
+            accessMethod: 'cloud_init',
+            defaultUser: 'freebsd',
+            hashedPassword: null,
+            sshPublicKeys: [$key],
+            osAdapter: new BsdOsAdapter,
+        );
+        $this->assertNotNull($bsdResult->userData);
+        $bsdParsed = $this->parseCloudConfig($bsdResult->userData);
+        $this->assertIsArray($bsdParsed['users']);
+        $bsdUser = $bsdParsed['users'][0];
+        $this->assertIsArray($bsdUser);
+        $this->assertSame(['wheel'], $bsdUser['groups']);
+        $this->assertSame('/bin/sh', $bsdUser['shell']);
+
+        $suseResult = $this->composer->compose(
+            tenantUserData: null,
+            accessMethod: 'cloud_init',
+            defaultUser: 'opensuse',
+            hashedPassword: null,
+            sshPublicKeys: [$key],
+            osAdapter: new SuseOsAdapter,
+        );
+        $this->assertNotNull($suseResult->userData);
+        $suseParsed = $this->parseCloudConfig($suseResult->userData);
+        $this->assertIsArray($suseParsed['users']);
+        $suseUser = $suseParsed['users'][0];
+        $this->assertIsArray($suseUser);
+        $this->assertSame(['users'], $suseUser['groups']);
+        $this->assertSame('/bin/bash', $suseUser['shell']);
     }
 
     public function test_non_yaml_key_only_mode_sets_ssh_pwauth_false_and_nopasswd_sudo_in_vendor_data(): void
@@ -808,7 +837,7 @@ YAML;
             defaultUser: 'ubuntu',
             hashedPassword: null,
             sshPublicKeys: [$key],
-            osAdapter: new UbuntuOsAdapter,
+            osAdapter: new DebianOsAdapter,
         );
 
         $this->assertSame($script, $result->userData);
@@ -816,7 +845,6 @@ YAML;
         $vendor = $this->parseCloudConfig($result->vendorData);
         $this->assertFalse($vendor['ssh_pwauth']);
         $this->assertSame([
-            'default',
             [
                 'name' => 'ubuntu',
                 'lock_passwd' => true,
@@ -839,7 +867,7 @@ YAML;
             defaultUser: 'ubuntu',
             hashedPassword: $hash,
             sshPublicKeys: [$key],
-            osAdapter: new UbuntuOsAdapter,
+            osAdapter: new DebianOsAdapter,
             sshPasswordAuth: false,
         );
         $this->assertNotNull($disabled->userData);
@@ -852,11 +880,89 @@ YAML;
             defaultUser: 'ubuntu',
             hashedPassword: null,
             sshPublicKeys: [$key],
-            osAdapter: new UbuntuOsAdapter,
+            osAdapter: new DebianOsAdapter,
             sshPasswordAuth: true,
         );
         $this->assertNotNull($enabled->userData);
         $parsedEnabled = $this->parseCloudConfig($enabled->userData);
         $this->assertTrue($parsedEnabled['ssh_pwauth']);
+    }
+
+    public function test_enforces_authoritative_hostname_and_user_in_linux_vendor_data_overriding_cloud_cfg(): void
+    {
+        $execNonRoot = $this->composer->compose(
+            tenantUserData: null,
+            accessMethod: 'exec',
+            defaultUser: 'customadmin',
+            hashedPassword: null,
+            sshPublicKeys: [],
+            osAdapter: new SuseOsAdapter,
+            instanceType: InstanceType::Container,
+            hostname: 'app-node-01',
+        );
+
+        $this->assertNull($execNonRoot->userData);
+        $this->assertNotNull($execNonRoot->vendorData);
+        $vendorNonRoot = $this->parseCloudConfig($execNonRoot->vendorData);
+        $this->assertSame('app-node-01', $vendorNonRoot['hostname']);
+        $this->assertFalse($vendorNonRoot['preserve_hostname']);
+        $this->assertSame([
+            [
+                'name' => 'customadmin',
+                'lock_passwd' => true,
+                'groups' => ['users'],
+                'shell' => '/bin/bash',
+            ],
+        ], $vendorNonRoot['users']);
+
+        $execRoot = $this->composer->compose(
+            tenantUserData: "#cloud-config\nhostname: tenant-host\n",
+            accessMethod: 'exec',
+            defaultUser: 'root',
+            hashedPassword: null,
+            sshPublicKeys: [],
+            osAdapter: new DebianOsAdapter,
+            instanceType: InstanceType::VirtualMachine,
+            hostname: 'ignored-host',
+        );
+
+        $this->assertSame("#cloud-config\nhostname: tenant-host\n", $execRoot->userData);
+        $this->assertNotNull($execRoot->vendorData);
+        $vendorRoot = $this->parseCloudConfig($execRoot->vendorData);
+        $this->assertArrayNotHasKey('hostname', $vendorRoot);
+        $this->assertArrayNotHasKey('preserve_hostname', $vendorRoot);
+        $this->assertSame([], $vendorRoot['users']);
+        $this->assertFalse($vendorRoot['disable_root']);
+    }
+
+    public function test_suse_cloud_init_password_mode_writes_no_targetpw_sudoers_dropin(): void
+    {
+        $hash = '$6$rounds=5000$saltsaltsalt1234$SuseTargetPwHash12345';
+
+        $result = $this->composer->compose(
+            tenantUserData: null,
+            accessMethod: 'cloud_init',
+            defaultUser: 'opensuse',
+            hashedPassword: $hash,
+            sshPublicKeys: [],
+            osAdapter: new SuseOsAdapter,
+            instanceType: InstanceType::VirtualMachine,
+            hostname: 'suse-vm-01',
+        );
+
+        $this->assertNotNull($result->userData);
+        $userData = $this->parseCloudConfig($result->userData);
+        $this->assertSame('/etc/sudoers.d/99-ognivo-access', $userData['write_files'][0]['path']);
+        $this->assertSame('0440', $userData['write_files'][0]['permissions']);
+        $this->assertSame(
+            "Defaults:opensuse !targetpw, !rootpw, !runaspw\nopensuse ALL=(ALL:ALL) ALL\n",
+            $userData['write_files'][0]['content'],
+        );
+
+        $this->assertNotNull($result->vendorData);
+        $vendorData = $this->parseCloudConfig($result->vendorData);
+        $this->assertSame('suse-vm-01', $vendorData['hostname']);
+        $this->assertFalse($vendorData['preserve_hostname']);
+        $this->assertArrayNotHasKey('users', $vendorData);
     }
 }

@@ -355,7 +355,7 @@ test('test_simplestreams_discovery_for_rockylinux_9_exposes_cdrom_agent_and_clou
         ->assertJsonPath('types.virtual-machine.requirements.cdrom_agent', 'true')
         ->assertJsonPath('types.virtual-machine.agent_requires_cdrom', true)
         ->assertJsonPath('types.virtual-machine.suggested_cloud_init_alias_override', 'rockylinux/9/cloud')
-        ->assertJsonPath('types.virtual-machine.suggested_default_user', 'cloud-user')
+        ->assertJsonPath('types.virtual-machine.suggested_default_user', 'rocky')
         ->assertJsonPath('types.container.agent_requires_cdrom', false);
 
     $cloudResponse = $this->actingAs($this->admin)->postJson('/api/v1/admin/images/validate', [
@@ -371,7 +371,7 @@ test('test_simplestreams_discovery_for_rockylinux_9_exposes_cdrom_agent_and_clou
         ->assertJsonPath('types.virtual-machine.agent_requires_cdrom', true)
         ->assertJsonPath('types.virtual-machine.suggested_has_cloud_init', true)
         ->assertJsonPath('types.virtual-machine.suggested_cloud_init_alias_override', null)
-        ->assertJsonPath('types.virtual-machine.suggested_default_user', 'cloud-user');
+        ->assertJsonPath('types.virtual-machine.suggested_default_user', 'rocky');
 });
 
 test('test_simplestreams_discovery_handles_omitted_variant_on_ubuntu_cloud_images_and_untrusted_source', function (): void {

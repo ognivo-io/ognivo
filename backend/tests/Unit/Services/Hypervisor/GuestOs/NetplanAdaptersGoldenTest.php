@@ -11,7 +11,6 @@ use App\Services\Hypervisor\GuestOs\Adapters\ArchOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\DebianOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\GentooOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\SuseOsAdapter;
-use App\Services\Hypervisor\GuestOs\Adapters\UbuntuOsAdapter;
 use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\GuestAddress;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
@@ -29,7 +28,6 @@ final class NetplanAdaptersGoldenTest extends TestCase
     private static function adapterMap(): array
     {
         return [
-            'ubuntu' => UbuntuOsAdapter::class,
             'debian' => DebianOsAdapter::class,
             'arch' => ArchOsAdapter::class,
             'suse' => SuseOsAdapter::class,
@@ -466,14 +464,8 @@ YAML."\n", $adapter->buildNetworkConfig($spec));
 
     private static function routedGoldenYaml(string $osKey, string $stackKey, string $instanceType): string
     {
-        $profile = match ($osKey) {
-            'ubuntu' => 'ubuntu',
-            'suse' => 'suse',
-            default => 'host_route',
-        };
-
-        return match ([$profile, $stackKey, $instanceType]) {
-            ['ubuntu', 'ipv4-only', 'virtual-machine'] => <<<'YAML'
+        return match ([$stackKey, $instanceType]) {
+            ['ipv4-only', 'virtual-machine'] => <<<'YAML'
 network:
   version: 2
   ethernets:
@@ -493,7 +485,7 @@ network:
           - 1.1.1.1
           - 8.8.8.8
 YAML."\n",
-            ['ubuntu', 'ipv4-only', 'container'] => <<<'YAML'
+            ['ipv4-only', 'container'] => <<<'YAML'
 network:
   version: 2
   ethernets:
@@ -510,7 +502,7 @@ network:
           - 1.1.1.1
           - 8.8.8.8
 YAML."\n",
-            ['ubuntu', 'dual-stack', 'virtual-machine'] => <<<'YAML'
+            ['dual-stack', 'virtual-machine'] => <<<'YAML'
 network:
   version: 2
   ethernets:
@@ -538,7 +530,7 @@ network:
           - '2606:4700:4700::1111'
           - '2001:4860:4860::8888'
 YAML."\n",
-            ['ubuntu', 'dual-stack', 'container'] => <<<'YAML'
+            ['dual-stack', 'container'] => <<<'YAML'
 network:
   version: 2
   ethernets:
@@ -563,187 +555,7 @@ network:
           - '2606:4700:4700::1111'
           - '2001:4860:4860::8888'
 YAML."\n",
-            ['host_route', 'ipv4-only', 'virtual-machine'] => <<<'YAML'
-network:
-  version: 2
-  ethernets:
-    eth0:
-      match:
-        macaddress: '02:54:00:00:00:25'
-      set-name: eth0
-      addresses:
-        - 198.51.100.110/32
-      routes:
-        -
-          to: 169.254.0.1/32
-        -
-          to: 0.0.0.0/0
-          via: 169.254.0.1
-      nameservers:
-        addresses:
-          - 1.1.1.1
-          - 8.8.8.8
-YAML."\n",
-            ['host_route', 'ipv4-only', 'container'] => <<<'YAML'
-network:
-  version: 2
-  ethernets:
-    eth0:
-      addresses:
-        - 198.51.100.110/32
-      routes:
-        -
-          to: 169.254.0.1/32
-        -
-          to: 0.0.0.0/0
-          via: 169.254.0.1
-      nameservers:
-        addresses:
-          - 1.1.1.1
-          - 8.8.8.8
-YAML."\n",
-            ['host_route', 'dual-stack', 'virtual-machine'] => <<<'YAML'
-network:
-  version: 2
-  ethernets:
-    eth0:
-      match:
-        macaddress: '02:54:00:00:00:25'
-      set-name: eth0
-      addresses:
-        - 198.51.100.110/32
-        - '2001:db8:100::20/128'
-      routes:
-        -
-          to: 169.254.0.1/32
-        -
-          to: 0.0.0.0/0
-          via: 169.254.0.1
-        -
-          to: '::/0'
-          via: 'fe80::1'
-          on-link: true
-      accept-ra: false
-      nameservers:
-        addresses:
-          - 1.1.1.1
-          - 8.8.8.8
-          - '2606:4700:4700::1111'
-          - '2001:4860:4860::8888'
-YAML."\n",
-            ['host_route', 'dual-stack', 'container'] => <<<'YAML'
-network:
-  version: 2
-  ethernets:
-    eth0:
-      addresses:
-        - 198.51.100.110/32
-        - '2001:db8:100::20/128'
-      routes:
-        -
-          to: 169.254.0.1/32
-        -
-          to: 0.0.0.0/0
-          via: 169.254.0.1
-        -
-          to: '::/0'
-          via: 'fe80::1'
-          on-link: true
-      accept-ra: false
-      nameservers:
-        addresses:
-          - 1.1.1.1
-          - 8.8.8.8
-          - '2606:4700:4700::1111'
-          - '2001:4860:4860::8888'
-YAML."\n",
-            ['suse', 'ipv4-only', 'virtual-machine'] => <<<'YAML'
-network:
-  version: 2
-  ethernets:
-    eth0:
-      match:
-        macaddress: '02:54:00:00:00:25'
-      set-name: eth0
-      addresses:
-        - 198.51.100.110/32
-      routes:
-        -
-          to: 0.0.0.0/0
-          via: 169.254.0.1
-      nameservers:
-        addresses:
-          - 1.1.1.1
-          - 8.8.8.8
-YAML."\n",
-            ['suse', 'ipv4-only', 'container'] => <<<'YAML'
-network:
-  version: 2
-  ethernets:
-    eth0:
-      addresses:
-        - 198.51.100.110/32
-      routes:
-        -
-          to: 0.0.0.0/0
-          via: 169.254.0.1
-      nameservers:
-        addresses:
-          - 1.1.1.1
-          - 8.8.8.8
-YAML."\n",
-            ['suse', 'dual-stack', 'virtual-machine'] => <<<'YAML'
-network:
-  version: 2
-  ethernets:
-    eth0:
-      match:
-        macaddress: '02:54:00:00:00:25'
-      set-name: eth0
-      addresses:
-        - 198.51.100.110/32
-        - '2001:db8:100::20/128'
-      routes:
-        -
-          to: 0.0.0.0/0
-          via: 169.254.0.1
-        -
-          to: '::/0'
-          via: 'fe80::1'
-          on-link: true
-      accept-ra: false
-      nameservers:
-        addresses:
-          - 1.1.1.1
-          - 8.8.8.8
-          - '2606:4700:4700::1111'
-          - '2001:4860:4860::8888'
-YAML."\n",
-            ['suse', 'dual-stack', 'container'] => <<<'YAML'
-network:
-  version: 2
-  ethernets:
-    eth0:
-      addresses:
-        - 198.51.100.110/32
-        - '2001:db8:100::20/128'
-      routes:
-        -
-          to: 0.0.0.0/0
-          via: 169.254.0.1
-        -
-          to: '::/0'
-          via: 'fe80::1'
-          on-link: true
-      accept-ra: false
-      nameservers:
-        addresses:
-          - 1.1.1.1
-          - 8.8.8.8
-          - '2606:4700:4700::1111'
-          - '2001:4860:4860::8888'
-YAML."\n",
-            [$profile, 'ipv6-only-config-unit', 'virtual-machine'] => <<<'YAML'
+            ['ipv6-only-config-unit', 'virtual-machine'] => <<<'YAML'
 network:
   version: 2
   ethernets:
@@ -764,7 +576,7 @@ network:
           - '2606:4700:4700::1111'
           - '2001:4860:4860::8888'
 YAML."\n",
-            [$profile, 'ipv6-only-config-unit', 'container'] => <<<'YAML'
+            ['ipv6-only-config-unit', 'container'] => <<<'YAML'
 network:
   version: 2
   ethernets:

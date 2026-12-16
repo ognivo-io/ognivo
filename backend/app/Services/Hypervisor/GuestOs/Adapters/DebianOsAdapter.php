@@ -8,18 +8,13 @@ use App\ValueObjects\Hypervisor\SshInstallSpec;
 use Override;
 
 /**
- * Guest OS adapter for Debian-based cloud images requiring an explicit /32 host route to 169.254.0.1.
+ * Guest OS adapter for Debian-family cloud images (Debian, Ubuntu, Mint, Pop!_OS, Kali, Devuan, Raspbian)
+ * using Netplan v2 on-link link-local routing.
  */
-class DebianOsAdapter extends AbstractLinuxCloudInitOsAdapter
+final class DebianOsAdapter extends AbstractLinuxCloudInitOsAdapter
 {
     #[Override]
     public function family(): string
-    {
-        return 'debian';
-    }
-
-    #[Override]
-    public function defaultUsername(): string
     {
         return 'debian';
     }

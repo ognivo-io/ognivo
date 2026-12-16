@@ -14,7 +14,6 @@ use App\Services\Hypervisor\GuestOs\Adapters\DebianOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\GentooOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\RhelOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\SuseOsAdapter;
-use App\Services\Hypervisor\GuestOs\Adapters\UbuntuOsAdapter;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\Support\Network\NetworkConstants;
@@ -34,24 +33,18 @@ final class GuestOsResolverTest extends TestCase
         $this->resolver = new GuestOsResolver;
     }
 
-    public function test_resolves_ubuntu_adapter_from_image_and_string(): void
-    {
-        $image = new Image(['name' => 'ubuntu/24.04']);
-
-        foreach ([$image, 'ubuntu/24.04', 'images:Ubuntu/24.04', 'mint/22', 'pop-os/24.04', 'unknown-distro', '', null] as $input) {
-            $adapter = $this->resolver->resolve($input);
-
-            $this->assertInstanceOf(UbuntuOsAdapter::class, $adapter);
-            $this->assertInstanceOf(DebianOsAdapter::class, $adapter);
-            $this->assertSame('debian', $adapter->family());
-            $this->assertSame('ubuntu', $adapter->defaultUsername());
-            $this->assertCommonAdapterDefaults($adapter);
-        }
-    }
-
     public function test_resolves_debian_adapter_from_image_and_string(): void
     {
         $cases = [
+            new Image(['name' => 'ubuntu/24.04']),
+            'ubuntu/24.04',
+            'images:Ubuntu/24.04',
+            'pop-os/24.04',
+            'mint/22',
+            'linuxmint/22',
+            'unknown-distro',
+            '',
+            null,
             new Image(['name' => 'debian/12/cloud']),
             'debian/12/cloud',
             'images:Debian/12',
@@ -59,15 +52,15 @@ final class GuestOsResolverTest extends TestCase
             'kali/rolling',
             new Image(['name' => 'devuan/daedalus']),
             'devuan/daedalus',
+            'raspberry-pi-os/bookworm',
+            'raspbian/12',
         ];
 
         foreach ($cases as $input) {
             $adapter = $this->resolver->resolve($input);
 
             $this->assertInstanceOf(DebianOsAdapter::class, $adapter);
-            $this->assertNotInstanceOf(UbuntuOsAdapter::class, $adapter);
             $this->assertSame('debian', $adapter->family());
-            $this->assertSame('debian', $adapter->defaultUsername());
             $this->assertCommonAdapterDefaults($adapter);
         }
     }
@@ -85,7 +78,6 @@ final class GuestOsResolverTest extends TestCase
 
             $this->assertInstanceOf(AlpineOsAdapter::class, $adapter);
             $this->assertSame('alpine', $adapter->family());
-            $this->assertSame('alpine', $adapter->defaultUsername());
             $this->assertCommonAdapterDefaults($adapter, expectSecureBootDisabled: true);
         }
     }
@@ -107,25 +99,16 @@ final class GuestOsResolverTest extends TestCase
 
             $this->assertInstanceOf(ArchOsAdapter::class, $adapter);
             $this->assertSame('arch', $adapter->family());
-            $this->assertSame('arch', $adapter->defaultUsername());
             $this->assertCommonAdapterDefaults($adapter, expectSecureBootDisabled: true);
         }
     }
 
     public function test_does_not_match_aarch64_as_arch_linux(): void
     {
-        foreach ([new Image(['name' => 'ubuntu/24.04/aarch64']), 'ubuntu/24.04/aarch64'] as $ubuntuInput) {
-            $ubuntuAdapter = $this->resolver->resolve($ubuntuInput);
-
-            $this->assertInstanceOf(UbuntuOsAdapter::class, $ubuntuAdapter);
-            $this->assertNotInstanceOf(ArchOsAdapter::class, $ubuntuAdapter);
-        }
-
-        foreach ([new Image(['name' => 'debian/12/cloud/aarch64']), 'debian/12/cloud/aarch64'] as $debianInput) {
+        foreach ([new Image(['name' => 'ubuntu/24.04/aarch64']), 'ubuntu/24.04/aarch64', new Image(['name' => 'debian/12/cloud/aarch64']), 'debian/12/cloud/aarch64'] as $debianInput) {
             $debianAdapter = $this->resolver->resolve($debianInput);
 
             $this->assertInstanceOf(DebianOsAdapter::class, $debianAdapter);
-            $this->assertNotInstanceOf(UbuntuOsAdapter::class, $debianAdapter);
             $this->assertNotInstanceOf(ArchOsAdapter::class, $debianAdapter);
         }
     }
@@ -135,8 +118,8 @@ final class GuestOsResolverTest extends TestCase
         $cases = [
             new Image(['name' => 'opensuse/15.6']),
             'opensuse/15.6',
-            'sles/15',
             'suse/tumbleweed',
+            'sles/15',
         ];
 
         foreach ($cases as $input) {
@@ -144,7 +127,6 @@ final class GuestOsResolverTest extends TestCase
 
             $this->assertInstanceOf(SuseOsAdapter::class, $adapter);
             $this->assertSame('suse', $adapter->family());
-            $this->assertSame('opensuse', $adapter->defaultUsername());
             $this->assertCommonAdapterDefaults($adapter);
         }
     }
@@ -162,7 +144,6 @@ final class GuestOsResolverTest extends TestCase
 
             $this->assertInstanceOf(GentooOsAdapter::class, $adapter);
             $this->assertSame('gentoo', $adapter->family());
-            $this->assertSame('gentoo', $adapter->defaultUsername());
             $this->assertCommonAdapterDefaults($adapter, expectSecureBootDisabled: true);
         }
     }
@@ -172,8 +153,6 @@ final class GuestOsResolverTest extends TestCase
         $cases = [
             new Image(['name' => 'freebsd/14.1']),
             'freebsd/14.1',
-            'openbsd/7.5',
-            'netbsd/10.0',
         ];
 
         foreach ($cases as $input) {
@@ -181,7 +160,6 @@ final class GuestOsResolverTest extends TestCase
 
             $this->assertInstanceOf(BsdOsAdapter::class, $adapter);
             $this->assertSame('bsd', $adapter->family());
-            $this->assertSame('freebsd', $adapter->defaultUsername());
             $this->assertCommonAdapterDefaults(
                 $adapter,
                 expectSecureBootDisabled: true,
@@ -189,29 +167,31 @@ final class GuestOsResolverTest extends TestCase
                 expectCloudInitDisk: true,
             );
         }
+
+        $this->assertNull($this->resolver->resolveKnown('openbsd/7.5'));
+        $this->assertNull($this->resolver->resolveKnown('netbsd/10.0'));
     }
 
-    public function test_resolves_rhel_adapter_and_distro_usernames_from_image_and_string(): void
+    public function test_resolves_rhel_adapter_from_image_and_string(): void
     {
         $cases = [
-            ['almalinux/9', 'almalinux', false],
-            ['rockylinux/9', 'rocky', false],
-            ['centos/9-Stream', 'centos', false],
-            ['fedora/40', 'fedora', false],
-            ['oracle/9', 'cloud-user', false],
-            ['rhel/9', 'cloud-user', false],
-            ['amazonlinux/2023', 'ec2-user', false],
-            ['amazon/2', 'ec2-user', false],
-            ['openeuler/24.03', 'root', true],
+            ['almalinux/9', false],
+            ['rockylinux/9', false],
+            ['centos/9-Stream', false],
+            ['fedora/40', false],
+            ['oracle/9', false],
+            ['rhel/9', false],
+            ['amazonlinux/2023', false],
+            ['amazon/2', false],
+            ['openeuler/24.03', true],
         ];
 
-        foreach ($cases as [$imageName, $expectedUsername, $expectSecureBootDisabled]) {
+        foreach ($cases as [$imageName, $expectSecureBootDisabled]) {
             foreach ([new Image(['name' => $imageName]), $imageName] as $input) {
                 $adapter = $this->resolver->resolve($input);
 
                 $this->assertInstanceOf(RhelOsAdapter::class, $adapter);
                 $this->assertSame('rhel', $adapter->family());
-                $this->assertSame($expectedUsername, $adapter->defaultUsername());
                 $this->assertCommonAdapterDefaults(
                     $adapter,
                     expectSecureBootDisabled: $expectSecureBootDisabled,
@@ -223,6 +203,13 @@ final class GuestOsResolverTest extends TestCase
     public function test_alpine_routed_network_config_for_vm_and_container(): void
     {
         $adapter = $this->resolver->resolve('alpine/3.20');
+        $expectedRoutes = [
+            [
+                'to' => '0.0.0.0/0',
+                'via' => '169.254.0.1',
+                'on-link' => true,
+            ],
+        ];
 
         $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
             mac: '02:54:00:00:00:23',
@@ -232,10 +219,10 @@ final class GuestOsResolverTest extends TestCase
             dnsServers: ['1.1.1.1'],
         ));
 
-        $this->assertAlpineV1Config(
+        $this->assertNetplanV2Config(
             yaml: $vmYaml,
             expectedAddress: '198.51.100.113/32',
-            expectedGateway: '169.254.0.1',
+            expectedRoutes: $expectedRoutes,
             expectedDns: ['1.1.1.1'],
             expectedMacAddress: '02:54:00:00:00:23',
         );
@@ -248,10 +235,10 @@ final class GuestOsResolverTest extends TestCase
             dnsServers: [],
         ));
 
-        $this->assertAlpineV1Config(
+        $this->assertNetplanV2Config(
             yaml: $containerYaml,
             expectedAddress: '198.51.100.113/32',
-            expectedGateway: '169.254.0.1',
+            expectedRoutes: $expectedRoutes,
             expectedDns: ['1.1.1.1', '8.8.8.8'],
         );
     }
@@ -303,8 +290,7 @@ final class GuestOsResolverTest extends TestCase
     {
         $adapter = $this->resolver->resolve('debian/12/cloud');
         $expectedRoutes = [
-            ['to' => '169.254.0.1/32'],
-            ['to' => '0.0.0.0/0', 'via' => '169.254.0.1'],
+            ['to' => '0.0.0.0/0', 'via' => '169.254.0.1', 'on-link' => true],
         ];
 
         $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
@@ -343,7 +329,7 @@ final class GuestOsResolverTest extends TestCase
     {
         $adapter = $this->resolver->resolve('almalinux/9');
         $expectedRoutes = [
-            ['to' => '0.0.0.0/0', 'via' => '169.254.0.1'],
+            ['to' => '0.0.0.0/0', 'via' => '169.254.0.1', 'on-link' => true],
         ];
 
         $vmYaml = $adapter->buildNetworkConfig(new GuestNetworkSpec(
@@ -562,18 +548,17 @@ final class GuestOsResolverTest extends TestCase
         $this->assertArrayNotHasKey('migration.stateful', $adapter->extraInstanceConfig(InstanceType::VirtualMachine));
     }
 
-    public function test_resolve_known_returns_null_for_unknown_images_while_resolve_falls_back_to_ubuntu(): void
+    public function test_resolve_known_returns_null_for_unknown_images_while_resolve_falls_back_to_debian(): void
     {
         foreach (['unknown/os', 'unknown-distro', '', null, new Image(['name' => 'custom/os'])] as $unknown) {
             $this->assertNull($this->resolver->resolveKnown($unknown));
-            $this->assertInstanceOf(UbuntuOsAdapter::class, $this->resolver->resolve($unknown));
+            $this->assertInstanceOf(DebianOsAdapter::class, $this->resolver->resolve($unknown));
         }
 
-        foreach (['ubuntu/24.04', 'linuxmint/22', 'pop-os/24.04', 'pop_os/24.04'] as $ubuntuFamily) {
-            $this->assertInstanceOf(UbuntuOsAdapter::class, $this->resolver->resolveKnown($ubuntuFamily));
+        foreach (['ubuntu/24.04', 'mint/22', 'linuxmint/22', 'pop-os/24.04', 'pop_os/24.04', 'debian/12/cloud'] as $debianFamily) {
+            $this->assertInstanceOf(DebianOsAdapter::class, $this->resolver->resolveKnown($debianFamily));
         }
 
-        $this->assertInstanceOf(DebianOsAdapter::class, $this->resolver->resolveKnown('debian/12/cloud'));
         $this->assertInstanceOf(AlpineOsAdapter::class, $this->resolver->resolveKnown('alpine/3.20'));
         $this->assertInstanceOf(RhelOsAdapter::class, $this->resolver->resolveKnown('almalinux/9'));
         $this->assertInstanceOf(ArchOsAdapter::class, $this->resolver->resolveKnown('archlinux'));
@@ -595,9 +580,21 @@ final class GuestOsResolverTest extends TestCase
         $this->assertSame('debian', $this->resolver->suggestDefaultUser('debian/12/cloud'));
         $this->assertSame('alpine', $this->resolver->suggestDefaultUser('alpine/3.20', 'cloud'));
         $this->assertSame('almalinux', $this->resolver->suggestDefaultUser('almalinux/9', 'cloud'));
+        $this->assertSame('kali', $this->resolver->suggestDefaultUser('kali/rolling', 'cloud'));
+        $this->assertSame('devuan', $this->resolver->suggestDefaultUser('devuan/daedalus', 'cloud'));
+        $this->assertSame('sles', $this->resolver->suggestDefaultUser('sles/15', 'cloud'));
+        $this->assertSame('azureuser', $this->resolver->suggestDefaultUser('azurelinux/3.0', 'cloud'));
+        $this->assertSame('mint', $this->resolver->suggestDefaultUser('mint/22', 'cloud'));
+        $this->assertSame('mint', $this->resolver->suggestDefaultUser('mint/22', 'cloud', 'https://images.linuxcontainers.org'));
+        $this->assertSame('cachyos', $this->resolver->suggestDefaultUser('cachyos/desktop', 'cloud'));
+        $this->assertSame('cachyos', $this->resolver->suggestDefaultUser('cachyos/desktop', 'cloud', 'https://images.linuxcontainers.org'));
+        $this->assertSame('centos', $this->resolver->suggestDefaultUser('centos/9-Stream', 'cloud'));
+        $this->assertSame('centos', $this->resolver->suggestDefaultUser('centos/9-Stream', 'cloud', 'https://images.linuxcontainers.org'));
+        $this->assertSame('oracle', $this->resolver->suggestDefaultUser('oracle/9', 'cloud'));
+        $this->assertSame('rhel', $this->resolver->suggestDefaultUser('rhel/9', 'cloud'));
 
         $this->assertSame(
-            'cloud-user',
+            'rocky',
             $this->resolver->suggestDefaultUser('rockylinux/9', 'cloud', 'https://images.linuxcontainers.org'),
         );
         $this->assertSame('rocky', $this->resolver->suggestDefaultUser('rockylinux/9', 'cloud'));
@@ -623,27 +620,18 @@ final class GuestOsResolverTest extends TestCase
         $this->assertNull($this->resolver->suggestDefaultUser('', 'cloud'));
     }
 
-    public function test_adapters_expose_sudo_group_package_install_commands_and_user_create_commands(): void
+    public function test_adapters_expose_sudo_group_install_commands_and_user_create_commands(): void
     {
         $debian = new DebianOsAdapter;
         $this->assertSame('sudo', $debian->sudoGroup());
-        $this->assertSame('sudo', $debian->sudoPackage());
         $this->assertSame([
             'DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update && DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y sudo',
         ], $debian->sudoInstallCommands());
         $this->assertSame(['useradd -m -s /bin/bash -G sudo debian'], $debian->userCreateCommand('debian', $debian->sudoGroup()));
         $this->assertSame(['openssh-server', 'sudo'], $debian->sshInstallSpec()->packages);
 
-        $ubuntu = new UbuntuOsAdapter;
-        $this->assertSame('sudo', $ubuntu->sudoGroup());
-        $this->assertSame('sudo', $ubuntu->sudoPackage());
-        $this->assertSame($debian->sudoInstallCommands(), $ubuntu->sudoInstallCommands());
-        $this->assertSame(['useradd -m -s /bin/bash -G sudo ubuntu'], $ubuntu->userCreateCommand('ubuntu', $ubuntu->sudoGroup()));
-        $this->assertSame(['openssh-server', 'sudo'], $ubuntu->sshInstallSpec()->packages);
-
         $alpine = new AlpineOsAdapter;
         $this->assertSame('wheel', $alpine->sudoGroup());
-        $this->assertSame('sudo', $alpine->sudoPackage());
         $this->assertSame(['apk update && apk add --no-cache sudo'], $alpine->sudoInstallCommands());
         $this->assertSame([
             'adduser -D -s /bin/sh alpine',
@@ -651,33 +639,28 @@ final class GuestOsResolverTest extends TestCase
         ], $alpine->userCreateCommand('alpine', $alpine->sudoGroup()));
         $this->assertSame(['openssh', 'sudo'], $alpine->sshInstallSpec()->packages);
 
-        $rhel = new RhelOsAdapter('rocky');
+        $rhel = new RhelOsAdapter;
         $this->assertSame('wheel', $rhel->sudoGroup());
-        $this->assertSame('sudo', $rhel->sudoPackage());
         $this->assertSame(['dnf install -y sudo'], $rhel->sudoInstallCommands());
         $this->assertSame(['useradd -m -s /bin/bash -G wheel rocky'], $rhel->userCreateCommand('rocky', $rhel->sudoGroup()));
 
         $arch = new ArchOsAdapter;
         $this->assertSame('wheel', $arch->sudoGroup());
-        $this->assertSame('sudo', $arch->sudoPackage());
         $this->assertSame(['pacman -Sy --noconfirm sudo'], $arch->sudoInstallCommands());
         $this->assertSame(['useradd -m -s /bin/bash -G wheel arch'], $arch->userCreateCommand('arch', $arch->sudoGroup()));
 
         $suse = new SuseOsAdapter;
-        $this->assertSame('wheel', $suse->sudoGroup());
-        $this->assertSame('sudo', $suse->sudoPackage());
+        $this->assertSame('users', $suse->sudoGroup());
         $this->assertSame(['zypper --non-interactive install -y sudo'], $suse->sudoInstallCommands());
-        $this->assertSame(['useradd -m -s /bin/bash -G wheel opensuse'], $suse->userCreateCommand('opensuse', $suse->sudoGroup()));
+        $this->assertSame(['groupadd -f users && useradd -m -s /bin/bash -G users opensuse'], $suse->userCreateCommand('opensuse', $suse->sudoGroup()));
 
         $gentoo = new GentooOsAdapter;
         $this->assertSame('wheel', $gentoo->sudoGroup());
-        $this->assertNull($gentoo->sudoPackage());
         $this->assertSame([], $gentoo->sudoInstallCommands());
         $this->assertSame(['useradd -m -s /bin/bash -G wheel gentoo'], $gentoo->userCreateCommand('gentoo', $gentoo->sudoGroup()));
 
         $bsd = new BsdOsAdapter;
         $this->assertSame('wheel', $bsd->sudoGroup());
-        $this->assertNull($bsd->sudoPackage());
         $this->assertSame([], $bsd->sudoInstallCommands());
         $this->assertSame(['pw useradd -n freebsd -m -s /bin/sh -G wheel'], $bsd->userCreateCommand('freebsd', $bsd->sudoGroup()));
     }

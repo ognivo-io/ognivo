@@ -6,6 +6,7 @@ namespace App\Services\Hypervisor\GuestOs\Adapters;
 
 use App\Enums\Vm\InstanceType;
 use App\Services\Hypervisor\GuestOs\Contracts\GuestOsAdapterInterface;
+use App\Services\Hypervisor\GuestOs\LinuxNetworkReconcileScriptBuilder;
 use App\Support\Cast;
 use App\Support\Network\NetworkConstants;
 use App\ValueObjects\Hypervisor\GuestNetworkSpec;
@@ -26,8 +27,11 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
     protected function routedRoutes(): array
     {
         return [
-            ['to' => NetworkConstants::ROUTED_GUEST_GATEWAY.'/32'],
-            ['to' => '0.0.0.0/0', 'via' => NetworkConstants::ROUTED_GUEST_GATEWAY],
+            [
+                'to' => '0.0.0.0/0',
+                'via' => NetworkConstants::ROUTED_GUEST_GATEWAY,
+                'on-link' => true,
+            ],
         ];
     }
 
@@ -142,14 +146,80 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
     }
 
     /**
+     * Build distro-agnostic cloud-init vendor-data to reconcile on-link routes and container DNS.
+     *
      * @param  array<string>|null  $dnsServers
      */
     #[Override]
     public function buildVendorData(
         ?array $dnsServers = null,
         InstanceType $instanceType = InstanceType::VirtualMachine,
+        ?GuestNetworkSpec $networkSpec = null,
     ): ?string {
-        return null;
+        if (! $this->shouldEmitNetworkReconciler($instanceType, $networkSpec)) {
+            return null;
+        }
+
+        $script = $this->buildNetworkReconcileScript($dnsServers, $instanceType, $networkSpec);
+
+        $data = [
+            'write_files' => [
+                [
+                    'path' => '/var/lib/cloud/scripts/per-boot/10-ognivo-net-reconcile.sh',
+                    'permissions' => '0755',
+                    'content' => $script,
+                ],
+            ],
+            'runcmd' => [
+                '/var/lib/cloud/scripts/per-boot/10-ognivo-net-reconcile.sh',
+            ],
+        ];
+
+        return "#cloud-config\n".Yaml::dump($data, inline: 10, indent: 2, flags: Yaml::DUMP_MULTI_LINE_LITERAL_BLOCK);
+    }
+
+    /**
+     * Determine whether the distro-agnostic network reconciler should be injected into vendor-data.
+     */
+    protected function shouldEmitNetworkReconciler(InstanceType $instanceType, ?GuestNetworkSpec $networkSpec): bool
+    {
+        if ($instanceType->isContainer()) {
+            return true;
+        }
+
+        if ($networkSpec === null) {
+            return false;
+        }
+
+        if ($networkSpec->mode->isRouted()) {
+            return true;
+        }
+
+        foreach ($networkSpec->addresses as $address) {
+            if ($address->onLink) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Build the POSIX shell script that reconciles on-link routes across networkd, Netplan, NM, wicked, ifupdown, and OpenRC.
+     *
+     * @param  array<string>|null  $dnsServers
+     */
+    private function buildNetworkReconcileScript(
+        ?array $dnsServers,
+        InstanceType $instanceType,
+        ?GuestNetworkSpec $networkSpec,
+    ): string {
+        return (new LinuxNetworkReconcileScriptBuilder)->build(
+            primaryInterface: $this->primaryInterfaceName($instanceType),
+            dnsServers: $dnsServers,
+            instanceType: $instanceType,
+            networkSpec: $networkSpec,
+        );
     }
 
     #[Override]
@@ -159,15 +229,15 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
     }
 
     #[Override]
-    public function sudoGroup(): string
+    public function defaultShell(): string
     {
-        return 'wheel';
+        return '/bin/bash';
     }
 
     #[Override]
-    public function sudoPackage(): ?string
+    public function sudoGroup(): string
     {
-        return 'sudo';
+        return 'wheel';
     }
 
     /**
@@ -185,9 +255,13 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
     #[Override]
     public function userCreateCommand(string $username, string $sudoGroup): array
     {
+        $shell = $this->defaultShell();
+        $safeShell = preg_match('/^[a-zA-Z0-9_\/.-]+$/', $shell) === 1 ? $shell : escapeshellarg($shell);
+
         return [
             sprintf(
-                'useradd -m -s /bin/bash -G %s %s',
+                'useradd -m -s %s -G %s %s',
+                $safeShell,
                 $this->sanitizeShellToken($sudoGroup),
                 $this->sanitizeShellToken($username),
             ),

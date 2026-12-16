@@ -24,9 +24,9 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
     }
 
     #[Override]
-    public function defaultUsername(): string
+    public function defaultShell(): string
     {
-        return 'freebsd';
+        return '/bin/sh';
     }
 
     #[Override]
@@ -83,6 +83,7 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
         $addresses = [];
         $routes = [];
         $gateway4 = null;
+        $gateway6 = null;
         $hasIpv6 = false;
 
         foreach ($spec->addresses as $address) {
@@ -114,6 +115,8 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
                 $trimmedGateway = trim($address->gateway);
                 if ($address->family === 4) {
                     $gateway4 = $trimmedGateway;
+                } else {
+                    $gateway6 = $trimmedGateway;
                 }
 
                 $route = [
@@ -133,6 +136,7 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
             dnsServers: $spec->dnsServers,
             instanceType: $spec->instanceType,
             gateway4: $gateway4,
+            gateway6: $gateway6,
             disableAcceptRa: $hasIpv6,
         );
     }
@@ -144,6 +148,7 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
     public function buildVendorData(
         ?array $dnsServers = null,
         InstanceType $instanceType = InstanceType::VirtualMachine,
+        ?GuestNetworkSpec $networkSpec = null,
     ): ?string {
         return null;
     }
@@ -158,12 +163,6 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
     public function sudoGroup(): string
     {
         return 'wheel';
-    }
-
-    #[Override]
-    public function sudoPackage(): ?string
-    {
-        return null;
     }
 
     /**
@@ -183,9 +182,11 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
     {
         $safeUser = preg_match('/^[a-zA-Z0-9_.-]+$/', $username) === 1 ? $username : escapeshellarg($username);
         $safeGroup = preg_match('/^[a-zA-Z0-9_.-]+$/', $sudoGroup) === 1 ? $sudoGroup : escapeshellarg($sudoGroup);
+        $shell = $this->defaultShell();
+        $safeShell = preg_match('/^[a-zA-Z0-9_\/.-]+$/', $shell) === 1 ? $shell : escapeshellarg($shell);
 
         return [
-            sprintf('pw useradd -n %s -m -s /bin/sh -G %s', $safeUser, $safeGroup),
+            sprintf('pw useradd -n %s -m -s %s -G %s', $safeUser, $safeShell, $safeGroup),
         ];
     }
 
@@ -215,15 +216,9 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
         $trimmedIpv6 = $ipv6Address !== null ? trim($ipv6Address) : '';
         if ($trimmedIpv6 !== '') {
             // UNVERIFIED (Spike S2): FreeBSD dual-stack nuageinit + rc.conf routing pending live Incus verification.
-            [$resolvedIpv6, $resolvedPrefix] = $this->splitAddressAndPrefix($trimmedIpv6, $ipv6Prefix);
             $gw6 = sprintf('%s%%%s', NetworkConstants::ROUTED_GUEST_GATEWAY_V6, $interface);
             $content .= sprintf(
-                "ifconfig_%s_ipv6=\"inet6 %s prefixlen %d\"\nipv6_static_routes=\"ognivo_gw6\"\nroute_ognivo_gw6=\"-host %s -interface %s\"\nipv6_defaultrouter=\"%s\"\n",
-                $interface,
-                $resolvedIpv6,
-                $resolvedPrefix,
-                $gw6,
-                $interface,
+                "ipv6_defaultrouter=\"%s\"\n",
                 $gw6,
             );
         }
@@ -233,6 +228,7 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
             'permissions' => '0644',
             'content' => $content,
         ];
+        $routingRestartCmd = 'service routing restart';
 
         if ($userData !== null && trim($userData) !== '') {
             $trimmed = ltrim($userData);
@@ -250,13 +246,24 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
                 $existingFiles[] = $routingFile;
                 $parsed['write_files'] = $existingFiles;
 
+                $existingRuncmd = isset($parsed['runcmd']) && is_array($parsed['runcmd'])
+                    ? array_values($parsed['runcmd'])
+                    : [];
+                if (! in_array($routingRestartCmd, $existingRuncmd, true)) {
+                    $existingRuncmd[] = $routingRestartCmd;
+                }
+                $parsed['runcmd'] = $existingRuncmd;
+
                 return "#cloud-config\n".Yaml::dump($parsed, inline: 10, indent: 2, flags: Yaml::DUMP_MULTI_LINE_LITERAL_BLOCK);
             }
 
             return $userData;
         }
 
-        return "#cloud-config\n".Yaml::dump(['write_files' => [$routingFile]], inline: 10, indent: 2, flags: Yaml::DUMP_MULTI_LINE_LITERAL_BLOCK);
+        return "#cloud-config\n".Yaml::dump([
+            'write_files' => [$routingFile],
+            'runcmd' => [$routingRestartCmd],
+        ], inline: 10, indent: 2, flags: Yaml::DUMP_MULTI_LINE_LITERAL_BLOCK);
     }
 
     /**
@@ -273,24 +280,6 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
     }
 
     /**
-     * Split an optional CIDR suffix from an address string, falling back to the given prefix.
-     *
-     * @return array{0: string, 1: int}
-     */
-    private function splitAddressAndPrefix(string $address, int $defaultPrefix): array
-    {
-        $slashPos = strpos($address, '/');
-        if ($slashPos !== false) {
-            $ip = substr($address, 0, $slashPos);
-            $prefix = substr($address, $slashPos + 1);
-
-            return [trim($ip), (int) $prefix];
-        }
-
-        return [$address, $defaultPrefix];
-    }
-
-    /**
      * Build and serialize a Netplan v2 YAML document targeting the BSD primary interface directly without match/set-name renaming.
      *
      * @param  list<string>  $addresses
@@ -303,6 +292,7 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
         ?array $dnsServers,
         InstanceType $instanceType,
         ?string $gateway4 = null,
+        ?string $gateway6 = null,
         bool $disableAcceptRa = false,
     ): string {
         $interface = $this->primaryInterfaceName($instanceType);
@@ -314,6 +304,10 @@ final class BsdOsAdapter implements GuestOsAdapterInterface
 
         if ($gateway4 !== null) {
             $interfaceConfig['gateway4'] = $gateway4;
+        }
+
+        if ($gateway6 !== null) {
+            $interfaceConfig['gateway6'] = $gateway6;
         }
 
         if ($routes !== []) {

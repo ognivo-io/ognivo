@@ -11,34 +11,32 @@ use App\Services\Hypervisor\GuestOs\Adapters\DebianOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\GentooOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\RhelOsAdapter;
 use App\Services\Hypervisor\GuestOs\Adapters\SuseOsAdapter;
-use App\Services\Hypervisor\GuestOs\Adapters\UbuntuOsAdapter;
 use App\ValueObjects\Hypervisor\SshInstallSpec;
 use PHPUnit\Framework\TestCase;
 
 final class SshInstallSpecTest extends TestCase
 {
-    public function test_debian_and_ubuntu_adapters_return_verified_ssh_install_spec(): void
+    public function test_debian_adapter_returns_verified_ssh_install_spec(): void
     {
-        foreach ([new DebianOsAdapter, new UbuntuOsAdapter] as $adapter) {
-            $spec = $adapter->sshInstallSpec();
+        $adapter = new DebianOsAdapter;
+        $spec = $adapter->sshInstallSpec();
 
-            $this->assertInstanceOf(SshInstallSpec::class, $spec);
-            $this->assertSame(['openssh-server', 'sudo'], $spec->packages);
-            $this->assertSame([
-                'DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update',
-                'DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y openssh-server',
-            ], $spec->installCommands);
-            $this->assertSame(['systemctl enable --now ssh'], $spec->enableStartCommands);
-            $this->assertSame(
-                'systemctl is-active --quiet ssh || systemctl is-active --quiet ssh.socket',
-                $spec->verifyCommand,
-            );
-            $this->assertSame(
-                ['systemctl enable --now ssh || systemctl enable --now ssh.socket'],
-                $spec->cloudInitRuncmd,
-            );
-            $this->assertSpecDoesNotModifySshdConfig($spec);
-        }
+        $this->assertInstanceOf(SshInstallSpec::class, $spec);
+        $this->assertSame(['openssh-server', 'sudo'], $spec->packages);
+        $this->assertSame([
+            'DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update',
+            'DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y openssh-server',
+        ], $spec->installCommands);
+        $this->assertSame(['systemctl enable --now ssh'], $spec->enableStartCommands);
+        $this->assertSame(
+            'systemctl is-active --quiet ssh || systemctl is-active --quiet ssh.socket',
+            $spec->verifyCommand,
+        );
+        $this->assertSame(
+            ['systemctl enable --now ssh || systemctl enable --now ssh.socket'],
+            $spec->cloudInitRuncmd,
+        );
+        $this->assertSpecDoesNotModifySshdConfig($spec);
     }
 
     public function test_alpine_adapter_returns_verified_ssh_install_spec(): void
@@ -96,13 +94,15 @@ final class SshInstallSpecTest extends TestCase
     public function test_gentoo_adapter_returns_verified_ssh_install_spec(): void
     {
         $spec = (new GentooOsAdapter)->sshInstallSpec();
+        $expectedEnable = 'if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then systemctl enable --now sshd; else rc-update add sshd default && rc-service sshd start; fi';
+        $expectedVerify = 'if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then systemctl is-active --quiet sshd; else rc-service sshd status; fi';
 
         $this->assertInstanceOf(SshInstallSpec::class, $spec);
         $this->assertSame(['net-misc/openssh'], $spec->packages);
         $this->assertSame(['emerge --quiet net-misc/openssh'], $spec->installCommands);
-        $this->assertSame(['rc-update add sshd default', 'rc-service sshd start'], $spec->enableStartCommands);
-        $this->assertSame('rc-service sshd status', $spec->verifyCommand);
-        $this->assertSame(['rc-update add sshd default', 'rc-service sshd start'], $spec->cloudInitRuncmd);
+        $this->assertSame([$expectedEnable], $spec->enableStartCommands);
+        $this->assertSame($expectedVerify, $spec->verifyCommand);
+        $this->assertSame([$expectedEnable], $spec->cloudInitRuncmd);
         $this->assertSpecDoesNotModifySshdConfig($spec);
     }
 

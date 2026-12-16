@@ -69,7 +69,7 @@ final class AccessProvisionJob implements ShouldQueue
         public readonly ?int $accessProvisionId = null,
         public readonly ?int $credentialRevision = null,
     ) {
-        $this->onQueue(QueueName::High);
+        $this->onQueue(QueueName::Heavy);
     }
 
     /**

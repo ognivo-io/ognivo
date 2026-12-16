@@ -627,9 +627,9 @@ network:
       addresses:
         - 198.51.100.111/32
       routes:
-        - to: 169.254.0.1/32
         - to: 0.0.0.0/0
           via: 169.254.0.1
+          on-link: true
       nameservers:
         addresses:
           - 1.1.1.1
@@ -658,6 +658,7 @@ network:
       routes:
         - to: 0.0.0.0/0
           via: 169.254.0.1
+          on-link: true
       nameservers:
         addresses:
           - 1.1.1.1
@@ -708,5 +709,31 @@ YAML), Yaml::parse($rhelYaml));
             $this->assertStringContainsString('bridged', $e->getMessage());
             $this->assertStringContainsString('eno1, incusbr0', $e->getMessage());
         }
+    }
+
+    public function test_bridged_pool_with_out_of_subnet_gateway_emits_on_link_and_vendor_data_reconciler(): void
+    {
+        [$vm, $allocation] = $this->createWorkload(
+            instanceType: InstanceType::VirtualMachine,
+            networkMode: 'bridged',
+            parentInterface: 'br0',
+            cidr: '198.51.100.0/24',
+            ip: '198.51.100.42',
+            gateway: '169.254.0.1',
+            dnsServers: ['1.1.1.1'],
+        );
+
+        $spec = $this->builder->build($vm, $allocation, 'default', ['br0']);
+        $netplan = Yaml::parse((string) $spec['config']['cloud-init.network-config']);
+
+        $this->assertSame([
+            [
+                'to' => '0.0.0.0/0',
+                'via' => '169.254.0.1',
+                'on-link' => true,
+            ],
+        ], $netplan['network']['ethernets']['eth0']['routes'] ?? null);
+        $this->assertArrayHasKey('cloud-init.vendor-data', $spec['config']);
+        $this->assertStringContainsString('10-ognivo-net-reconcile.sh', (string) $spec['config']['cloud-init.vendor-data']);
     }
 }

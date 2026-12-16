@@ -682,12 +682,12 @@ final class AccessProvisionJobTest extends TestCase
         $this->assertSame([], $this->driver->getExecHistory($vm));
     }
 
-    public function test_job_serialization_carries_scalar_identifiers_only_and_queues_on_high(): void
+    public function test_job_serialization_carries_scalar_identifiers_only_and_queues_on_heavy(): void
     {
         $job = new AccessProvisionJob(vmId: 42, accessProvisionId: 99, credentialRevision: 7);
         $serialized = serialize($job);
 
-        $this->assertSame(QueueName::High->value, $job->queue);
+        $this->assertSame(QueueName::Heavy->value, $job->queue);
         $this->assertStringContainsString('42', $serialized);
         $this->assertStringContainsString('99', $serialized);
         $this->assertStringContainsString('7', $serialized);
@@ -996,8 +996,8 @@ final class AccessProvisionJobTest extends TestCase
         $this->runJob(new AccessProvisionJob($vm->id, null, 1));
 
         $vm->refresh();
-        $this->assertSame(AccessStatus::Applied, $vm->access_status);
         $this->assertNull($vm->access_error);
+        $this->assertSame(AccessStatus::Applied, $vm->access_status);
         $this->assertTrue($sudoInstalled);
         $this->assertTrue($userCreated);
 
@@ -1096,8 +1096,8 @@ final class AccessProvisionJobTest extends TestCase
         $this->runJob(new AccessProvisionJob($vm->id, $provision->id, 1));
 
         $vm->refresh();
-        $this->assertSame(AccessStatus::Applied, $vm->access_status);
         $this->assertNull($vm->access_error);
+        $this->assertSame(AccessStatus::Applied, $vm->access_status);
         $this->assertSame(1, $passwordCalls);
         $this->assertTrue((bool) ($vm->access_progress['verified'] ?? false));
     }
@@ -1164,6 +1164,95 @@ final class AccessProvisionJobTest extends TestCase
         }
 
         return null;
+    }
+
+    public function test_provisions_opensuse_container_when_cloud_init_exits_two_with_empty_errors_and_writes_no_targetpw_sudoers(): void
+    {
+        $this->createImageWithProfile(
+            name: 'opensuse/16.1',
+            instanceType: 'container',
+            hasCloudInit: true,
+            hasAgent: false,
+            sshServer: SshServerMode::Present,
+            defaultUser: 'opensuse',
+        );
+
+        $vm = $this->createVm([
+            'name' => 'ct-suse-exit2',
+            'instance_type' => 'container',
+            'os_image' => 'opensuse/16.1',
+            'default_user' => 'opensuse',
+            'access_method' => AccessMethod::Exec,
+            'guest_password_set' => true,
+            'ssh_password_auth' => true,
+        ]);
+
+        $hash = '$6$rounds=5000$saltsaltsalt1234$OpenSuseTestHash12345';
+        $key = SshKey::factory()->create(['user_id' => $this->user->id]);
+        $vm->sshKeys()->attach($key->id);
+
+        AccessProvision::create([
+            'vm_id' => $vm->id,
+            'credential_revision' => 1,
+            'hashed_password' => $hash,
+            'expires_at' => now()->addHour(),
+        ]);
+
+        $this->driver->setInstanceStatus($vm, 'Running');
+        $this->driver->setAgentReady($vm, true);
+        $this->driver->writeFile($vm, '/etc/sudoers', "Defaults targetpw\n@includedir /etc/sudoers.d\n", 0, 0, '0440');
+        $this->driver->writeFile($vm, '/etc/ssh/sshd_config', "Include /etc/ssh/sshd_config.d/*.conf\n", 0, 0, '0644');
+        $this->driver->writeFile($vm, '/var/lib/cloud/data/result.json', json_encode([
+            'v1' => [
+                'datasource' => 'DataSourceLXD',
+                'errors' => [],
+            ],
+        ], JSON_THROW_ON_ERROR), 0, 0, '0644');
+
+        $userCreated = false;
+        $this->driver->setExecHandler($vm, function (VirtualMachine $target, array $command) use (&$userCreated): ExecResult {
+            $cmd0 = $command[0] ?? '';
+
+            if ($cmd0 === 'cloud-init') {
+                return new ExecResult(2, "status: done\nextended_status: degraded done\n", '');
+            }
+
+            if ($cmd0 === 'id' && ($command[1] ?? '') === '-u' && ($command[2] ?? '') === 'opensuse') {
+                return $userCreated ? new ExecResult(0, "1000\n", '') : new ExecResult(1, '', 'no such user');
+            }
+
+            if ($cmd0 === '/bin/sh' && str_contains((string) ($command[2] ?? ''), 'useradd')) {
+                $userCreated = true;
+
+                return new ExecResult(0, '', '');
+            }
+
+            if ($cmd0 === 'getent' && ($command[2] ?? '') === 'opensuse') {
+                return $userCreated
+                    ? new ExecResult(0, "opensuse:x:1000:100::/home/opensuse:/bin/bash\n", '')
+                    : new ExecResult(2, '', '');
+            }
+
+            if (($verify = $this->maybeSimulateSshVerify($command, 'yes')) !== null) {
+                return $verify;
+            }
+
+            return new ExecResult(0, '', '');
+        });
+
+        app()->call([new AccessProvisionJob($vm->id, null, 1), 'handle']);
+
+        $vm->refresh();
+        $this->assertNull($vm->access_error);
+        $this->assertSame(AccessStatus::Applied, $vm->access_status);
+        $this->assertTrue($userCreated);
+
+        $sudoersDropIn = $this->driver->readFile($vm, '/etc/sudoers.d/99-ognivo-access');
+        $this->assertNotNull($sudoersDropIn);
+        $this->assertSame(
+            "Defaults:opensuse !targetpw, !rootpw, !runaspw\nopensuse ALL=(ALL:ALL) ALL\n",
+            $sudoersDropIn->content,
+        );
     }
 
     /**

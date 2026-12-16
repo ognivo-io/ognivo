@@ -309,6 +309,7 @@ network:
     vtnet0:
       addresses:
         - '2001:db8:200::50/64'
+      gateway6: 'fe80::1'
       routes:
         -
           to: '::/0'
@@ -354,6 +355,7 @@ network:
         - 198.51.100.50/24
         - '2001:db8:200::50/64'
       gateway4: 198.51.100.1
+      gateway6: '2001:db8:200::1'
       routes:
         -
           to: 0.0.0.0/0
@@ -428,6 +430,7 @@ network:
     vtnet0:
       addresses:
         - '2001:db8:300::40/64'
+      gateway6: '2001:db8:300::1'
       routes:
         -
           to: '::/0'
@@ -473,6 +476,7 @@ network:
         - 203.0.113.150/25
         - '2001:db8:300::150/64'
       gateway4: 203.0.113.129
+      gateway6: 'fe80::1'
       routes:
         -
           to: 0.0.0.0/0
@@ -545,6 +549,8 @@ write_files:
       static_routes="ognivo_gw"
       route_ognivo_gw="-host 169.254.0.1 -iface vtnet0"
       defaultrouter="169.254.0.1"
+runcmd:
+  - 'service routing restart'
 
 YAML;
 
@@ -561,10 +567,9 @@ write_files:
       static_routes="ognivo_gw"
       route_ognivo_gw="-host 169.254.0.1 -iface vtnet0"
       defaultrouter="169.254.0.1"
-      ifconfig_vtnet0_ipv6="inet6 2001:db8:100::20 prefixlen 128"
-      ipv6_static_routes="ognivo_gw6"
-      route_ognivo_gw6="-host fe80::1%vtnet0 -interface vtnet0"
       ipv6_defaultrouter="fe80::1%vtnet0"
+runcmd:
+  - 'service routing restart'
 
 YAML;
 
@@ -581,10 +586,9 @@ write_files:
       static_routes="ognivo_gw"
       route_ognivo_gw="-host 169.254.0.1 -iface eth0"
       defaultrouter="169.254.0.1"
-      ifconfig_eth0_ipv6="inet6 2001:db8:100::21 prefixlen 128"
-      ipv6_static_routes="ognivo_gw6"
-      route_ognivo_gw6="-host fe80::1%eth0 -interface eth0"
       ipv6_defaultrouter="fe80::1%eth0"
+runcmd:
+  - 'service routing restart'
 
 YAML;
 
@@ -606,8 +610,9 @@ YAML;
         $routingContent = $writeFiles[1]['content'] ?? '';
         $this->assertIsString($routingContent);
         $this->assertStringContainsString('defaultrouter="169.254.0.1"', $routingContent);
-        $this->assertStringContainsString('ifconfig_vtnet0_ipv6="inet6 2001:db8:100::20 prefixlen 128"', $routingContent);
+        $this->assertStringNotContainsString('ifconfig_vtnet0_ipv6=', $routingContent);
         $this->assertStringContainsString('ipv6_defaultrouter="fe80::1%vtnet0"', $routingContent);
+        $this->assertSame(['service routing restart'], $parsedExisting['runcmd'] ?? null);
 
         $scriptUserData = "#!/bin/sh\necho hello\n";
         $this->assertSame($scriptUserData, $this->adapter->mergeRoutedUserData($scriptUserData, InstanceType::VirtualMachine, '2001:db8:100::20'));
