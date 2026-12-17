@@ -1,6 +1,6 @@
 # Installation Guide
 
-How to get **Ognivo** running, from `git clone` to a working panel. This guide explains what each step does and what to check. The [README](../../README.md#installation) has the short version.
+How to get **Ognivo** running, from `git clone` to a working panel. This guide explains what each step does and what to check. The [README](../../README.md#quick-start) has the short version.
 
 Choose your path:
 
@@ -26,6 +26,7 @@ One Compose project named `ognivo` with these services (names differ only by a `
 | `reverb` | WebSocket server for live updates |
 | `console-proxy` (Node.js) | Web terminal bridge to Incus |
 | `db` (MySQL 8.4), `redis` (Redis 7) | Data stores |
+| `victoriametrics` (VictoriaMetrics) | Single-node time-series telemetry store on an isolated `metrics-network` |
 | `cert-init` (production only) | One-shot job that creates a self-signed TLS certificate if none exists |
 
 The Compose project name is fixed to `ognivo`, so **the name of the folder you clone into does not matter**. Containers and volumes are always named `ognivo-*` and `ognivo_*`.

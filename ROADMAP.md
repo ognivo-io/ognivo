@@ -23,21 +23,6 @@ Development priorities may change based on technical requirements, community fee
     - Resource visibility and management for administrators.
     - Tenant-aware GPU allocation and resource limits.
 
-### External API & Automation
-
-- **External VM Lifecycle API:** Extend the External Integration API to provide complete VM lifecycle management for external systems and automation platforms.
-
-  Planned operations include:
-    - Start virtual machines.
-    - Stop virtual machines.
-    - Suspend virtual machines.
-    - Delete virtual machines.
-    - Retrieve VM status and operation results.
-
-  API operations will build on the existing service-token authentication and authorization model, with tenant isolation, scoped permissions, idempotency protection, and audit logging.
-
-  This will enable integrations with billing platforms, hosting automation systems, and third-party management tools.
-
 ## Future Networking Enhancements
 
 ### IPv6 Support
