@@ -128,10 +128,8 @@ Demo accounts: `admin@ognivo.local` / `password` (Admin) and `customer@ognivo.lo
 ## Roadmap
 
 Ognivo is under active development, with a focus on expanding infrastructure capabilities, improving automation, and supporting more flexible hosting environments.
+For current development priorities, planned features, and future improvements, see [ROADMAP.md](ROADMAP.md). For a history of implemented features, fixes, and releases, see [CHANGELOG.md](CHANGELOG.md).
 
-For current development priorities, planned features, and future improvements, see the [ROADMAP.md](ROADMAP.md).
-
-For a history of implemented features, fixes, and releases, see the [CHANGELOG.md](CHANGELOG.md).
 ## Upgrading and backups
 
 - **Alpha releases:** versions before the first beta may need a fresh install. Each release's notes in [`CHANGELOG.md`](CHANGELOG.md) say whether an in-place upgrade is supported. See [Installation — Update](docs/getting-started/installation.md#update).
