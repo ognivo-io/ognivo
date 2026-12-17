@@ -26,7 +26,6 @@ Ognivo lets you offer VPS-style hosting on your own **Incus** hypervisors. Custo
 
 - [Why Ognivo?](#why-ognivo)
 - [Features](#features)
-- [Architecture](#architecture)
 - [Quick Start](#quick-start)
 - [Supported versions](#supported-versions)
 - [Documentation](#documentation)
@@ -41,40 +40,24 @@ Ognivo lets you offer VPS-style hosting on your own **Incus** hypervisors. Custo
 ## Why Ognivo?
 
 Ognivo is aimed at small hosting providers, labs and self-hosters who run Incus and want a multi-tenant panel with quotas, IP management and a web terminal, without adopting a full virtualization platform.
-
 It is an open-source alternative to hosting panels such as SolusVM and Virtualizor, focused on Incus. It is not a replacement for general-purpose platforms like Proxmox VE and does not aim to be one.
 
 ## Features
 
-| Area                      | What you get                                                                                                                                                                    | Status       |
-|:------------------------- |:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |:------------ |
-| Hypervisor onboarding     | mTLS with `secp384r1` client certificates, one-time trust tokens, server certificate fingerprint and public-key (SPKI) pinning, certificate rotation                            | Alpha        |
-| Web terminal              | `xterm.js` through an isolated `console-proxy`; exec-based shell with a serial-console fallback; single-use Redis tickets (60 s by default)                                     | Alpha        |
-| Images                    | Admin-managed image catalog, per-node image selection, per-type capability profiles (`container` / `virtual-machine`, `ssh_server`, `cloud_init_alias_override`) | Alpha        |
-| Instance access & SSH keys | Exec-first credential provisioning (containers & agent VMs) with `cloud-init` fallback, one-time password reveal (`Cache-Control: no-store`), tenant SSH key vault (`/ssh-keys`), optional OpenSSH setup, and post-create password reset / key sync | Alpha        |
-| Snapshots                 | Async crash-consistent disk snapshots, distributed locks, per-tier quotas, pluggable `BackupTargetInterface`                                                                    | Alpha        |
-| Instance metrics          | Per-instance historical CPU, RAM, root disk, disk I/O, and network traffic (`1h`–`30d`) behind `METRICS_ENABLED`                                                                | Alpha        |
-| Networking / IPAM         | IPv4 and dual-stack (IPv4 + IPv6) pools (Routed, Bridged, Macvlan, and Manual modes), IPv4 mandatory (IPv6-only is not supported), pool address inspector, IP cooldown quarantine, hypervisor preflight checks | Alpha        |
-| Quotas                    | Reusable quota groups and user tiers, race-free provisioning with row locks and Redis mutexes                                                                                   | Alpha        |
-| VPS Plans & Plan Changes  | Versioned VPS plan catalog (`draft` / `published` / `archived`, immutable versions), online upgrades/downgrades, network speed limits, reconciliation                           | Alpha        |
-| Audit log                 | Separate audit DB connection, `INSERT`/`SELECT`-only grants in production, SHA-256 hash chain with HMAC seals, PII pseudonymisation                                             | Alpha        |
-| Real-time UI              | Laravel Reverb WebSockets, drift detection, English and Bulgarian UI, light/dark/system themes                                                                                  | Alpha        |
-| Extensions & Integrations | 18 stable domain events, plus 14 experimental VPS plan events, pluggable service contracts (DNS, billing, notification, backup), webhooks with HMAC-SHA256 & SSRF guard, scoped `srv_` service tokens & `/api/v1/external/*` API for FOSSBilling/WHMCS, UI slot/nav registry, and idempotency keys | Alpha        |
-| LXD driver                | Best-effort compatibility, see [Supported versions](#supported-versions)                                                                                                        | Experimental |
+- **Self-service instances:** KVM VMs and LXC containers with [SSH keys & one-time passwords](docs/features/instance-access.md), [web terminal](docs/features/console.md), [snapshots](docs/features/snapshots.md), and [metrics](docs/features/metrics.md)
+- **Compute nodes & images:** [mTLS host onboarding](docs/features/host-onboarding.md) with certificate pinning and a curated [image catalog](docs/features/images.md)
+- **Networking:** [IPv4 and dual-stack IPAM](docs/features/networking.md) across routed, bridged, macvlan, and manual modes
+- **Plans & quotas:** [versioned VPS plans](docs/features/plans.md) with online upgrades/downgrades and race-free quota tiers
+- **Security & audit:** [tamper-evident audit log](docs/architecture/security-and-audit.md) and panel-enforced tenant terminal privacy
+- **Integrations:** [domain events & webhooks](docs/extensions/index.md) plus a scoped [external billing API](docs/integrations/external-api.md) (FOSSBilling, WHMCS)
 
-Details for each area live in [`docs/`](docs/README.md).
-
-### Tenant privacy
-
-Administrators are blocked by panel policy from opening customer guest terminals, including while impersonating a user. This protects tenants from the panel's own staff, not from someone with root access to the hypervisor itself. See the [threat model](docs/architecture/security-and-audit.md) for what Ognivo does and does not protect against.
-
-## Architecture
-
-See [System Architecture](docs/architecture/overview.md) for the service topology, network isolation, and data flows (and [Security & Audit Log](docs/architecture/security-and-audit.md) for the threat model).
+Scope limits are listed under [Known limitations](#known-limitations).
 
 ## Quick Start
 
-Ognivo runs as a Docker Compose stack. **Host requirements:** **Docker 24+**, **Docker Compose v2 (`2.20+`)**, **GNU Make**, **Bash**, **OpenSSL**, and **Git** (2 CPU cores / 4 GB RAM minimum for dev) — PHP, Node.js, and databases all run in containers.
+Ognivo runs entirely inside Docker Compose containers — you do **not** need PHP, Node.js, MySQL, Redis, or VictoriaMetrics installed on your host machine.
+
+**Host requirements:** Docker 24+, Docker Compose v2 (`2.20+`), GNU Make, Bash, OpenSSL, and Git (minimum 2 CPU cores and 4 GB RAM for dev).
 
 ```bash
 git clone https://github.com/ognivo-io/ognivo.git
@@ -113,7 +96,6 @@ Demo accounts: `admin@ognivo.local` / `password` (Admin) and `customer@ognivo.lo
 |:------------------------- |:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Getting started           | [Installation](docs/getting-started/installation.md), [Quickstart](docs/getting-started/quickstart.md), [Development environment](docs/getting-started/development.md), [Compute node setup](docs/getting-started/compute-node-setup.md)                                                                                                                                                                                                                         |
 | Architecture and security | [System architecture](docs/architecture/overview.md), [Security and audit log](docs/architecture/security-and-audit.md)                                                                                                                                                                                                                                                                                                  |
-| Features                  | [Host onboarding & mTLS](docs/features/host-onboarding.md), [Images](docs/features/images.md), [Instance access & SSH keys](docs/features/instance-access.md), [Networking & IPAM](docs/features/networking.md), [Web terminal](docs/features/console.md), [Snapshots](docs/features/snapshots.md), [Instance metrics](docs/features/metrics.md), [VPS plans & plan changes](docs/features/plans.md) |
 | Operations                | [Production deployment](docs/operations/production.md), [Configuration reference](docs/operations/configuration.md), [Commands](docs/operations/commands.md), [Scheduled tasks](docs/operations/commands.md#34-scheduled-tasks), [IPv6 host setup](docs/operations/ipv6-host-setup.md), [Plan reconciliation runbook](docs/operations/vps-plan-reconciliation.md), [Troubleshooting](docs/operations/troubleshooting.md) |
 | Reference                 | [Interactive OpenAPI & Manual QA](docs/testing/manual-qa.md#25-interactive-openapi-documentation) (`/docs/api` and `/docs/external-api` on a running panel)                                                                                                                                                                                                                                                             |
 | Testing                   | [Automated testing](docs/testing/automated-testing.md), [Manual QA & API scenarios](docs/testing/manual-qa.md), [Manual Incus network tests](docs/testing/manual-incus-network-tests.md)                                                                                                                                                                                                                                 |
