@@ -3,7 +3,7 @@
 **Open-source, multi-tenant control plane for KVM virtual machines and LXC system containers on Incus.**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/ognivo-io/ognivo/ci.yml?label=CI)](https://github.com/ognivo-io/ognivo/actions)
-[![Release](https://img.shields.io/github/v/release/ognivo-io/ognivo?include_prereleases)](CHANGELOG.md)
+[![Tag](https://img.shields.io/github/v/tag/ognivo-io/ognivo?include_prereleases&sort=semver)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 [![PHP 8.5](https://img.shields.io/badge/PHP-8.5-777BB4?logo=php&logoColor=white)](https://www.php.net/)
 [![Laravel 13](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)](https://laravel.com/)
@@ -128,10 +128,8 @@ Demo accounts: `admin@ognivo.local` / `password` (Admin) and `customer@ognivo.lo
 ## Roadmap
 
 Ognivo is under active development, with a focus on expanding infrastructure capabilities, improving automation, and supporting more flexible hosting environments.
+For current development priorities, planned features, and future improvements, see [ROADMAP.md](ROADMAP.md). For a history of implemented features, fixes, and releases, see [CHANGELOG.md](CHANGELOG.md).
 
-For current development priorities, planned features, and future improvements, see the [ROADMAP.md](ROADMAP.md).
-
-For a history of implemented features, fixes, and releases, see the [CHANGELOG.md](CHANGELOG.md).
 ## Upgrading and backups
 
 - **Alpha releases:** versions before the first beta may need a fresh install. Each release's notes in [`CHANGELOG.md`](CHANGELOG.md) say whether an in-place upgrade is supported. See [Installation — Update](docs/getting-started/installation.md#update).
