@@ -85,6 +85,8 @@ docker exec -it ognivo-backend php artisan <command> [arguments] [options]
 | `app:check-production-config` | Validate that no unsafe defaults or placeholder secrets are in use. Runs automatically on production container start and exits with code `1` on failure |
 | `app:reencrypt-secrets [--dry-run] [--include-users] [--status]` | Re-encrypt all encrypted database attributes (including `WebhookEndpoint` signing secrets), user secrets, and the SMTP password with the current `APP_KEY`. Accepts `--dry-run` to simulate, `--include-users` to force immediate migration of user secrets, and `--status` to inspect key migration status. Used during [key rotation](configuration.md#6-app_key-rotation-procedure). Exits 0 on success, 1 on failure. |
 | `auth:purge-legacy-tokens [--dry-run] [--force]` | One-time upgrade command to delete legacy database-backed Sanctum personal access tokens after migrating to browser cookie authentication. `--dry-run` counts tokens without deleting; `--force` skips the confirmation prompt |
+| `auth:reset-2fa {email} [--force]` | Reset two-factor authentication and invalidate all active sessions for a user or locked-out administrator. Records `auth.two_factor.artisan_reset` as `actor_type = 'system'` |
+| `auth:prune-two-factor-codes [--chunk=500]` | Delete expired, consumed, or invalidated `two_factor_email_codes` older than 24 hours in bounded chunks |
 | `idempotency:prune` | Delete expired `idempotency_keys` records (`expires_at <= now()`) in bounded chunks of 1,000 rows |
 | `migrate --force` | Run database migrations (done automatically when `RUN_MIGRATIONS=true`) |
 | `optimize:clear`, `optimize` | Clear and rebuild Laravel caches (production) |
@@ -175,6 +177,7 @@ The `scheduler` container runs `php artisan schedule:work` and triggers these ta
 | IP cooldown cleanup (`ipam:prune-cooling`) | Every minute | Returns expired `cooling` IPs to the pool; the only mechanism that deletes expired cooling IPs (read endpoints do not) |
 | `metrics:collect` | Every minute | Dispatches per-node collection jobs when `metrics.enabled` is on |
 | `idempotency:prune` | Hourly | Deletes expired `idempotency_keys` records in bounded chunks (`withoutOverlapping()`) |
+| `auth:prune-two-factor-codes` | Hourly | Deletes expired, consumed, or invalidated 2FA email codes older than 24 hours (`withoutOverlapping()`) |
 | `audit:seal` | Every minute | No overlapping runs |
 | `audit:verify` | Hourly | Emails active admins when verification fails |
 | `hosts:sync-resources` | Hourly | No overlapping runs |

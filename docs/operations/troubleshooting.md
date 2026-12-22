@@ -142,3 +142,24 @@ docker logs -f ognivo-frontend-dev
    - On containers and agent-enabled VMs (`exec` driver), Console launches a root shell directly over Incus `/exec` without guest networking or `sshd`; inspect `/var/log/cloud-init*.log`, network interfaces, users, and `sshd` status to fix the guest in place.
    - On agentless VMs (`console` serial driver), attach to `ttyS0` and sign in with valid guest credentials if available.
 2. If the guest cannot be repaired from the console, trigger **Reinstall** (`POST /api/v1/vms/{id}/action` with `action: "reinstall"`) without the broken `cloud_init.user-data` (or with corrected `user-data`).
+
+---
+
+## 8. Two-Factor Authentication & Lockout Recovery
+
+### TOTP Codes Rejected (Clock Skew)
+- Ognivo accepts RFC 6238 codes within ±`TWO_FACTOR_TOTP_WINDOW` steps (default `1`, i.e., ±30 s). Ensure NTP clock synchronization is active on both the server host and the user's mobile device.
+- Replaying the same 6-digit code within the same 30-second window is rejected intentionally; wait for the next code.
+
+### Email 2FA Delivery Failure During Login (`503 two_factor_email_send_failed`)
+- When SMTP is disabled, unreachable, or times out, login returns `503` and **never skips 2FA**.
+- Use one of the account's single-use **recovery codes** to sign in, then inspect SMTP settings in Admin **Settings → SMTP**.
+
+### Resetting a Locked-Out User or Administrator
+- **For another user:** Use the **Reset 2FA** row action in the Admin **Users** table (`POST /api/v1/admin/users/{user}/two-factor/reset`).
+- **For a locked-out administrator:** Run the CLI recovery command on the backend container:
+  ```bash
+  docker exec -it ognivo-backend php artisan auth:reset-2fa admin@example.com --force
+  # development container: ognivo-backend-dev
+  ```
+  This clears all 2FA methods and recovery codes, invalidates all active browser sessions, and records `auth.two_factor.artisan_reset` in the audit log.

@@ -48,7 +48,7 @@ It is an open-source alternative to hosting panels such as SolusVM and Virtualiz
 - **Compute nodes & images:** [mTLS host onboarding](docs/features/host-onboarding.md) with certificate pinning and a curated [image catalog](docs/features/images.md)
 - **Networking:** [IPv4 and dual-stack IPAM](docs/features/networking.md) across routed, bridged, macvlan, and manual modes
 - **Plans & quotas:** [versioned VPS plans](docs/features/plans.md) with online upgrades/downgrades and race-free quota tiers
-- **Security & audit:** [tamper-evident audit log](docs/architecture/security-and-audit.md) and panel-enforced tenant terminal privacy
+- **Security & audit:** optional per-user [two-factor authentication (2FA)](docs/features/two-factor-authentication.md) (TOTP & email code), [tamper-evident audit log](docs/architecture/security-and-audit.md), and panel-enforced tenant terminal privacy
 - **Integrations:** [domain events & webhooks](docs/extensions/index.md) plus a scoped [external billing API](docs/integrations/external-api.md) (FOSSBilling, WHMCS)
 
 Scope limits are listed under [Known limitations](#known-limitations).
@@ -106,6 +106,7 @@ Demo accounts: `admin@ognivo.local` / `password` (Admin) and `customer@ognivo.lo
 - **Dual-stack IPv6 only (IPv4 mandatory).** IPAM supports IPv4 and dual-stack (`IPv4 + IPv6`) pools and guest provisioning across `routed`, `bridged`, `macvlan`, and `manual` modes. IPv4 remains mandatory; IPv6-only instances, SLAAC/DHCPv6/Prefix Delegation, and per-VM `/64` routed subnets are out of scope and remain future work.
 - **Standalone nodes.** Each Incus endpoint is one compute node. Cross-cluster migration, cluster-wide storage pools, SSO/OIDC and object storage buckets are out of scope.
 - **Scoped external tokens vs. personal user tokens.** Browser sessions use `httpOnly`, `Secure` (in production), `SameSite=Strict` cookies (`__Host-ognivo_session` in production) with CSRF and same-origin verification. External billing systems (such as FOSSBilling and WHMCS) authenticate with admin-created `srv_` `ServiceToken`s strictly under `/api/v1/external/*`; personal per-user Bearer tokens for first-party routes are not enabled (rejected with `401`).
+- **Optional per-user 2FA.** Two-factor authentication (TOTP recommended, Email code weaker and requiring configured SMTP) is optional and off by default. SMS/phone 2FA, mandatory org-wide 2FA policies, WebAuthn/passkeys, and trusted devices are out of scope.
 
 ## Roadmap
 
