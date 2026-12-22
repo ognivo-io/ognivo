@@ -29,6 +29,7 @@ import rowActions from './rowActions.ts'
 import sshKeys from './sshKeys.ts'
 import instanceAccess from './instanceAccess.ts'
 import integrations from './integrations.ts'
+import twoFactor from './twoFactor.ts'
 
 // missing or extra key vs en = build error
 const messages: Messages = {
@@ -62,6 +63,7 @@ const messages: Messages = {
   ...sshKeys,
   ...instanceAccess,
   ...integrations,
+  ...twoFactor,
 }
 
 export default messages

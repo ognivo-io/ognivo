@@ -3,13 +3,15 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Server, Mail, User as UserIcon, AlertCircle, Loader2, ArrowRight, ArrowLeft, CheckCircle2 } from "lucide-react";
-import { api, User } from "@/lib/api";
+import { api, ApiError, User } from "@/lib/api";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { sanitizeNextPath } from "@/lib/auth/sanitizeNextPath";
+import { isEmailSendFailedCode } from "@/lib/auth/twoFactorHelpers";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { LanguageToggle } from "@/components/layout/LanguageToggle";
 import { PasswordFields } from "./PasswordFields";
+import { TwoFactorChallengeStep, type PendingTwoFactorChallenge } from "./TwoFactorChallengeStep";
 
 interface AuthViewProps {
   onAuthSuccess: (user: User, roles: string[], sessionExpiresAt?: string | null) => void;
@@ -32,6 +34,7 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
   const [forgotSentMessage, setForgotSentMessage] = useState<string | null>(null);
   const [verificationSentMessage, setVerificationSentMessage] = useState<string | null>(null);
   const [resendingVerification, setResendingVerification] = useState(false);
+  const [pendingTwoFactor, setPendingTwoFactor] = useState<PendingTwoFactorChallenge | null>(null);
 
   const handleResendVerification = async () => {
     if (!email.trim()) return;
@@ -111,11 +114,27 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
         return;
       }
 
-      await api.login(email, password);
+      const loginRes = await api.login(email, password);
+      if (loginRes.two_factor_required && loginRes.method) {
+        setPendingTwoFactor({
+          method: loginRes.method,
+          maskedEmail: loginRes.masked_email ?? null,
+          expiresAt: loginRes.expires_at ?? null,
+          resendAvailableAt: loginRes.resend_available_at ?? null,
+        });
+        return;
+      }
 
       const me = await api.getMe();
       onAuthSuccess(me.user, me.roles, me.session_expires_at);
     } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 503 && isEmailSendFailedCode(err.code)) {
+        setPendingTwoFactor({
+          method: "email",
+          emailSendFailed: true,
+        });
+        return;
+      }
       if (err instanceof Error) {
         setError(err.message);
       } else {
@@ -157,7 +176,21 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
 
         {/* Card */}
         <div className="bg-white dark:bg-gray-900/80 border border-gray-200 dark:border-gray-800 rounded-3xl p-7 shadow-xl dark:shadow-2xl backdrop-blur-xl transition-colors">
-          {isForgot ? (
+          {pendingTwoFactor ? (
+            <TwoFactorChallengeStep
+              challenge={pendingTwoFactor}
+              onSuccess={async () => {
+                setPendingTwoFactor(null);
+                const me = await api.getMe();
+                onAuthSuccess(me.user, me.roles, me.session_expires_at);
+              }}
+              onCancel={() => {
+                setPendingTwoFactor(null);
+                setPassword("");
+                setError(null);
+              }}
+            />
+          ) : isForgot ? (
             <div>
               <h2 className="text-sm font-bold text-gray-900 dark:text-white">{t("forgotPasswordTitle")}</h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-5">{t("forgotPasswordDesc")}</p>

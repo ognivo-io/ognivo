@@ -141,6 +141,36 @@ export interface QuotaGroup {
   created_at: string;
 }
 
+export type TwoFactorMethod = "totp" | "email";
+
+export interface TwoFactorMethodOption {
+  method: TwoFactorMethod;
+  recommended: boolean;
+  available: boolean;
+}
+
+export interface TwoFactorStatusResponse {
+  enabled: boolean;
+  method: TwoFactorMethod | null;
+  confirmed_at: string | null;
+  last_used_at: string | null;
+  pending_method: TwoFactorMethod | null;
+  recovery_codes_remaining: number;
+  smtp_configured: boolean;
+  available_methods: TwoFactorMethodOption[];
+}
+
+export interface TwoFactorLoginResponse {
+  two_factor_required?: boolean;
+  method?: TwoFactorMethod;
+  recovery_code_allowed?: boolean;
+  masked_email?: string | null;
+  expires_at?: string | null;
+  resend_available_at?: string | null;
+  user?: User;
+  recovery_codes_remaining?: number;
+}
+
 export interface User {
   id: number;
   name: string;
@@ -151,6 +181,8 @@ export interface User {
   quota_group_id?: number | null;
   quota_group?: QuotaGroup | null;
   roles?: { id?: number; name: string }[];
+  two_factor_enabled?: boolean | null;
+  two_factor_method?: TwoFactorMethod | null;
   created_at: string;
 }
 
@@ -538,6 +570,8 @@ export interface AdminUserItem {
   quota?: UserQuota;
   virtual_machines_count?: number;
   ip_allocations_count?: number;
+  two_factor_enabled?: boolean;
+  two_factor_method?: TwoFactorMethod | null;
 }
 
 export interface AdminStats {
@@ -577,6 +611,8 @@ export interface SystemSettings {
   metrics_interval_seconds?: number;
   metrics_retention_days?: number;
   metrics_available_ranges?: Array<"1h" | "6h" | "24h" | "7d" | "30d">;
+  email_two_factor_users_count?: number;
+  confirm_disable_smtp_with_email_2fa?: boolean;
 }
 
 export type SshServerMode = "present" | "install" | "absent";

@@ -99,6 +99,7 @@ export interface DashboardContextValue {
     targetUser: AdminUserItem,
     nextStatus: "active" | "suspended"
   ) => void;
+  handleRequestResetUserTwoFactor: (targetUser: AdminUserItem) => void;
   handleRequestImpersonateUser: (targetUser: AdminUserItem) => void;
   handleStopImpersonation: () => Promise<void>;
   handleRequestDeletePool: (poolId: number, name: string) => void;
@@ -268,6 +269,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     handleRequestReleaseIp,
     handleRequestDeleteUser,
     handleRequestToggleUserStatus,
+    handleRequestResetUserTwoFactor,
     handleRequestDeletePool,
     handleRequestDeleteQuotaGroup,
     handleRequestDeleteHost,
@@ -362,6 +364,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       handleRequestReleaseIp,
       handleRequestDeleteUser,
       handleRequestToggleUserStatus,
+      handleRequestResetUserTwoFactor,
       handleRequestImpersonateUser,
       handleStopImpersonation,
       handleRequestDeletePool,
@@ -415,6 +418,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       handleRequestReleaseIp,
       handleRequestDeleteUser,
       handleRequestToggleUserStatus,
+      handleRequestResetUserTwoFactor,
       handleRequestImpersonateUser,
       handleStopImpersonation,
       handleRequestDeletePool,
