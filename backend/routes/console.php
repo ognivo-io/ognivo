@@ -34,6 +34,7 @@ Schedule::command('images:verify-catalog')->daily();
 Schedule::command('hosts:sync-resources')->hourly()->withoutOverlapping();
 Schedule::command('metrics:collect')->everyMinute()->withoutOverlapping(2);
 Schedule::command('idempotency:prune')->hourly()->withoutOverlapping();
+Schedule::command('auth:prune-two-factor-codes')->hourly()->withoutOverlapping();
 Schedule::command('access:purge-expired')->everyFiveMinutes()->withoutOverlapping();
 
 if (app()->environment('testing')) {

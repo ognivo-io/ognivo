@@ -4,7 +4,16 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Actions\Auth\AuthenticateCredentialsAction;
+use App\Audit\AuditAction;
 use App\Audit\AuditContext;
+use App\Audit\AuditEntry;
+use App\Audit\AuditLogger;
+use App\Audit\AuditOutcome;
+use App\Enums\TwoFactor\EmailCodePurpose;
+use App\Enums\TwoFactor\TwoFactorMethod;
+use App\Enums\TwoFactor\TwoFactorMethodStatus;
+use App\Exceptions\TwoFactorMailDeliveryException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
@@ -14,8 +23,13 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuthService;
 use App\Services\Metrics\VmMetricsConfigService;
+use App\Services\TwoFactor\Drivers\EmailCodeDriver;
+use App\Services\TwoFactor\PendingLoginChallengeStore;
+use App\Services\TwoFactor\TwoFactorAuditRecorder;
+use App\Services\TwoFactor\TwoFactorMethodRegistry;
 use App\Services\UserService;
 use App\States\User\Active;
+use App\ValueObjects\TwoFactor\TwoFactorChallengeContext;
 use Dedoc\Scramble\Attributes\Response;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -73,17 +87,39 @@ final class AuthController extends Controller
     #[Response(status: 419, description: 'CSRF token mismatch.', type: 'array{message: string}')]
     #[Response(status: 422, description: 'Validation error.')]
     #[Response(status: 429, description: 'Too many login attempts.')]
+    #[Response(status: 503, description: 'Email 2FA code delivery failed.')]
     public function login(LoginRequest $request): JsonResponse
     {
         if (! $request->hasSession()) {
             abort(403, 'This endpoint is available to the browser session only.');
         }
 
-        $user = $this->authService->login($request->toDTO());
+        $user = app(AuthenticateCredentialsAction::class)->handle($request->toDTO());
+        $activeMethod = $user->activeTwoFactorMethod;
+
+        if ($activeMethod !== null) {
+            return $this->initiateTwoFactorChallenge($request, $user, $activeMethod->method);
+        }
+
+        app(AuditLogger::class)->record(new AuditEntry(
+            action: AuditAction::AuthLoginSuccess,
+            outcome: AuditOutcome::Success,
+            subject: $user,
+            tenantUserId: $user->id,
+            visibility: 'tenant',
+            context: [
+                'two_factor' => false,
+            ],
+            pii: [
+                'email' => $user->email,
+            ],
+            actorId: $user->id,
+        ));
 
         $this->establishBrowserSession($request, $user);
 
         return response()->json([
+            'two_factor_required' => false,
             'user' => new UserResource($user),
         ]);
     }
@@ -186,6 +222,51 @@ final class AuthController extends Controller
         ], 202);
     }
 
+    private function initiateTwoFactorChallenge(Request $request, User $user, TwoFactorMethod $method): JsonResponse
+    {
+        $challengeStore = app(PendingLoginChallengeStore::class);
+        $challenge = $challengeStore->create($user, $method);
+
+        // Anti-fixation: regenerate session ID when entering pending 2FA state, without logging in.
+        $request->session()->regenerate();
+        $request->session()->put(PendingLoginChallengeStore::SESSION_KEY, $challenge['challenge_id']);
+
+        $registry = app(TwoFactorMethodRegistry::class);
+        $auditRecorder = app(TwoFactorAuditRecorder::class);
+
+        try {
+            $meta = $registry->for($method)->prepareChallenge(
+                $user,
+                new TwoFactorChallengeContext(EmailCodePurpose::Login, TwoFactorMethodStatus::Active),
+            );
+        } catch (TwoFactorMailDeliveryException $e) {
+            $auditRecorder->emailCodeFailed($user, EmailCodePurpose::Login->value, $e->reason, $e->errorClass, null);
+
+            return response()->json([
+                'message' => __('messages.two_factor.email_send_failed'),
+                'code' => 'two_factor_email_send_failed',
+                'two_factor_required' => true,
+                'method' => $method->value,
+                'recovery_code_allowed' => true,
+                'masked_email' => EmailCodeDriver::maskEmail($user->email),
+                'expires_at' => $challenge['expires_at'],
+            ], 503);
+        }
+
+        if ($method === TwoFactorMethod::Email) {
+            $auditRecorder->emailCodeSent($user, EmailCodePurpose::Login->value, null);
+        }
+
+        return response()->json([
+            'two_factor_required' => true,
+            'method' => $method->value,
+            'recovery_code_allowed' => true,
+            'masked_email' => $meta->maskedEmail,
+            'expires_at' => $meta->expiresAt ?? $challenge['expires_at'],
+            'resend_available_at' => $meta->resendAvailableAt,
+        ]);
+    }
+
     /**
      * Log the user into the web guard and regenerate the browser session.
      */
@@ -193,7 +274,10 @@ final class AuthController extends Controller
     {
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
-        $request->session()->put('login_at', Carbon::now()->getTimestamp());
+        $request->session()->put([
+            'login_at' => Carbon::now()->getTimestamp(),
+            'session_version' => max(1, $user->session_version),
+        ]);
     }
 
     /**

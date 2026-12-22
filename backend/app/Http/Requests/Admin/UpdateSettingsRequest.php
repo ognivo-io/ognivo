@@ -41,6 +41,7 @@ final class UpdateSettingsRequest extends FormRequest
             'smtp.from_name' => ['nullable', 'string', 'max:255'],
             'metrics_enabled' => ['sometimes', 'boolean'],
             'metrics_interval_seconds' => ['sometimes', 'integer', 'min:30', 'max:300'],
+            'confirm_disable_smtp_with_email_2fa' => ['sometimes', 'boolean'],
         ];
     }
 

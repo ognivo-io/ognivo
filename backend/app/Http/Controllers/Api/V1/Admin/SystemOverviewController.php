@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Audit\AuditAction;
+use App\Audit\AuditEntry;
+use App\Audit\AuditLogger;
+use App\Audit\AuditOutcome;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateSettingsRequest;
 use App\Models\User;
 use App\Services\SystemOverviewService;
+use App\Support\Cast;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Spatie\RouteAttributes\Attributes\Get;
@@ -64,6 +69,25 @@ final class SystemOverviewController extends Controller
     public function updateSettings(UpdateSettingsRequest $request): JsonResponse
     {
         $dto = $request->toDTO();
+        $affectedEmail2faCount = $this->overviewService->countActiveEmailTwoFactorUsers();
+        $disablingSmtp = false;
+
+        if ($dto->smtp !== null && $affectedEmail2faCount > 0) {
+            $currentSmtp = $this->overviewService->getSmtpSettings();
+            $nextEnabled = array_key_exists('enabled', $dto->smtp) ? (bool) $dto->smtp['enabled'] : $currentSmtp['enabled'];
+            $nextHost = array_key_exists('host', $dto->smtp) ? trim(Cast::string($dto->smtp['host'] ?? '', '')) : trim(Cast::string($currentSmtp['host'] ?? '', ''));
+            $wasActive = $currentSmtp['enabled'] && trim(Cast::string($currentSmtp['host'] ?? '', '')) !== '';
+            $disablingSmtp = $wasActive && (! $nextEnabled || $nextHost === '');
+
+            if ($disablingSmtp && ! $dto->confirmDisableSmtpWithEmail2fa) {
+                return response()->json([
+                    'message' => __('messages.admin.smtp_disable_requires_confirmation', ['count' => $affectedEmail2faCount]),
+                    'code' => 'smtp_disable_requires_confirmation',
+                    'affected_users_count' => $affectedEmail2faCount,
+                ], 409);
+            }
+        }
+
         if ($dto->registrationEnabled !== null) {
             $this->overviewService->setRegistrationEnabled($dto->registrationEnabled);
         }
@@ -87,6 +111,18 @@ final class SystemOverviewController extends Controller
         }
         if ($dto->metricsIntervalSeconds !== null) {
             $this->overviewService->setMetricsIntervalSeconds($dto->metricsIntervalSeconds);
+        }
+
+        if ($disablingSmtp) {
+            app(AuditLogger::class)->record(new AuditEntry(
+                action: AuditAction::SettingsUpdated,
+                outcome: AuditOutcome::Success,
+                visibility: 'admin',
+                context: [
+                    'smtp_disabled' => true,
+                    'affected_email_2fa_users_count' => $affectedEmail2faCount,
+                ],
+            ));
         }
 
         return response()->json([
@@ -117,7 +153,8 @@ final class SystemOverviewController extends Controller
      *     metrics_enabled: bool,
      *     metrics_interval_seconds: int,
      *     metrics_retention_days: int,
-     *     metrics_available_ranges: list<string>
+     *     metrics_available_ranges: list<string>,
+     *     email_two_factor_users_count: int
      * }
      */
     private function settingsPayload(): array
@@ -133,6 +170,7 @@ final class SystemOverviewController extends Controller
             'metrics_interval_seconds' => $this->overviewService->getMetricsIntervalSeconds(),
             'metrics_retention_days' => $this->overviewService->getMetricsRetentionDays(),
             'metrics_available_ranges' => $this->overviewService->getMetricsAvailableRanges(),
+            'email_two_factor_users_count' => $this->overviewService->countActiveEmailTwoFactorUsers(),
         ];
     }
 

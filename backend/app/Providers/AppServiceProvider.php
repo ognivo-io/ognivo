@@ -27,6 +27,11 @@ use App\Services\Hypervisor\TlsPeerCertificateFetcherInterface;
 use App\Services\Hypervisor\Transports\WebSocketIncusEventTransport;
 use App\Services\Metrics\VictoriaMetricsStore;
 use App\Services\SystemOverviewService;
+use App\Services\TwoFactor\Drivers\EmailCodeDriver;
+use App\Services\TwoFactor\Drivers\TotpDriver;
+use App\Services\TwoFactor\PendingLoginChallengeStore;
+use App\Services\TwoFactor\TwoFactorAuditRecorder;
+use App\Services\TwoFactor\TwoFactorMethodRegistry;
 use App\Support\Cast;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Notifications\ResetPassword;
@@ -68,6 +73,10 @@ final class AppServiceProvider extends ServiceProvider
         );
         $this->app->bind(BackupTargetInterface::class, LocalSnapshotTarget::class);
         $this->app->bind(MetricsStoreInterface::class, VictoriaMetricsStore::class);
+        $this->app->singleton(TwoFactorMethodRegistry::class, static fn (Application $app): TwoFactorMethodRegistry => new TwoFactorMethodRegistry([
+            $app->make(TotpDriver::class),
+            $app->make(EmailCodeDriver::class),
+        ]));
     }
 
     /**
@@ -153,6 +162,78 @@ final class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('auth-register', static function (Request $request): Limit {
             return Limit::perHour(5)->by(Cast::string($request->ip()));
+        });
+
+        // Configure dual per-account and per-IP rate limiters for 2FA verification
+        RateLimiter::for('two-factor-verify', static function (Request $request): array {
+            $ip = Cast::string($request->ip());
+            $accountKey = 'anon';
+            $user = $request->user();
+
+            if ($user instanceof User) {
+                $accountKey = 'user:'.$user->id;
+            } elseif ($request->hasSession()) {
+                $challengeId = Cast::stringOrNull($request->session()->get(PendingLoginChallengeStore::SESSION_KEY));
+                $challenge = app(PendingLoginChallengeStore::class)->get($challengeId);
+                if ($challenge !== null) {
+                    $accountKey = 'user:'.$challenge['user_id'];
+                }
+            }
+
+            $onLimit = static function (string $scope) use ($user): \Closure {
+                return static function (Request $request, array $headers) use ($scope, $user): JsonResponse {
+                    $targetUser = $user instanceof User ? $user : null;
+                    app(TwoFactorAuditRecorder::class)->throttled($targetUser, null, 'verify', $scope);
+                    $retryAfter = Cast::int($headers['Retry-After'] ?? 60, 60);
+
+                    return response()->json([
+                        'message' => __('messages.two_factor.throttled', ['seconds' => $retryAfter]),
+                        'code' => 'two_factor_throttled',
+                        'retry_after' => $retryAfter,
+                    ], 429, $headers);
+                };
+            };
+
+            return [
+                Limit::perMinutes(10, 5)->by('2fa:verify:'.$accountKey)->response($onLimit('account')),
+                Limit::perMinutes(10, 20)->by('2fa:verify:ip:'.$ip)->response($onLimit('ip')),
+            ];
+        });
+
+        // Configure dual per-account and per-IP rate limiters for 2FA email code sending
+        RateLimiter::for('two-factor-email-send', static function (Request $request): array {
+            $ip = Cast::string($request->ip());
+            $accountKey = 'anon';
+            $user = $request->user();
+
+            if ($user instanceof User) {
+                $accountKey = 'user:'.$user->id;
+            } elseif ($request->hasSession()) {
+                $challengeId = Cast::stringOrNull($request->session()->get(PendingLoginChallengeStore::SESSION_KEY));
+                $challenge = app(PendingLoginChallengeStore::class)->get($challengeId);
+                if ($challenge !== null) {
+                    $accountKey = 'user:'.$challenge['user_id'];
+                }
+            }
+
+            $onLimit = static function (string $scope) use ($user): \Closure {
+                return static function (Request $request, array $headers) use ($scope, $user): JsonResponse {
+                    $targetUser = $user instanceof User ? $user : null;
+                    app(TwoFactorAuditRecorder::class)->throttled($targetUser, null, 'email_send', $scope);
+                    $retryAfter = Cast::int($headers['Retry-After'] ?? 60, 60);
+
+                    return response()->json([
+                        'message' => __('messages.two_factor.throttled', ['seconds' => $retryAfter]),
+                        'code' => 'two_factor_throttled',
+                        'retry_after' => $retryAfter,
+                    ], 429, $headers);
+                };
+            };
+
+            return [
+                Limit::perMinutes(15, 5)->by('2fa:mail:'.$accountKey)->response($onLimit('account')),
+                Limit::perMinutes(15, 15)->by('2fa:mail:ip:'.$ip)->response($onLimit('ip')),
+            ];
         });
 
         // Configure named rate limiter for workload lifecycle actions

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use App\Support\Cast;
 use Closure;
 use Illuminate\Http\Request;
@@ -27,6 +28,15 @@ final class EnforceSessionLifetimes
         }
 
         $session = $request->session();
+        $user = Auth::guard('web')->user();
+        if ($user instanceof User) {
+            $sessionVersion = Cast::int($session->get('session_version', 1), 1);
+            $currentVersion = max(1, $user->session_version);
+            if ($sessionVersion !== $currentVersion) {
+                return $this->expireSession($request);
+            }
+        }
+
         $now = now()->getTimestamp();
 
         $absoluteLifetimeMinutes = Cast::int(config('session.absolute_lifetime', 1440), 1440);

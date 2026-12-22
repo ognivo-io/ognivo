@@ -32,6 +32,7 @@ final readonly class UpdateSettingsDTO
         public ?string $frontendUrl = null,
         public ?bool $metricsEnabled = null,
         public ?int $metricsIntervalSeconds = null,
+        public bool $confirmDisableSmtpWithEmail2fa = false,
     ) {}
 
     /**
@@ -61,6 +62,7 @@ final readonly class UpdateSettingsDTO
             frontendUrl: isset($data['frontend_url']) ? Cast::string($data['frontend_url']) : null,
             metricsEnabled: isset($data['metrics_enabled']) ? Cast::bool($data['metrics_enabled']) : null,
             metricsIntervalSeconds: isset($data['metrics_interval_seconds']) ? Cast::int($data['metrics_interval_seconds']) : null,
+            confirmDisableSmtpWithEmail2fa: isset($data['confirm_disable_smtp_with_email_2fa']) && Cast::bool($data['confirm_disable_smtp_with_email_2fa']),
         );
     }
 }

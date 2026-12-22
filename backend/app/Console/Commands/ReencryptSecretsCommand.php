@@ -45,8 +45,9 @@ final class ReencryptSecretsCommand extends Command
 
         $this->setHelp(<<<'HELP'
 Re-encrypts all encrypted database attributes (PanelCertificate::private_key,
-Host::token, any dynamic model attribute using an `encrypted` cast, and the
-SMTP password stored in SystemSetting::smtp_settings) using the current APP_KEY.
+Host::token, UserTwoFactorMethod::secret, any dynamic model attribute using an
+`encrypted` cast, and the SMTP password stored in SystemSetting::smtp_settings)
+using the current APP_KEY.
 
 Options:
   --dry-run         Simulate re-encryption in memory and report what would be

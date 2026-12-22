@@ -30,6 +30,12 @@ final class IdempotencyMiddleware
     private const array REDACTED_REQUEST_FIELDS = [
         'password_confirmation',
         'generated_password',
+        'code',
+        'recovery_code',
+        'two_factor_code',
+        'current_password',
+        'totp_secret',
+        'secret',
     ];
 
     /**

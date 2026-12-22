@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\IpAllocationStatus;
+use App\Enums\TwoFactor\TwoFactorMethod;
+use App\Enums\TwoFactor\TwoFactorMethodStatus;
 use App\Mail\SmtpTestMail;
 use App\Models\Host;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Models\UserTwoFactorMethod;
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
 use App\Queries\Ipam\GetPoolUtilizationQuery;
@@ -420,6 +423,8 @@ final class SystemOverviewService
 
         $scheme = (strtolower($encryption) === 'ssl' || $port === 465) ? 'smtps' : null;
 
+        $timeout = max(1, Cast::int(config('two_factor.smtp_timeout_seconds', 10), 10));
+
         config([
             'mail.default' => $enabled ? 'smtp' : 'log',
             'mail.mailers.smtp.transport' => 'smtp',
@@ -428,6 +433,7 @@ final class SystemOverviewService
             'mail.mailers.smtp.scheme' => $scheme,
             'mail.mailers.smtp.username' => $username,
             'mail.mailers.smtp.password' => $password,
+            'mail.mailers.smtp.timeout' => $timeout,
         ]);
 
         if (! empty($fromAddress)) {
@@ -512,6 +518,17 @@ final class SystemOverviewService
     public function getMetricsRetentionDays(): int
     {
         return app(VmMetricsConfigService::class)->retentionDays();
+    }
+
+    /**
+     * Count users who currently have active Email two-factor authentication enabled.
+     */
+    public function countActiveEmailTwoFactorUsers(): int
+    {
+        return UserTwoFactorMethod::query()
+            ->where('method', TwoFactorMethod::Email->value)
+            ->where('status', TwoFactorMethodStatus::Active->value)
+            ->count();
     }
 
     /**

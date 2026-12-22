@@ -39,6 +39,19 @@ final class AuditRedactor
         'signing_secret',
         'webhook_secret',
         'token_hash',
+        'totp_secret',
+        'two_factor_secret',
+        'recovery_codes',
+        'recovery_code',
+        'two_factor_code',
+        'otp',
+        'otpauth_uri',
+        'manual_key',
+        'qr_svg',
+        'qr_svg_data_uri',
+        'code_hash',
+        'code_salt',
+        'current_password',
     ];
 
     /**
