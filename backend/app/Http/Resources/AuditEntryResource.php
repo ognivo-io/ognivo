@@ -63,6 +63,16 @@ final class AuditEntryResource extends JsonResource
         'spec',
         'email',
         'project_name',
+        'method',
+        'previous_method',
+        'new_method',
+        'purpose',
+        'used_recovery_code',
+        'remaining_recovery_codes',
+        'reset_via',
+        'two_factor',
+        'two_factor_verified',
+        'scope',
     ];
 
     /**

@@ -25,6 +25,9 @@ final class AdminUserResource extends JsonResource
     public function toArray(Request $request): array
     {
         $user = $this->resource;
+        $activeTwoFactor = $user->relationLoaded('activeTwoFactorMethod')
+            ? $user->activeTwoFactorMethod
+            : $user->activeTwoFactorMethod()->first();
 
         return [
             'id' => $user->id,
@@ -33,6 +36,8 @@ final class AdminUserResource extends JsonResource
             'status' => $user->status->getValue(),
             'email_verified_at' => $user->email_verified_at?->toISOString(),
             'quota_group_id' => $user->quota_group_id,
+            'two_factor_enabled' => $activeTwoFactor !== null,
+            'two_factor_method' => $activeTwoFactor?->method->value,
             'virtual_machines_count' => $this->whenCounted('virtualMachines'),
             'ip_allocations_count' => $this->whenCounted('ipAllocations'),
             'created_at' => $user->created_at?->toISOString(),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\TwoFactor\VerifySecondFactorAction;
 use App\Audit\AuditAction;
 use App\Audit\AuditContext;
 use App\Audit\AuditEntry;
@@ -12,12 +13,17 @@ use App\Audit\AuditOutcome;
 use App\DTO\Auth\LoginDTO;
 use App\DTO\Auth\RegisterDTO;
 use App\DTO\Auth\UpdateProfileDTO;
+use App\DTO\TwoFactor\TwoFactorAssertionDTO;
+use App\Enums\TwoFactor\EmailCodePurpose;
+use App\Enums\TwoFactor\TwoFactorMethodStatus;
 use App\Models\QuotaGroup;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserQuota;
+use App\Services\TwoFactor\Drivers\EmailCodeDriver;
 use App\States\User\Active;
 use App\States\User\Pending;
+use App\ValueObjects\TwoFactor\TwoFactorChallengeContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -279,6 +285,9 @@ final class AuthService
             subject: $user,
             tenantUserId: $user->id,
             visibility: 'tenant',
+            context: [
+                'two_factor' => false,
+            ],
             pii: [
                 'email' => $user->email,
             ],
@@ -335,17 +344,51 @@ final class AuthService
             }
         }
 
+        $twoFactorVerified = false;
+        $twoFactorMethod = null;
+
         if ($emailChanged || $passwordChanged) {
             if ($dto->currentPassword === null || $dto->currentPassword === '' || ! $this->verifyAndUpgradePassword($user, $dto->currentPassword)) {
                 throw ValidationException::withMessages([
                     'current_password' => [__('messages.auth.current_password_invalid')],
                 ]);
             }
+
+            $activeMethod = $user->activeTwoFactorMethod()->first();
+            if ($activeMethod !== null) {
+                $assertion = new TwoFactorAssertionDTO(
+                    code: $dto->twoFactorCode,
+                    recoveryCode: $dto->recoveryCode,
+                );
+                $verification = app(VerifySecondFactorAction::class)->handle(
+                    user: $user,
+                    method: $activeMethod->method,
+                    assertion: $assertion,
+                    context: new TwoFactorChallengeContext(EmailCodePurpose::SensitiveAction, TwoFactorMethodStatus::Active),
+                    allowRecoveryCode: true,
+                    failureActorId: $user->id,
+                );
+
+                if (! $verification['verified']) {
+                    $field = $assertion->usesRecoveryCode() ? 'recovery_code' : 'two_factor_code';
+
+                    throw ValidationException::withMessages([
+                        $field => [__($field === 'recovery_code' ? 'messages.two_factor.invalid_recovery_code' : 'messages.two_factor.invalid_code')],
+                    ]);
+                }
+
+                $twoFactorVerified = true;
+                $twoFactorMethod = $activeMethod->method->value;
+            }
         }
 
-        return DB::transaction(function () use ($user, $dto, $oldEmail, $emailChanged, $passwordChanged): User {
+        return DB::transaction(function () use ($user, $dto, $oldEmail, $emailChanged, $passwordChanged, $twoFactorVerified, $twoFactorMethod): User {
             if ($passwordChanged) {
                 $this->applyPassword($user, (string) $dto->password);
+
+                $passwordContext = $twoFactorVerified
+                    ? ['two_factor_verified' => true, 'method' => $twoFactorMethod]
+                    : [];
 
                 $this->logger()->record(new AuditEntry(
                     action: AuditAction::AuthPasswordChanged,
@@ -353,6 +396,7 @@ final class AuthService
                     subject: $user,
                     tenantUserId: $user->id,
                     visibility: 'tenant',
+                    context: $passwordContext,
                     pii: [
                         'email' => $user->email,
                     ],
@@ -375,6 +419,7 @@ final class AuthService
             if ($emailChanged) {
                 $user->email = $dto->email;
                 $user->email_verified_at = null;
+                app(EmailCodeDriver::class)->invalidateAll($user);
 
                 if (SystemSetting::isRegistrationVerificationEnabled() && ! $user->status->equals(Pending::class)) {
                     $user->status->transitionTo(Pending::class);
@@ -382,12 +427,17 @@ final class AuthService
                     $user->save();
                 }
 
+                $emailContext = $twoFactorVerified
+                    ? ['two_factor_verified' => true, 'method' => $twoFactorMethod]
+                    : ['two_factor_verified' => false, 'method' => null];
+
                 $this->logger()->record(new AuditEntry(
                     action: AuditAction::AuthEmailChanged,
                     outcome: AuditOutcome::Success,
                     subject: $user,
                     tenantUserId: $user->id,
                     visibility: 'tenant',
+                    context: $emailContext,
                     pii: [
                         'old_email' => $oldEmail,
                         'new_email' => $user->email,
@@ -413,6 +463,7 @@ final class AuthService
             $this->applyPassword($user, $plainPassword);
             $user->setRememberToken(Str::random(60));
             $user->save();
+            $user->bumpSessionVersion();
             $user->tokens()->delete();
             $this->recordPasswordReset($user);
         });

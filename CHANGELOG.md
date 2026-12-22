@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Optional Per-User Two-Factor Authentication (2FA):**
+  - Added per-user 2FA supporting **TOTP** (RFC 6238, recommended, local server-side SVG QR rendering via `pragmarx/google2fa` and `bacon/bacon-qr-code`) and **Email Verification Code** (6-digit synchronous SMTP delivery; explicitly weaker than TOTP and gated on configured SMTP via `SmtpAvailabilityChecker`).
+  - Added method-agnostic driver contract (`TwoFactorMethodDriverInterface`), `TwoFactorMethodRegistry`, `user_two_factor_methods` / `user_two_factor_recovery_codes` / `two_factor_email_codes` tables, `config/two_factor.php` (`TWO_FACTOR_*` env vars), and 8 single-use Crockford Base32 recovery codes (persisted across method switches following Google's 2-Step Verification model).
+  - Added pending-state login endpoints (`/api/v1/login/two-factor`, `/resend`, `/cancel`), self-service endpoints (`/api/v1/me/two-factor*`), admin reset (`POST /api/v1/admin/users/{user}/two-factor/reset`), CLI recovery (`php artisan auth:reset-2fa {email} [--force]`), hourly cleanup (`php artisan auth:prune-two-factor-codes`), and full EN/BG UI & email templates.
+  - Added 13 `auth.two_factor.*` tamper-evident audit events (`backend/lang/{en,bg}/audit.php`, `frontend/locale/{en,bg}/auditActions.ts`) and [`docs/features/two-factor-authentication.md`](docs/features/two-factor-authentication.md).
+
+### Changed
+- Added `users.session_version` verified by `EnforceSessionLifetimes` so enabling, disabling, switching, resetting 2FA, or resetting a password immediately invalidates all other active browser sessions across all session drivers (including Redis).
+- Deferred `auth.login.success` and Sanctum session creation on 2FA accounts until the second-factor challenge succeeds.
+- Required `current_password` plus a second factor (or recovery code) for both self-service email and password changes (`PUT /api/v1/me`) when 2FA is active; email changes invalidate pending email codes.
+- Added `email_two_factor_users_count` to `GET /api/v1/admin/settings` and a `409 smtp_disable_requires_confirmation` guard (plus frontend warning `ConfirmModal`) when disabling or clearing SMTP while users have active Email 2FA.
+
+### Security
+- Blocked all `/api/v1/me/two-factor*` reads and writes during impersonation (`403`, audited as `auth.two_factor.denied`) and omitted 2FA fields from `GET /api/v1/me` while impersonating.
+- Encrypted TOTP secrets at rest with Laravel's `'encrypted'` cast (automatically handled by `app:reencrypt-secrets` during `APP_KEY` rotation), added 2FA secret/code keys to `AuditRedactor::REDACTED_KEYS` and `IdempotencyMiddleware::REDACTED_REQUEST_FIELDS`, marked secret parameters `#[\SensitiveParameter]`, enforced `Cache-Control: no-store` on secret-bearing responses, and sent email codes strictly synchronously (never queued or logged via `MAIL_MAILER=log`).
+
 ## [1.0.0-alpha.2] - 2026-12-16
 
 > **Pre-Release & Upgrade Notice (Alpha):**

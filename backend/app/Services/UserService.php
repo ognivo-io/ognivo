@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\TwoFactor\Drivers\EmailCodeDriver;
 use App\States\User\Active;
 use App\States\User\Deleting;
 use App\States\User\Suspended;
@@ -80,7 +81,7 @@ final class UserService
     private function buildUsersQuery(array $filters = []): Builder
     {
         /** @var Builder<User> $query */
-        $query = User::with(['roles:id,name', 'quota', 'quotaGroup'])
+        $query = User::with(['roles:id,name', 'quota', 'quotaGroup', 'activeTwoFactorMethod'])
             ->withCount(self::workloadCountRelations());
 
         if (isset($filters['user_id'])) {
@@ -262,8 +263,13 @@ final class UserService
                 $user->syncRoles([$dto->role]);
             }
 
+            $emailChanged = strcasecmp($user->email, $dto->email) !== 0;
             $user->name = $dto->name;
             $user->email = $dto->email;
+
+            if ($emailChanged) {
+                app(EmailCodeDriver::class)->invalidateAll($user);
+            }
 
             if ($dto->hasQuotaGroupId) {
                 $user->quota_group_id = $dto->quotaGroupId;

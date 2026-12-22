@@ -192,7 +192,18 @@ SMTP is configured at runtime from the admin panel (system settings, `smtp_setti
 | `MAIL_FROM_ADDRESS` | `hello@example.com` | `noreply@example.com` | Fallback From address |
 | `MAIL_FROM_NAME` | `APP_NAME` | `${APP_NAME}` | Fallback From name |
 
-Mail is used for email verification, password reset, the hourly `audit:verify` failure alert to active admins, and the SMTP test message in the admin panel.
+Mail is used for email verification, password reset, two-factor email codes (synchronous SMTP only; never falls back to `log`), the hourly `audit:verify` failure alert to active admins, and the SMTP test message in the admin panel.
+
+### Two-Factor Authentication (2FA)
+| Variable | Code default | In `.env.production.example` | Description |
+| :--- | :--- | :--- | :--- |
+| `TWO_FACTOR_CHALLENGE_TTL_SECONDS` | `600` | `600` | Lifetime of a pending login 2FA challenge (seconds) |
+| `TWO_FACTOR_EMAIL_CODE_TTL_SECONDS` | `600` | `600` | Lifetime of a single-use email 2FA code (seconds) |
+| `TWO_FACTOR_EMAIL_MAX_ATTEMPTS` | `5` | `5` | Maximum failed attempts before invalidating an email code or pending challenge (carried forward on resend) |
+| `TWO_FACTOR_EMAIL_RESEND_COOLDOWN_SECONDS` | `60` | `60` | Minimum wait between email code resend requests (seconds) |
+| `TWO_FACTOR_TOTP_WINDOW` | `1` | `1` | Allowed RFC 6238 clock skew in 30-second steps on each side |
+| `TWO_FACTOR_RECOVERY_CODES_COUNT` | `8` | `8` | Number of single-use recovery codes issued per batch |
+| `TWO_FACTOR_SMTP_TIMEOUT_SECONDS` | `10` | `10` | Bounded socket timeout for synchronous SMTP 2FA code delivery (seconds) |
 
 ### Hypervisor Connectivity
 | Variable | Code default | In `.env.production.example` | Description |
@@ -353,7 +364,7 @@ The check does **not** validate every security-relevant setting. Review these yo
 
 ## 6. `APP_KEY` Rotation Procedure
 
-`APP_KEY` encrypts `panel_certificates.private_key`, `hosts.token`, `webhook_endpoints.secret`, `access_provisions.hashed_password`, user secrets / password pre-hashes, and the SMTP password stored in `system_settings` (`smtp_settings`). Because Docker Compose injects `.env.production` (or `.env.development`) variables at container creation time, rotating `APP_KEY` requires recreating the containers (`make up-prod` / `make up-dev`) before and after re-encrypting database secrets.
+`APP_KEY` encrypts `panel_certificates.private_key`, `hosts.token`, `user_two_factor_methods.secret`, `webhook_endpoints.secret`, `access_provisions.hashed_password`, user secrets / password pre-hashes, and the SMTP password stored in `system_settings` (`smtp_settings`). Because Docker Compose injects `.env.production` (or `.env.development`) variables at container creation time, rotating `APP_KEY` requires recreating the containers (`make up-prod` / `make up-dev`) before and after re-encrypting database secrets.
 
 ### Prerequisites
 

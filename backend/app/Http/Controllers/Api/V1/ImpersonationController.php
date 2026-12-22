@@ -77,6 +77,7 @@ final class ImpersonationController extends Controller
         Auth::guard('web')->login($impersonator);
         $request->session()->forget(['impersonator_id', 'impersonation_expires_at']);
         $request->session()->regenerate();
+        $request->session()->put('session_version', max(1, $impersonator->session_version));
 
         return response()->json([
             'user' => new UserResource($impersonator),

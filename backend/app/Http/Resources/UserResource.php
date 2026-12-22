@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Audit\AuditContext;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -25,6 +26,16 @@ final class UserResource extends JsonResource
     public function toArray(Request $request): array
     {
         $user = $this->resource;
+        $auditContext = app(AuditContext::class);
+        $isImpersonated = $request->attributes->get('is_impersonated') === true
+            || $auditContext->getImpersonatorId() !== null
+            || $auditContext->impersonatorIdFromRequest($request) !== null;
+
+        $activeTwoFactor = $isImpersonated
+            ? null
+            : ($user->relationLoaded('activeTwoFactorMethod')
+                ? $user->activeTwoFactorMethod
+                : $user->activeTwoFactorMethod()->first());
 
         return [
             'id' => $user->id,
@@ -34,6 +45,8 @@ final class UserResource extends JsonResource
             'project_name' => $user->project_name,
             'email_verified_at' => $user->email_verified_at?->toISOString(),
             'quota_group_id' => $user->quota_group_id,
+            'two_factor_enabled' => $isImpersonated ? null : ($activeTwoFactor !== null),
+            'two_factor_method' => $isImpersonated ? null : $activeTwoFactor?->method->value,
             'created_at' => $user->created_at?->toISOString(),
             'updated_at' => $user->updated_at?->toISOString(),
             'roles' => $this->whenLoaded('roles', fn (): mixed => $user->roles),

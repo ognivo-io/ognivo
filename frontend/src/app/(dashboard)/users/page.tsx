@@ -19,6 +19,7 @@ export default function UsersPage() {
     modals,
     handleRequestDeleteUser,
     handleRequestToggleUserStatus,
+    handleRequestResetUserTwoFactor,
     handleRequestImpersonateUser,
   } = useDashboard();
 
@@ -42,6 +43,7 @@ export default function UsersPage() {
       onEditUser={(u) => modals.setEditUserTarget(u)}
       onDeleteUser={(userId, name) => handleRequestDeleteUser(userId, name)}
       onToggleUserStatus={handleRequestToggleUserStatus}
+      onResetUserTwoFactor={handleRequestResetUserTwoFactor}
       onImpersonateUser={handleRequestImpersonateUser}
       onOpenDefaultQuota={() => modals.setDefaultQuotaModalOpen(true)}
       onOpenQuotaGroups={() => modals.setQuotaGroupsModalOpen(true)}

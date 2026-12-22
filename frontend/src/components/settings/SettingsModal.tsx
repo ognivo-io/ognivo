@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { X, Settings, Check, AlertCircle, Loader2, Shield, Mail } from "lucide-react";
-import { api, SystemSettings } from "@/lib/api";
+import { api, ApiError, SystemSettings } from "@/lib/api";
+import { isSmtpDisableConfirmationRequired } from "@/lib/auth/twoFactorHelpers";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 import { GeneralSettingsTab } from "./GeneralSettingsTab";
@@ -45,6 +47,7 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
   const [hasPassword, setHasPassword] = useState(settings.smtp?.has_password ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [smtpConfirmCount, setSmtpConfirmCount] = useState<number | null>(null);
   const { testRecipient, setTestRecipient, testingEmail, testResult, sendTestEmail, resetTestResult } =
     useSmtpTest(t("testEmailSuccess"));
 
@@ -83,23 +86,45 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
     setForm((prev) => ({ ...prev, smtpEncryption: enc, smtpPort: getDefaultPortForEncryption(enc) }));
   };
 
+  const submitSettings = async (confirmDisableSmtpWithEmail2fa: boolean) => {
+    try {
+      setSaving(true);
+      setError(null);
+      const payload = {
+        ...buildAdminSettingsPayload(form),
+        ...(confirmDisableSmtpWithEmail2fa ? { confirm_disable_smtp_with_email_2fa: true } : {}),
+      };
+      const res = await api.updateAdminSettings(payload);
+      setSmtpConfirmCount(null);
+      onSuccess(res.settings);
+      onClose();
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 409 && isSmtpDisableConfirmationRequired(err.code)) {
+        setSmtpConfirmCount(settings.email_two_factor_users_count ?? 1);
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Failed to update system settings.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isVirtualizationConfigValid(form.allowVm, form.allowContainers)) {
       setError(t("atLeastOneModeRequired"));
       return;
     }
-    try {
-      setSaving(true);
-      setError(null);
-      const res = await api.updateAdminSettings(buildAdminSettingsPayload(form));
-      onSuccess(res.settings);
-      onClose();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to update system settings.");
-    } finally {
-      setSaving(false);
+
+    const email2faCount = settings.email_two_factor_users_count ?? 0;
+    const wasSmtpActive = Boolean(settings.smtp?.enabled && settings.smtp?.host?.trim());
+    const willDisableSmtp = !form.smtpEnabled || !form.smtpHost.trim();
+    if (email2faCount > 0 && wasSmtpActive && willDisableSmtp) {
+      setSmtpConfirmCount(email2faCount);
+      return;
     }
+
+    await submitSettings(false);
   };
 
   return (
@@ -211,6 +236,18 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
           </div>
         </form>
       </div>
+
+      <ConfirmModal
+        isOpen={smtpConfirmCount !== null}
+        title={t("twoFactorSmtpDisableConfirmTitle")}
+        message={`${t("twoFactorSmtpDisableConfirmMessage")} ${smtpConfirmCount ?? 0}`}
+        confirmText={t("twoFactorSmtpDisableConfirmAction")}
+        cancelText={t("cancel")}
+        variant="warning"
+        isLoading={saving}
+        onClose={() => setSmtpConfirmCount(null)}
+        onConfirm={() => void submitSettings(true)}
+      />
     </div>
   );
 }

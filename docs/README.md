@@ -21,6 +21,7 @@ Welcome to the **Ognivo** technical documentation. All guides are organized into
 - **[Interactive Web Terminal](features/console.md)** - `xterm.js` terminals through the `console-proxy`, the `exec` and serial `console` drivers, single-use Redis tickets, session limits and idle timeout, the read-only boot log, and strict tenant privacy isolation.
 - **[Virtual Machine Snapshots](features/snapshots.md)** - Point-in-time VM/container snapshots, state machine, concurrency locks, quota enforcement, REST API, and `BackupTargetInterface` extension points.
 - **[Instance Metrics](features/metrics.md)** - Per-instance historical telemetry (`1h`–`30d`), `METRICS_ENABLED` flag, `incus-agent` requirements, single-node VictoriaMetrics storage (`METRICS_RETENTION_DAYS=35`), `metrics-network` isolation, capacity sizing, and volume backups.
+- **[Two-Factor Authentication (2FA)](features/two-factor-authentication.md)** - Optional per-user 2FA with TOTP (RFC 6238, recommended, local SVG QR) and synchronous SMTP Email codes, one-time recovery codes, pending-state login isolation, `session_version` invalidation, impersonation blocking, admin & Artisan reset, and secret redaction.
 - **[VPS Plans & Online Plan Changes](features/plans.md)** - Versioned VPS plan catalog (`draft` / `published` / `archived`, immutable versions), online plan-change flow, disk scale-up rules, network bandwidth limits, and custom-to-plan assignment.
 
 ## 4. Operations & Reference (`docs/operations/`)

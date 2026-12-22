@@ -11,6 +11,7 @@ use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
 use App\Models\User;
 use App\Models\VirtualMachine;
+use App\Services\TwoFactor\TwoFactorAuditRecorder;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -155,6 +156,13 @@ final readonly class ForbidImpersonationActions
             ));
 
             abort(403, 'Changing or cancelling VPS plans is forbidden while impersonating.');
+        }
+
+        // 7. Two-factor authentication reads and mutations
+        if ($request->is('api/v1/me/two-factor') || $request->is('api/v1/me/two-factor/*')) {
+            app(TwoFactorAuditRecorder::class)->deniedWhileImpersonating($user, $request->path());
+
+            abort(403, 'Two-factor authentication cannot be viewed or modified while impersonating.');
         }
 
         return $next($request);

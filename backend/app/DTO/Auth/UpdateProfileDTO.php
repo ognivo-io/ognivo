@@ -16,6 +16,8 @@ final readonly class UpdateProfileDTO
         public string $email,
         public ?string $currentPassword = null,
         public ?string $password = null,
+        public ?string $twoFactorCode = null,
+        public ?string $recoveryCode = null,
     ) {}
 
     /**
@@ -28,6 +30,8 @@ final readonly class UpdateProfileDTO
             email: Cast::string($data['email'] ?? ''),
             currentPassword: Cast::stringOrNull($data['current_password'] ?? null),
             password: Cast::stringOrNull($data['password'] ?? null),
+            twoFactorCode: Cast::stringOrNull($data['two_factor_code'] ?? null),
+            recoveryCode: Cast::stringOrNull($data['recovery_code'] ?? null),
         );
     }
 }

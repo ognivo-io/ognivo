@@ -28,6 +28,7 @@ import rowActions from './rowActions.ts'
 import sshKeys from './sshKeys.ts'
 import instanceAccess from './instanceAccess.ts'
 import integrations from './integrations.ts'
+import twoFactor from './twoFactor.ts'
 
 const messages = {
   ...brandHeader,
@@ -60,6 +61,7 @@ const messages = {
   ...sshKeys,
   ...instanceAccess,
   ...integrations,
+  ...twoFactor,
 }
 
 export type Messages = typeof messages

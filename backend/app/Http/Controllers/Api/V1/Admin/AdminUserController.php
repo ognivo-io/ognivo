@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Actions\TwoFactor\ResetUserTwoFactorAction;
 use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
@@ -19,6 +20,7 @@ use App\Services\UserService;
 use App\States\User\Active;
 use App\States\User\Deleting;
 use App\States\User\UserState;
+use App\Support\Cast;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -211,6 +213,31 @@ final class AdminUserController extends Controller
     }
 
     /**
+     * Reset two-factor authentication for another user account and invalidate their sessions.
+     */
+    #[Post('{user}/two-factor/reset', name: 'admin.users.two_factor.reset')]
+    public function resetTwoFactor(Request $request, User $user, ResetUserTwoFactorAction $action): JsonResponse
+    {
+        /** @var User $admin */
+        $admin = $request->user();
+
+        if ($admin->id === $user->id) {
+            abort(422, Cast::string(__('messages.admin.cannot_reset_own_2fa'), 'Cannot reset your own 2FA.'));
+        }
+
+        if (! $user->hasTwoFactorEnabled()) {
+            abort(422, Cast::string(__('messages.admin.user_2fa_not_enabled'), 'Two-factor authentication is not enabled for this user.'));
+        }
+
+        $previousMethod = $action->handle($user, 'admin');
+
+        return response()->json([
+            'message' => __('messages.admin.user_2fa_reset'),
+            'previous_method' => $previousMethod?->value,
+        ]);
+    }
+
+    /**
      * Start a session-based impersonation for the specified tenant user (30-minute TTL) and record impersonation.started.
      */
     #[Post('{user}/impersonate', name: 'admin.users.impersonate')]
@@ -261,6 +288,7 @@ final class AdminUserController extends Controller
         $request->session()->put([
             'impersonator_id' => $admin->id,
             'impersonation_expires_at' => $expiresAt->timestamp,
+            'session_version' => max(1, $user->session_version),
         ]);
 
         return response()->json([

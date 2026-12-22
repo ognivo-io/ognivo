@@ -15,6 +15,19 @@ enum AuditAction: string
     case AuthPasswordChanged = 'auth.password.changed';
     case AuthEmailChanged = 'auth.email.changed';
     case AuthTokensRevoked = 'auth.tokens.revoked';
+    case AuthTwoFactorEnabled = 'auth.two_factor.enabled';
+    case AuthTwoFactorDisabled = 'auth.two_factor.disabled';
+    case AuthTwoFactorMethodChanged = 'auth.two_factor.method.changed';
+    case AuthTwoFactorChallengeSucceeded = 'auth.two_factor.challenge.succeeded';
+    case AuthTwoFactorChallengeFailed = 'auth.two_factor.challenge.failed';
+    case AuthTwoFactorThrottled = 'auth.two_factor.throttled';
+    case AuthTwoFactorEmailCodeSent = 'auth.two_factor.email_code.sent';
+    case AuthTwoFactorEmailCodeFailed = 'auth.two_factor.email_code.failed';
+    case AuthTwoFactorRecoveryCodeUsed = 'auth.two_factor.recovery_code.used';
+    case AuthTwoFactorRecoveryCodesRegenerated = 'auth.two_factor.recovery_codes.regenerated';
+    case AuthTwoFactorAdminReset = 'auth.two_factor.admin_reset';
+    case AuthTwoFactorArtisanReset = 'auth.two_factor.artisan_reset';
+    case AuthTwoFactorDenied = 'auth.two_factor.denied';
 
     // User
     case UserCreated = 'user.created';

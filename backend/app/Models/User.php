@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Audit\Auditable;
+use App\Enums\TwoFactor\TwoFactorMethodStatus;
 use App\Notifications\QueuedResetPasswordNotification;
 use App\Notifications\QueuedVerifyEmailNotification;
 use App\States\User\UserState;
@@ -38,9 +39,12 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string $password
  * @property string $password_salt
  * @property string|null $remember_token
+ * @property int $session_version
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read QuotaGroup|null $quotaGroup
+ * @property-read UserTwoFactorMethod|null $activeTwoFactorMethod
+ * @property-read UserTwoFactorMethod|null $pendingTwoFactorMethod
  *
  * @method MorphMany<PersonalAccessToken, $this> tokens()
  */
@@ -111,6 +115,7 @@ final class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'status' => UserState::class,
+            'session_version' => 'integer',
         ];
     }
 
@@ -188,6 +193,83 @@ final class User extends Authenticatable implements MustVerifyEmail
     public function sshKeys(): HasMany
     {
         return $this->hasMany(SshKey::class);
+    }
+
+    /**
+     * All two-factor authentication method bindings for this user.
+     *
+     * @return HasMany<UserTwoFactorMethod, $this>
+     */
+    public function twoFactorMethods(): HasMany
+    {
+        return $this->hasMany(UserTwoFactorMethod::class);
+    }
+
+    /**
+     * Active two-factor authentication method binding for this user, if any.
+     *
+     * @return HasOne<UserTwoFactorMethod, $this>
+     */
+    public function activeTwoFactorMethod(): HasOne
+    {
+        return $this->hasOne(UserTwoFactorMethod::class)
+            ->where('status', TwoFactorMethodStatus::Active->value);
+    }
+
+    /**
+     * Pending (unconfirmed setup or switch) two-factor authentication method binding, if any.
+     *
+     * @return HasOne<UserTwoFactorMethod, $this>
+     */
+    public function pendingTwoFactorMethod(): HasOne
+    {
+        return $this->hasOne(UserTwoFactorMethod::class)
+            ->where('status', TwoFactorMethodStatus::Pending->value);
+    }
+
+    /**
+     * Recovery codes owned by this user.
+     *
+     * @return HasMany<UserTwoFactorRecoveryCode, $this>
+     */
+    public function twoFactorRecoveryCodes(): HasMany
+    {
+        return $this->hasMany(UserTwoFactorRecoveryCode::class);
+    }
+
+    /**
+     * Email verification codes issued to this user.
+     *
+     * @return HasMany<TwoFactorEmailCode, $this>
+     */
+    public function twoFactorEmailCodes(): HasMany
+    {
+        return $this->hasMany(TwoFactorEmailCode::class);
+    }
+
+    /**
+     * Determine whether the user currently has an active two-factor authentication method.
+     */
+    public function hasTwoFactorEnabled(): bool
+    {
+        if ($this->relationLoaded('activeTwoFactorMethod')) {
+            return $this->activeTwoFactorMethod !== null;
+        }
+
+        return $this->activeTwoFactorMethod()->exists();
+    }
+
+    /**
+     * Atomically increment session_version to invalidate all other active browser sessions.
+     */
+    public function bumpSessionVersion(): int
+    {
+        $this->increment('session_version');
+        $fresh = $this->fresh(['activeTwoFactorMethod']);
+        $version = $fresh !== null ? $fresh->session_version : ($this->session_version + 1);
+        $this->session_version = $version;
+
+        return $version;
     }
 
     /**

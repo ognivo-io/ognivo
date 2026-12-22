@@ -245,6 +245,36 @@ api PUT /vms/1/access/ssh-keys '{"ssh_key_ids":[1]}'
 api POST /vms/1/access/retry
 ```
 
+### 2.7 Two-Factor Authentication (2FA)
+```bash
+# Check current user's 2FA status and available methods
+api GET /me/two-factor
+
+# Start TOTP setup (returns local qr_svg_data_uri, otpauth_uri, manual_key with Cache-Control: no-store)
+api POST /me/two-factor/totp/setup '{"current_password":"password"}'
+
+# Confirm TOTP setup and receive 8 single-use recovery codes once
+api POST /me/two-factor/totp/confirm '{"code":"123456"}'
+
+# Complete a pending login challenge (after POST /api/v1/login returned two_factor_required: true)
+api POST /login/two-factor '{"code":"123456"}'
+api POST /login/two-factor '{"recovery_code":"XXXX-XXXX-XXXX"}'
+api POST /login/two-factor/resend
+api POST /login/two-factor/cancel
+
+# Admin reset for another user's 2FA (self-reset returns 422)
+api POST /admin/users/2/two-factor/reset
+```
+
+### Scenario N: Two-Factor Authentication (End-to-End Browser Checklist)
+1. Open **Profile → Security (2FA)** and confirm **TOTP** is marked **Recommended** and **Email** is disabled if SMTP is not configured.
+2. Enable **TOTP** using the local QR code or manual key, save the 8 one-time recovery codes, log out, and sign back in verifying protected routes are unreachable until the 2FA code succeeds.
+3. Configure SMTP in **Settings → SMTP**, switch from TOTP to Email, and verify existing unused recovery codes remain valid.
+4. Change account email or password in **Profile** and confirm 2FA verification is required.
+5. Attempt to disable SMTP while an Email 2FA user exists and verify the warning confirmation modal displays the affected user count.
+6. Impersonate the tenant as an admin and confirm the **Security (2FA)** tab is hidden and `/api/v1/me/two-factor` returns `403`.
+7. Reset the tenant's 2FA from **Users** (or run `php artisan auth:reset-2fa`), and confirm all `auth.two_factor.*` labels appear in both English and Bulgarian in **Activity** (`/activity`) and **Audit Log** (`/audit`).
+
 ---
 
 ## 3. Live Incus Instance Access Integration Matrix

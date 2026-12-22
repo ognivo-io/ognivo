@@ -144,6 +144,24 @@ export function useDashboardConfirmActions({
     [t, toast, requestConfirm, refetchUsers]
   );
 
+  // Reset User 2FA with Confirmation Dialog
+  const handleRequestResetUserTwoFactor = useCallback(
+    (targetUser: AdminUserItem) => {
+      requestConfirm({
+        title: t("twoFactorAdminResetTitle"),
+        message: `${t("twoFactorAdminResetMessage")} "${targetUser.name}" (${targetUser.email})?`,
+        variant: "warning",
+        confirmText: t("twoFactorAdminResetAction"),
+        onConfirm: async () => {
+          const res = await api.adminResetUserTwoFactor(targetUser.id);
+          toast.success(res.message || t("twoFactorAdminResetSuccess"));
+          await refetchUsers();
+        },
+      });
+    },
+    [t, toast, requestConfirm, refetchUsers]
+  );
+
   // Delete IP Pool with Confirmation Dialog
   const handleRequestDeletePool = useCallback(
     (poolId: number, name: string) => {
@@ -203,6 +221,7 @@ export function useDashboardConfirmActions({
     handleRequestReleaseIp,
     handleRequestDeleteUser,
     handleRequestToggleUserStatus,
+    handleRequestResetUserTwoFactor,
     handleRequestDeletePool,
     handleRequestDeleteQuotaGroup,
     handleRequestDeleteHost,

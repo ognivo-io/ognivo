@@ -166,4 +166,15 @@ export const adminApi = {
       }
     );
   },
+
+  async adminResetUserTwoFactor(
+    userId: number
+  ): Promise<{ message: string; previous_method: "totp" | "email" | null }> {
+    return request<{ message: string; previous_method: "totp" | "email" | null }>(
+      `/admin/users/${userId}/two-factor/reset`,
+      {
+        method: "POST",
+      }
+    );
+  },
 };

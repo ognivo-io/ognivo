@@ -53,7 +53,13 @@ export interface ApiFetchDeps {
 
 function isAuthEndpointUrl(input: string): boolean {
   const pathname = input.split("?")[0].split("#")[0];
-  return pathname.endsWith("/login") || pathname.endsWith("/register");
+  return (
+    pathname.endsWith("/login") ||
+    pathname.endsWith("/register") ||
+    pathname.endsWith("/login/two-factor") ||
+    pathname.endsWith("/login/two-factor/resend") ||
+    pathname.endsWith("/login/two-factor/cancel")
+  );
 }
 
 /**
@@ -167,12 +173,19 @@ export async function request<T>(
         response.status,
         data.message || "Too Many Requests",
         data.errors || null,
-        retryAfterSeconds
+        retryAfterSeconds,
+        typeof data.code === "string" ? data.code : null
       );
     }
 
     const message = data.message || "An unexpected error occurred.";
-    throw new ApiError(response.status, message, data.errors);
+    throw new ApiError(
+      response.status,
+      message,
+      data.errors,
+      null,
+      typeof data.code === "string" ? data.code : null
+    );
   }
 
   return data as T;

@@ -13,6 +13,7 @@ export interface UsersTabProps {
   onEditUser: (user: AdminUserItem) => void;
   onDeleteUser: (userId: number, name: string) => void;
   onToggleUserStatus: (user: AdminUserItem, nextStatus: "active" | "suspended") => void;
+  onResetUserTwoFactor?: (user: AdminUserItem) => void;
   onImpersonateUser?: (user: AdminUserItem) => void;
   onOpenDefaultQuota: () => void;
   onOpenQuotaGroups: () => void;
@@ -36,6 +37,7 @@ export function UsersTab({
   onEditUser,
   onDeleteUser,
   onToggleUserStatus,
+  onResetUserTwoFactor,
   onImpersonateUser,
   onOpenDefaultQuota,
   onOpenQuotaGroups,
@@ -52,6 +54,7 @@ export function UsersTab({
       onEditUser={onEditUser}
       onDeleteUser={onDeleteUser}
       onToggleUserStatus={onToggleUserStatus}
+      onResetUserTwoFactor={onResetUserTwoFactor}
       onImpersonateUser={onImpersonateUser}
       onOpenDefaultQuota={onOpenDefaultQuota}
       onOpenQuotaGroups={onOpenQuotaGroups}

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { UserPlus, Sliders, Edit2, Trash2, Shield, User, Layers, Sparkles, PauseCircle, PlayCircle, CheckCircle2, Ban, Clock, Loader2, AlertTriangle, LogIn } from "lucide-react";
+import { UserPlus, Sliders, Edit2, Trash2, Shield, ShieldCheck, ShieldOff, User, Layers, Sparkles, PauseCircle, PlayCircle, CheckCircle2, Ban, Clock, Loader2, AlertTriangle, LogIn } from "lucide-react";
 import { AdminUserItem } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { formatPlanRam } from "@/components/plans/VpsPlanCard";
@@ -19,6 +19,7 @@ interface UserManagementTableProps {
   onEditUser: (user: AdminUserItem) => void;
   onDeleteUser: (userId: number, name: string) => void;
   onToggleUserStatus?: (user: AdminUserItem, nextStatus: "active" | "suspended") => void;
+  onResetUserTwoFactor?: (user: AdminUserItem) => void;
   onImpersonateUser?: (user: AdminUserItem) => void;
   onOpenDefaultQuota: () => void;
   onOpenQuotaGroups: () => void;
@@ -40,6 +41,7 @@ export function UserManagementTable({
   onEditUser,
   onDeleteUser,
   onToggleUserStatus,
+  onResetUserTwoFactor,
   onImpersonateUser,
   onOpenDefaultQuota,
   onOpenQuotaGroups,
@@ -103,6 +105,7 @@ export function UserManagementTable({
                 <th scope="col" className="px-4 sm:px-5 lg:px-6 py-3.5">{t("fullName")}</th>
                 <th scope="col" className="px-4 sm:px-5 lg:px-6 py-3.5">{t("colStatus")}</th>
                 <th scope="col" className="px-4 sm:px-5 lg:px-6 py-3.5">{t("colRoles")}</th>
+                <th scope="col" className="px-4 sm:px-5 lg:px-6 py-3.5">{t("twoFactorColHeader")}</th>
                 <th scope="col" className="px-4 sm:px-5 lg:px-6 py-3.5">{t("quotaGroup")}</th>
                 <th scope="col" className="px-4 sm:px-5 lg:px-6 py-3.5">{t("colWorkloadsCount")}</th>
                 <th scope="col" className="px-4 sm:px-5 lg:px-6 py-3.5">{t("colIpsCount")}</th>
@@ -113,7 +116,7 @@ export function UserManagementTable({
             <tbody className="divide-y divide-gray-200 dark:divide-gray-800/60">
               {users.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-10 text-center text-xs text-gray-500 dark:text-gray-400">
+                  <td colSpan={9} className="px-6 py-10 text-center text-xs text-gray-500 dark:text-gray-400">
                     {t("noUsersFound")}
                   </td>
                 </tr>
@@ -163,6 +166,15 @@ export function UserManagementTable({
                     hidden: !(onToggleUserStatus && userStatus === "active"),
                     disabled: isCurrent,
                     onSelect: () => onToggleUserStatus?.(u, "suspended"),
+                  },
+                  {
+                    id: "reset-2fa",
+                    icon: ShieldOff,
+                    label: t("twoFactorAdminResetAction"),
+                    severity: "disruptive",
+                    tone: "neutral",
+                    hidden: !(onResetUserTwoFactor && !isCurrent && u.two_factor_enabled),
+                    onSelect: () => onResetUserTwoFactor?.(u),
                   },
                   {
                     id: "delete",
@@ -242,6 +254,22 @@ export function UserManagementTable({
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                           <User className="w-3 h-3 mr-1" />
                           {t("roleCustomer")}
+                        </span>
+                      )}
+                    </td>
+
+                    {/* 2FA Status Column */}
+                    <td className="px-4 sm:px-5 lg:px-6 py-3.5 whitespace-nowrap">
+                      {u.two_factor_enabled ? (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                          <ShieldCheck className="w-3 h-3 mr-1" />
+                          {u.two_factor_method === "email"
+                            ? t("twoFactorMethodEmailShort")
+                            : t("twoFactorMethodTotpShort")}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-500/10 text-gray-500 dark:text-gray-400 border border-gray-500/20">
+                          {t("twoFactorStatusDisabled")}
                         </span>
                       )}
                     </td>
