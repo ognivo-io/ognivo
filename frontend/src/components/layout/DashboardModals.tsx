@@ -14,6 +14,7 @@ import {
 } from "@/lib/api";
 import { ConfirmModal, ConfirmVariant } from "@/components/ui/ConfirmModal";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useAuth } from "@/lib/auth/AuthContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { useDashboardModals } from "./useDashboardModals";
 import type { PasswordRevealData } from "@/components/vms/PasswordRevealModal";
@@ -168,6 +169,7 @@ export interface DashboardModalsProps {
 
 export function DashboardModals(props: DashboardModalsProps) {
   const { t } = useI18n();
+  const { impersonating } = useAuth();
   const { toast } = useToast();
   const storeModals = useDashboardModals();
   const [passwordRevealData, setPasswordRevealData] = useState<PasswordRevealData | null>(null);
@@ -285,6 +287,7 @@ export function DashboardModals(props: DashboardModalsProps) {
       {profileModalOpen && user && (
         <ProfileModal
           user={user}
+          impersonating={impersonating}
           onClose={() => setProfileModalOpen(false)}
           onSuccess={(updatedUser) => {
             setUser(updatedUser);

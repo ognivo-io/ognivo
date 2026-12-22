@@ -373,6 +373,27 @@ describe("Audit Frontend Unit & Integration Tests", () => {
       assert.equal(en["audit.auth.login.success"], "Successful sign in");
       assert.equal(bg["audit.auth.login.success"], "Успешен вход в системата");
 
+      // Verify all 13 two-factor audit actions exist in both EN and BG
+      const twoFactorActions = [
+        "audit.auth.two_factor.enabled",
+        "audit.auth.two_factor.disabled",
+        "audit.auth.two_factor.method.changed",
+        "audit.auth.two_factor.challenge.succeeded",
+        "audit.auth.two_factor.challenge.failed",
+        "audit.auth.two_factor.throttled",
+        "audit.auth.two_factor.email_code.sent",
+        "audit.auth.two_factor.email_code.failed",
+        "audit.auth.two_factor.recovery_code.used",
+        "audit.auth.two_factor.recovery_codes.regenerated",
+        "audit.auth.two_factor.admin_reset",
+        "audit.auth.two_factor.artisan_reset",
+        "audit.auth.two_factor.denied",
+      ];
+      for (const actionKey of twoFactorActions) {
+        assert.ok(enDict[actionKey], `English dictionary should have key: ${actionKey}`);
+        assert.ok(bgDict[actionKey], `Bulgarian dictionary should have key: ${actionKey}`);
+      }
+
       // An unknown action key should fallback to the raw action string
       const unknownAction = "custom.plugin.fired";
       const translatedEn = enDict[`audit.${unknownAction}`] || unknownAction;
