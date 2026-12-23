@@ -27,6 +27,7 @@ export type TabType =
   | "activity"
   | "audit"
   | "nodes"
+  | "adminDrift"
   | "adminPlans"
   | "integrations";
 
@@ -51,6 +52,8 @@ export function resolveTabFromPathname(
       return isAdmin ? "audit" : "vms";
     case "/nodes":
       return isAdmin ? "nodes" : "vms";
+    case "/admin/drift":
+      return isAdmin ? "adminDrift" : "vms";
     case "/admin/plans":
       return isAdmin ? "adminPlans" : "plans";
     case "/integrations":
@@ -225,6 +228,7 @@ export function useDashboardNavigation({
         activity: "/activity",
         audit: "/audit",
         nodes: "/nodes",
+        adminDrift: "/admin/drift",
         adminPlans: "/admin/plans",
         integrations: "/integrations",
       };

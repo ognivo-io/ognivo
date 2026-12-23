@@ -493,4 +493,17 @@ export const vmsApi = {
     );
     return res.data;
   },
+
+  async confirmVmDeletion(
+    vmId: number,
+    payload: { confirm_instance_absent: true; reason: string }
+  ): Promise<{ message: string; data: VirtualMachine }> {
+    return request<{ message: string; data: VirtualMachine }>(
+      `/admin/vms/${vmId}/confirm-deletion`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
 };

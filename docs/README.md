@@ -30,6 +30,7 @@ Welcome to the **Ognivo** technical documentation. All guides are organized into
 - **[Commands Reference](operations/commands.md)** - Makefile targets, native Docker Compose commands, Laravel Artisan CLI (setup, hypervisor, audit), scheduled tasks and background daemons, and MySQL/Redis container inspection.
 - **[IPv6 Host Setup & Operations Runbook](operations/ipv6-host-setup.md)** - Routed IPv6 host `sysctl` settings (`forwarding`, `proxy_ndp`), upstream requirements per network mode, L2 anti-spoofing notes, verification commands, and unverified live-hardware caveats.
 - **[VPS Plan Change Reconciliation Runbook](operations/vps-plan-reconciliation.md)** - Triage and manual resolution (`complete`, `fail`, `retry`) for `reconciliation_required` plan changes, `vps:reconcile-plan-changes` scheduled sweep, and `config/vps.php` timings.
+- **[Drift Reconciliation Runbook](operations/drift-reconciliation.md)** - Admin `/admin/drift` workflow, all 6 drift kinds and severity tiers, targeted Incus live re-check (`InstanceProbeResult`), `sync-state`, guarded manual resolve, API contract, and impersonation protections.
 - **[Troubleshooting](operations/troubleshooting.md)** - Solutions for common configuration, port binding, database credential, and Nginx reverse-proxy issues.
 
 ## 5. Testing & Quality Assurance (`docs/testing/`)

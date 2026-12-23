@@ -168,7 +168,9 @@ docker logs -f ognivo-frontend-dev
 
 ## 9. Unconfirmed VM Deletion (`resources_held = true`)
 
-**Symptom:** A VM remains in `status = failed` with `resources_held = true`, its IP allocations stay `allocated`, CPU/RAM/disk remain counted toward host capacity and tenant quotas, and an open `orphan_instance` or `cleanup_failed` `DriftReport` appears in **Admin → Drift Reports**.
+**Symptom:** A VM remains in `status = failed` with `resources_held = true`, its IP allocations stay `allocated`, CPU/RAM/disk remain counted toward host capacity and tenant quotas, and an open `orphan_instance` or `cleanup_failed` `DriftReport` appears in **Admin → Drift** (`/admin/drift`).
+
+Use the **Admin → Drift** workspace (`/admin/drift`) to run **Re-check**, **Retry Delete**, or **Confirm Absence & Release Resources** directly in the UI. For the full severity table, API contract, and remediation workflow, see the [Drift Reconciliation Runbook](drift-reconciliation.md).
 
 **Cause:** Instance deletion could not be confirmed by Incus (timeout, connection error, host unavailability, TLS fingerprint mismatch, HTTP 5xx, HTML 404 from a misrouted proxy, or `deleteInstance()` returning `false`). Even with `force: true`, Ognivo never releases IPs or compute capacity until deletion is confirmed to prevent duplicate IP assignment and host overcommit.
 

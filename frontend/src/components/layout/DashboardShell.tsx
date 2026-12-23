@@ -67,6 +67,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     setQuotaData,
     hosts,
     setHosts,
+    driftBadge,
     refreshing,
     loadStaticData,
     loadData,
@@ -146,6 +147,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           users: adminStats?.total_users ?? usersMeta.total,
           quotaGroups: quotaGroups.length,
           nodes: hosts.length,
+          drifts: driftBadge.count,
+          criticalDrifts: driftBadge.critical_count,
         }}
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -185,6 +188,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 ? t("menuAuditLog")
                 : activeTab === "nodes"
                 ? t("menuNodes")
+                : activeTab === "adminDrift"
+                ? t("menuDrift")
                 : activeTab === "adminPlans"
                 ? t("menuManageVpsPlans")
                 : t("menuActivity")

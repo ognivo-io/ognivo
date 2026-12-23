@@ -90,4 +90,6 @@ export default {
   "audit.webhook.deleted": "Изтрит webhook endpoint",
   "audit.webhook.secret_rotated": "Подменен секретен ключ на webhook",
   "audit.webhook.test_dispatched": "Изпратена тестова webhook доставка",
+  "audit.drift.resolved": "Докладът за разминаване е ръчно отхвърлен",
+  "audit.drift.state_synced": "Състоянието на инстанцията е синхронизирано от хипервайзора",
 }

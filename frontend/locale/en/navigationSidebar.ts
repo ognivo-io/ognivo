@@ -5,6 +5,7 @@ export default {
   menuNetworking: "Networking & IPAM",
   menuSshKeys: "SSH Keys",
   menuNodes: "Compute Nodes",
+  menuDrift: "Drift",
   menuUsers: "User Accounts",
   menuQuotaGroups: "Quota Groups & Plans",
   menuDefaultQuotas: "Default Quota Settings",

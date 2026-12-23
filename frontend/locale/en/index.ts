@@ -29,6 +29,7 @@ import sshKeys from './sshKeys.ts'
 import instanceAccess from './instanceAccess.ts'
 import integrations from './integrations.ts'
 import twoFactor from './twoFactor.ts'
+import drift from './drift.ts'
 
 const messages = {
   ...brandHeader,
@@ -62,6 +63,7 @@ const messages = {
   ...instanceAccess,
   ...integrations,
   ...twoFactor,
+  ...drift,
 }
 
 export type Messages = typeof messages

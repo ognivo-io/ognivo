@@ -80,7 +80,7 @@ flowchart TB
 10. **`PanelCertificate`** — Self-signed `secp384r1` mTLS client certificate and encrypted private key (`active`, `retiring`, `revoked`).
 11. **`ServiceToken`, `WebhookEndpoint`, `WebhookDelivery` & `IdempotencyKey`** — Scoped `srv_` external API tokens, HMAC-SHA256 outbound webhooks, and per-actor idempotency records.
 12. **`AuditLog` & `AuditSeal`** — Tamper-evident audit events and periodic SHA-256 + HMAC cryptographic seals.
-13. **`DriftReport`** — Records of state discrepancies detected between the control-plane database and live Incus/LXD hypervisors, including idempotent open `orphan_instance` and `cleanup_failed` records for unconfirmed VM deletions (`resources_held = true`) that auto-resolve once deletion is confirmed or explicitly confirmed by an administrator.
+13. **`DriftReport`** — Records of state discrepancies detected between the control-plane database and live Incus/LXD hypervisors, classified by `DriftSeverity` (`critical`, `warning`, `info`), including idempotent open `orphan_instance` and `cleanup_failed` records for unconfirmed VM deletions (`resources_held = true`). Managed through the admin-only `/admin/drift` workspace and `DriftManagementService` (`GET /api/v1/admin/drift`, `GET /api/v1/admin/drift/badge`, `POST /api/v1/admin/drift/{id}/recheck`, `POST /api/v1/admin/drift/{id}/sync-state`, and guarded `POST /api/v1/admin/drift/{id}/resolve`).
 14. **`SystemSetting`** — Global key-value configuration (public registration toggle, allowed instance types, `allow_tenant_cloud_init`, metrics settings, SMTP settings).
 
 ### 2.2 Service & Driver Layer (`backend/app/Services/`)

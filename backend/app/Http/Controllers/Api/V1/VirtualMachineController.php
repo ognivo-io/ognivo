@@ -91,6 +91,10 @@ final class VirtualMachineController extends Controller
             $query->where('user_id', $filter->userId);
         }
 
+        if ($isAdmin) {
+            $query->withCount(['driftReports as unresolved_drifts_count' => fn (Builder $q): Builder => $q->whereNull('resolved_at')]);
+        }
+
         if ($filter->hostId !== null) {
             $query->where('host_id', $filter->hostId);
         }
@@ -205,7 +209,7 @@ final class VirtualMachineController extends Controller
      * Retrieve details for a specific virtual machine.
      */
     #[Get('{virtualMachine}', name: 'vms.show')]
-    public function show(VirtualMachine $virtualMachine): JsonResponse
+    public function show(Request $request, VirtualMachine $virtualMachine): JsonResponse
     {
         Gate::authorize('view', $virtualMachine);
 
@@ -216,6 +220,12 @@ final class VirtualMachineController extends Controller
             'ipv6Allocation.pool',
             'user',
         ]);
+
+        /** @var User|null $user */
+        $user = $request->user();
+        if ($user !== null && $user->hasRole('admin')) {
+            $virtualMachine->loadCount(['driftReports as unresolved_drifts_count' => fn (Builder $q): Builder => $q->whereNull('resolved_at')]);
+        }
 
         return response()->json(new VirtualMachineResource($virtualMachine));
     }

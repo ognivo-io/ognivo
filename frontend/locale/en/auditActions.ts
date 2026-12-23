@@ -90,4 +90,6 @@ export default {
   "audit.webhook.deleted": "Outbound webhook endpoint deleted",
   "audit.webhook.secret_rotated": "Webhook signing secret rotated",
   "audit.webhook.test_dispatched": "Test webhook delivery dispatched",
+  "audit.drift.resolved": "Drift report manually dismissed",
+  "audit.drift.state_synced": "VM state synchronized from hypervisor drift",
 }

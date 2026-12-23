@@ -11,6 +11,7 @@ use App\Models\Host;
 use App\Models\VirtualMachine;
 use App\ValueObjects\Hypervisor\ExecResult;
 use App\ValueObjects\Hypervisor\GuestFile;
+use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
@@ -63,6 +64,14 @@ interface HypervisorDriverInterface
      * @return string Status string (e.g. 'Running', 'Stopped', 'Error').
      */
     public function getInstanceStatus(VirtualMachine $vm): string;
+
+    /**
+     * Perform a read-only existence and status probe for a named instance in a project.
+     *
+     * Strictly distinguishes a verified Incus/LXD JSON 404 from unreachable hosts
+     * and non-404 HTTP or proxy errors.
+     */
+    public function probeInstance(string $project, string $name): InstanceProbeResult;
 
     /**
      * Retrieve full live instance state including network device addresses.

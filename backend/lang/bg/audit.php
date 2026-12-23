@@ -119,6 +119,9 @@ $actions = [
     'webhook.deleted' => 'Изтрит webhook endpoint',
     'webhook.secret_rotated' => 'Подменен секретен ключ на webhook',
     'webhook.test_dispatched' => 'Изпратена тестова webhook доставка',
+
+    'drift.resolved' => 'Докладът за разминаване е ръчно отхвърлен',
+    'drift.state_synced' => 'Състоянието на инстанцията е синхронизирано от хипервайзора',
 ];
 
 $nested = [];

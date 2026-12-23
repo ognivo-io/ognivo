@@ -140,6 +140,7 @@ final class HostNodeResource extends JsonResource
             'settings' => $host->settings,
             'virtual_machines_count' => $this->whenCounted('virtualMachines'),
             'ip_pools_count' => $this->whenCounted('ipPools'),
+            'unresolved_drifts_count' => Cast::int($host->getAttribute('precomputed_unresolved_drifts_count')),
             'created_at' => $host->created_at?->toISOString(),
             'updated_at' => $host->updated_at?->toISOString(),
         ];

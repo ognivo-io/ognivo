@@ -162,6 +162,7 @@ final class VirtualMachineResource extends JsonResource
             'instance_type' => $vm->instance_type->value,
             'status' => (string) $vm->status,
             'resources_held' => (bool) $vm->resources_held,
+            'unresolved_drifts_count' => $this->when($isAdmin, fn (): int => Cast::int($vm->getAttribute('unresolved_drifts_count'))),
             'failure_reason' => $isAdmin ? ($rawFailureReason ?? $sanitizedFailureReason) : $sanitizedFailureReason,
             'raw_failure_reason' => $this->when($isAdmin, $rawFailureReason),
             'cpu_cores' => $vm->cpu_cores,
