@@ -24,6 +24,7 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -121,18 +122,31 @@ final class ReinstallVmJob implements ShouldQueue
             // Step 0: Initial run - delete existing hypervisor instance, update configs, and transition state
             if (! $reinstallInProgress) {
                 try {
-                    $driver->deleteInstance($vm);
+                    $deleted = $driver->deleteInstance($vm);
                 } catch (Throwable $e) {
                     if ($this->isTransient($e)) {
                         throw $e;
                     }
 
-                    Log::warning(sprintf(
-                        'ReinstallVmJob: deleteInstance ignored error for VM #%d (%s): %s',
-                        $vm->id,
-                        $vm->name,
-                        $e->getMessage()
-                    ));
+                    $this->failVm($vm, $e->getMessage());
+
+                    return;
+                }
+
+                if (! $deleted) {
+                    $driverError = method_exists($driver, 'getLastError') ? $driver->getLastError() : null;
+                    $reason = is_string($driverError) && $driverError !== ''
+                        ? sprintf('Hypervisor rejected instance deletion during reinstall: %s', $driverError)
+                        : 'Hypervisor rejected instance deletion during reinstall.';
+
+                    $exception = new RuntimeException($reason);
+                    if ($this->isTransient($exception)) {
+                        throw $exception;
+                    }
+
+                    $this->failVm($vm, $reason);
+
+                    return;
                 }
 
                 if ($this->osImage !== null && $this->osImage !== '') {

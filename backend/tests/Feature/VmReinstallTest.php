@@ -24,6 +24,8 @@ use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Services\Access\GuestPasswordHasher;
+use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
+use App\Services\Hypervisor\Drivers\AbstractIncusLxdDriver;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Hypervisor\InstanceSpecBuilder;
@@ -40,6 +42,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
+use Mockery;
+use RuntimeException;
 use Spatie\Permission\Models\Role;
 use Tests\Support\SecretLeakHarness;
 use Tests\TestCase;
@@ -947,7 +951,7 @@ final class VmReinstallTest extends TestCase
         });
 
         $job = new ReinstallVmJob($vm->id);
-        $job->failed(new \RuntimeException('SensitiveSecretInReinstall_98765'));
+        $job->failed(new RuntimeException('SensitiveSecretInReinstall_98765'));
 
         $freshVm = $vm->fresh();
         $this->assertNotNull($freshVm);
@@ -1408,8 +1412,12 @@ final class VmReinstallTest extends TestCase
 
         (new ReinstallVmJob($vm->id))->handle(app(HypervisorManager::class));
 
-        $this->assertNotNull($capturedSpec);
-        $this->assertStringContainsString($hash, (string) ($capturedSpec['config']['cloud-init.user-data'] ?? ''));
+        $this->assertIsArray($capturedSpec);
+        $config = $capturedSpec['config'] ?? null;
+        $this->assertIsArray($config);
+        $userData = $config['cloud-init.user-data'] ?? null;
+        $this->assertIsString($userData);
+        $this->assertStringContainsString($hash, $userData);
     }
 
     public function test_cloud_init_reinstall_fails_early_when_material_missing_and_creates_no_instance(): void
@@ -1440,5 +1448,155 @@ final class VmReinstallTest extends TestCase
         $this->assertSame(AccessStatus::Failed, $vm->access_status);
         $this->assertSame('ACCESS_MATERIAL_EXPIRED', $vm->access_error);
         $this->assertSame('Unknown', $this->driver->getInstanceStatus($vm));
+    }
+
+    public function test_reinstall_fails_when_delete_instance_returns_false_without_mutating_state(): void
+    {
+        $vm = $this->createVm([
+            'status' => Running::class,
+            'os_image' => $this->linuxImage->name,
+        ]);
+        $allocation = $this->assignIp($vm, '10.60.0.90');
+        $this->driver->setInstanceStatus($vm, 'Running');
+        $this->driver->shouldFail['deleteInstance'] = true;
+
+        $createCalled = false;
+        $this->driver->setActionCallback('createInstance', function () use (&$createCalled): bool {
+            $createCalled = true;
+
+            return true;
+        });
+
+        (new ReinstallVmJob($vm->id, $this->otherLinuxImage->name))->handle(app(HypervisorManager::class));
+
+        $vm->refresh();
+        $allocation->refresh();
+
+        $this->assertTrue($vm->status->equals(Failed::class));
+        $this->assertSame($this->linuxImage->name, $vm->os_image);
+        $this->assertArrayNotHasKey('reinstall_in_progress', $vm->metadata ?? []);
+        $this->assertSame(
+            'Hypervisor rejected instance deletion during reinstall.',
+            $vm->metadata['failure_reason'] ?? null,
+        );
+        $this->assertSame(IpAllocationStatus::Allocated, $allocation->status);
+        $this->assertSame($vm->id, $allocation->virtual_machine_id);
+        $this->assertFalse($createCalled);
+        $this->assertSame('Running', $this->driver->getInstanceStatus($vm));
+    }
+
+    public function test_reinstall_retries_when_delete_instance_returns_false_with_transient_error(): void
+    {
+        $vm = $this->createVm([
+            'status' => Running::class,
+            'os_image' => $this->linuxImage->name,
+        ]);
+        $this->assignIp($vm, '10.60.0.91');
+
+        /** @var AbstractIncusLxdDriver&Mockery\MockInterface $mockDriver */
+        $mockDriver = Mockery::mock(AbstractIncusLxdDriver::class);
+        $mockDriver->shouldReceive('deleteInstance')->once()->with(Mockery::on(fn (VirtualMachine $arg): bool => $arg->id === $vm->id))->andReturn(false);
+        $mockDriver->shouldReceive('getLastError')->once()->andReturn('503 Service Unavailable');
+        $mockDriver->shouldNotReceive('createInstance');
+
+        HypervisorManager::fake($mockDriver);
+
+        try {
+            (new ReinstallVmJob($vm->id, $this->otherLinuxImage->name))->handle(app(HypervisorManager::class));
+            $this->fail('Expected transient RuntimeException to be thrown for retry.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('503 Service Unavailable', $e->getMessage());
+        }
+
+        $vm->refresh();
+        $this->assertTrue($vm->status->equals(Running::class));
+        $this->assertSame($this->linuxImage->name, $vm->os_image);
+        $this->assertArrayNotHasKey('reinstall_in_progress', $vm->metadata ?? []);
+    }
+
+    public function test_reinstall_fails_with_driver_reason_when_delete_instance_returns_false_with_permanent_error(): void
+    {
+        $vm = $this->createVm([
+            'status' => Running::class,
+            'os_image' => $this->linuxImage->name,
+        ]);
+        $this->assignIp($vm, '10.60.0.92');
+
+        /** @var AbstractIncusLxdDriver&Mockery\MockInterface $mockDriver */
+        $mockDriver = Mockery::mock(AbstractIncusLxdDriver::class);
+        $mockDriver->shouldReceive('deleteInstance')->once()->with(Mockery::on(fn (VirtualMachine $arg): bool => $arg->id === $vm->id))->andReturn(false);
+        $mockDriver->shouldReceive('getLastError')->once()->andReturn('Permission denied');
+        $mockDriver->shouldNotReceive('createInstance');
+
+        HypervisorManager::fake($mockDriver);
+
+        (new ReinstallVmJob($vm->id, $this->otherLinuxImage->name))->handle(app(HypervisorManager::class));
+
+        $vm->refresh();
+        $this->assertTrue($vm->status->equals(Failed::class));
+        $this->assertSame($this->linuxImage->name, $vm->os_image);
+        $this->assertArrayNotHasKey('reinstall_in_progress', $vm->metadata ?? []);
+        $this->assertSame(
+            'Hypervisor rejected instance deletion during reinstall: Permission denied',
+            $vm->metadata['failure_reason'] ?? null,
+        );
+    }
+
+    public function test_reinstall_fails_when_delete_instance_throws_non_transient_exception(): void
+    {
+        $vm = $this->createVm([
+            'status' => Running::class,
+            'os_image' => $this->linuxImage->name,
+        ]);
+        $this->assignIp($vm, '10.60.0.93');
+
+        /** @var HypervisorDriverInterface&Mockery\MockInterface $mockDriver */
+        $mockDriver = Mockery::mock(HypervisorDriverInterface::class);
+        $mockDriver->shouldReceive('deleteInstance')
+            ->once()
+            ->with(Mockery::on(fn (VirtualMachine $arg): bool => $arg->id === $vm->id))
+            ->andThrow(new RuntimeException('Delete rejected by policy'));
+        $mockDriver->shouldNotReceive('createInstance');
+
+        HypervisorManager::fake($mockDriver);
+
+        (new ReinstallVmJob($vm->id, $this->otherLinuxImage->name))->handle(app(HypervisorManager::class));
+
+        $vm->refresh();
+        $this->assertTrue($vm->status->equals(Failed::class));
+        $this->assertSame($this->linuxImage->name, $vm->os_image);
+        $this->assertArrayNotHasKey('reinstall_in_progress', $vm->metadata ?? []);
+        $this->assertSame('Delete rejected by policy', $vm->metadata['failure_reason'] ?? null);
+    }
+
+    public function test_reinstall_retries_when_delete_instance_throws_transient_exception(): void
+    {
+        $vm = $this->createVm([
+            'status' => Running::class,
+            'os_image' => $this->linuxImage->name,
+        ]);
+        $this->assignIp($vm, '10.60.0.94');
+
+        /** @var HypervisorDriverInterface&Mockery\MockInterface $mockDriver */
+        $mockDriver = Mockery::mock(HypervisorDriverInterface::class);
+        $mockDriver->shouldReceive('deleteInstance')
+            ->once()
+            ->with(Mockery::on(fn (VirtualMachine $arg): bool => $arg->id === $vm->id))
+            ->andThrow(new RuntimeException('Connection timed out'));
+        $mockDriver->shouldNotReceive('createInstance');
+
+        HypervisorManager::fake($mockDriver);
+
+        try {
+            (new ReinstallVmJob($vm->id, $this->otherLinuxImage->name))->handle(app(HypervisorManager::class));
+            $this->fail('Expected transient RuntimeException to be thrown for retry.');
+        } catch (RuntimeException $e) {
+            $this->assertSame('Connection timed out', $e->getMessage());
+        }
+
+        $vm->refresh();
+        $this->assertTrue($vm->status->equals(Running::class));
+        $this->assertSame($this->linuxImage->name, $vm->os_image);
+        $this->assertArrayNotHasKey('reinstall_in_progress', $vm->metadata ?? []);
     }
 }
