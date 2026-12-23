@@ -264,6 +264,20 @@ class VmReconciliationService
         // 4. Detect "missing_on_host": VM exists in database but not on host
         foreach ($dbVmMap as $key => $vm) {
             $status = $vm->status->getValue();
+            if ($status === 'failed' && $vm->resources_held) {
+                if (! in_array($vm->incus_project, $failedProjects, true)) {
+                    $actualState = isset($hostInstances[$key]) ? $hostInstances[$key]['status'] : 'not_found';
+                    DriftReport::query()
+                        ->where('host_id', $host->id)
+                        ->where('virtual_machine_id', $vm->id)
+                        ->whereIn('kind', ['orphan_instance', 'cleanup_failed'])
+                        ->whereNull('resolved_at')
+                        ->update(['actual_state' => $actualState]);
+                }
+
+                continue;
+            }
+
             if (in_array($status, ['provisioning', 'failed'], true)) {
                 continue;
             }

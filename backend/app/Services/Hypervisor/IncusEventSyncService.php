@@ -105,9 +105,28 @@ class IncusEventSyncService
 
                     case 'instance-deleted':
                         if (! in_array($currentStatus, ['deleted', 'provisioning', 'creating'], true)) {
+                            $vm->resources_held = false;
                             $vm->status->transitionTo(Deleted::class);
                             $vm->save();
                             app(ReleaseIpAction::class)->handle($vm);
+
+                            $openDrifts = DriftReport::query()
+                                ->where('virtual_machine_id', $vm->id)
+                                ->whereIn('kind', ['orphan_instance', 'cleanup_failed'])
+                                ->whereNull('resolved_at')
+                                ->get();
+
+                            foreach ($openDrifts as $drift) {
+                                /** @var array<string, mixed> $details */
+                                $details = is_array($drift->details) ? $drift->details : [];
+                                $drift->update([
+                                    'resolved_at' => now(),
+                                    'details' => array_merge($details, [
+                                        'resolution_action' => 'incus_instance_deleted_event',
+                                    ]),
+                                ]);
+                            }
+
                             Log::info(sprintf('Incus event: VM [%s] transitioned to Deleted on host [%s].', $vm->name, $host->name));
                         }
                         Cache::forget("metrics:counters:{$vm->id}");

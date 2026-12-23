@@ -8,6 +8,7 @@ use App\Actions\Ipam\ReleaseIpAction;
 use App\Enums\NetworkStatus;
 use App\Models\DriftReport;
 use App\Models\VirtualMachine;
+use App\Services\Hypervisor\HypervisorDeletionClassifier;
 use App\Services\Hypervisor\HypervisorManager;
 use App\States\Vm\Failed;
 use Illuminate\Support\Facades\Log;
@@ -52,7 +53,7 @@ final class ProvisioningCompensator
             }
         } catch (Throwable $e) {
             $deleteError = $e->getMessage();
-            if ($e->getCode() === 404 || str_contains(strtolower($e->getMessage()), 'not found') || str_contains($e->getMessage(), '404')) {
+            if ((new HypervisorDeletionClassifier)->isConfirmedNotFound($e)) {
                 $deleteConfirmed = true;
             } else {
                 Log::error(sprintf(
@@ -85,20 +86,25 @@ final class ProvisioningCompensator
 
             try {
                 if ($vm->host_id !== null) {
-                    DriftReport::create([
-                        'host_id' => $vm->host_id,
-                        'virtual_machine_id' => $vm->id,
-                        'instance_name' => $vm->name,
-                        'incus_project' => $vm->incus_project !== '' ? $vm->incus_project : 'default',
-                        'kind' => 'cleanup_failed',
-                        'expected_state' => 'deleted',
-                        'actual_state' => null,
-                        'details' => [
-                            'reason' => $reason,
-                            'delete_error' => $deleteError ?? 'Hypervisor instance deletion could not be confirmed',
+                    DriftReport::updateOrCreate(
+                        [
+                            'host_id' => $vm->host_id,
+                            'virtual_machine_id' => $vm->id,
+                            'kind' => 'cleanup_failed',
+                            'resolved_at' => null,
                         ],
-                        'resolved_at' => null,
-                    ]);
+                        [
+                            'instance_name' => $vm->name,
+                            'incus_project' => $vm->incus_project !== '' ? $vm->incus_project : 'default',
+                            'expected_state' => 'deleted',
+                            'actual_state' => null,
+                            'details' => [
+                                'reason' => $reason,
+                                'delete_error' => $deleteError ?? 'Hypervisor instance deletion could not be confirmed',
+                                'resources_held' => true,
+                            ],
+                        ],
+                    );
                 }
             } catch (Throwable $e) {
                 Log::error(sprintf(
@@ -118,7 +124,25 @@ final class ProvisioningCompensator
                 $vm->ipv6_network_status = NetworkStatus::Unassigned;
                 $vm->ipv4_address = null;
                 $vm->ipv6_address = null;
+
+                $openDrifts = DriftReport::query()
+                    ->where('virtual_machine_id', $vm->id)
+                    ->whereIn('kind', ['cleanup_failed', 'orphan_instance'])
+                    ->whereNull('resolved_at')
+                    ->get();
+
+                foreach ($openDrifts as $drift) {
+                    /** @var array<string, mixed> $details */
+                    $details = is_array($drift->details) ? $drift->details : [];
+                    $drift->update([
+                        'resolved_at' => now(),
+                        'details' => array_merge($details, [
+                            'resolution_action' => 'provisioning_cleanup_confirmed',
+                        ]),
+                    ]);
+                }
             }
+            $vm->resources_held = ! $deleteConfirmed;
             /** @var array<string, mixed> $existingMeta */
             $existingMeta = is_array($vm->metadata) ? $vm->metadata : [];
             $vm->metadata = array_merge($existingMeta, [

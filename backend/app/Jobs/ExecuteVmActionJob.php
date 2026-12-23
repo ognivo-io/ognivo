@@ -109,9 +109,19 @@ final class ExecuteVmActionJob implements ShouldQueue
         Cache::lock("vm:{$this->vm->id}", 15)->block(5, function (): void {
             $this->vm->refresh();
 
-            if (! $this->vm->status->equals(Failed::class) && ! $this->vm->status->equals(Deleted::class)) {
-                $this->vm->status->transitionTo(Failed::class);
-                $this->vm->save();
+            if (! $this->vm->status->equals(Deleted::class)) {
+                $changed = false;
+                if (! $this->vm->resources_held) {
+                    $this->vm->resources_held = true;
+                    $changed = true;
+                }
+                if (! $this->vm->status->equals(Failed::class)) {
+                    $this->vm->status->transitionTo(Failed::class);
+                    $changed = true;
+                }
+                if ($changed) {
+                    $this->vm->save();
+                }
             }
         });
     }

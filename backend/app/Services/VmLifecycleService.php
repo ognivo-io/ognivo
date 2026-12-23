@@ -27,17 +27,18 @@ use App\Models\VirtualMachine;
 use App\Models\VpsPlanChange;
 use App\Services\Access\AccessMaterialProvider;
 use App\Services\Access\InitialAccessPlanner;
+use App\Services\Hypervisor\HypervisorDeletionClassifier;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Vps\VpsPlanChangeService;
 use App\States\Host\Unreachable;
 use App\States\Vm\Deleted;
 use App\States\Vm\Deleting;
+use App\States\Vm\Failed;
 use App\States\Vm\Provisioning;
 use App\States\Vm\Running;
 use App\States\Vm\Stopped;
 use App\States\Vm\Suspended;
 use App\Support\Cast;
-use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -435,6 +436,9 @@ class VmLifecycleService
 
     /**
      * Delete a virtual machine via the hypervisor.
+     *
+     * Unconfirmed failures (exceptions other than strict Incus 404, or false returns)
+     * NEVER release IP allocations, compute capacity, or transition to Deleted — even with force=true.
      */
     public function delete(VirtualMachine $vm, bool $force = false): bool
     {
@@ -450,61 +454,200 @@ class VmLifecycleService
                 $vm->save();
             }
 
-            $driver = $this->hypervisorManager->driverForVm($vm);
-            $driverSucceeded = false;
+            $classifier = new HypervisorDeletionClassifier;
+            $confirmedDeleted = false;
             $hypervisorError = null;
 
             try {
-                $driverSucceeded = $driver->deleteInstance($vm);
+                $driver = $this->hypervisorManager->driverForVm($vm);
+                $confirmedDeleted = $driver->deleteInstance($vm);
             } catch (Throwable $driverEx) {
-                if ($this->isNotFound($driverEx)) {
-                    $driverSucceeded = true;
-                } elseif ($force) {
-                    Log::warning(sprintf('Force deleting VM #%d despite hypervisor error: %s', $vm->id, $driverEx->getMessage()));
-                    $driverSucceeded = true;
-                    $hypervisorError = $driverEx;
+                if ($classifier->isConfirmedNotFound($driverEx)) {
+                    $confirmedDeleted = true;
                 } else {
-                    throw $driverEx;
+                    $hypervisorError = $driverEx;
                 }
             }
 
-            if (! $driverSucceeded) {
-                throw new RuntimeException(sprintf('Hypervisor failed to delete VM #%d (%s)', $vm->id, $vm->name));
+            if ($confirmedDeleted) {
+                $this->finalizeConfirmedDeletion($vm, 'deletion_confirmed');
+
+                return;
             }
 
-            DB::transaction(function () use ($vm, $hypervisorError): void {
-                if (! $vm->status->equals(Deleted::class)) {
-                    $vm->status->transitionTo(Deleted::class);
-                    $vm->save();
-                }
+            $failureException = $hypervisorError ?? new RuntimeException(
+                sprintf('Hypervisor failed to delete VM #%d (%s)', $vm->id, $vm->name)
+            );
 
-                ($this->releaseIpAction ?? app(ReleaseIpAction::class))->handle($vm);
+            $this->recordUnconfirmedDeletion($vm, $failureException, $force, $classifier);
 
-                app(AccessMaterialProvider::class)->clearForVm($vm->id);
-
-                if ($hypervisorError !== null && $vm->host_id !== null) {
-                    DriftReport::create([
-                        'host_id' => $vm->host_id,
-                        'virtual_machine_id' => $vm->id,
-                        'instance_name' => $vm->name,
-                        'incus_project' => $vm->incus_project ?? 'default',
-                        'kind' => 'orphan_instance',
-                        'expected_state' => 'deleted',
-                        'actual_state' => null,
-                        'details' => [
-                            'error' => $hypervisorError->getMessage(),
-                            'forced' => true,
-                            'detected_by' => 'force_delete',
-                        ],
-                        'resolved_at' => null,
-                    ]);
-                }
-
-                event(new InstanceTerminated($vm->id, $vm->name));
-            });
+            throw $failureException;
         });
 
         return true;
+    }
+
+    /**
+     * Explicitly confirm deletion of a failed VM with held resources and release them.
+     */
+    public function confirmDeletionByAdmin(VirtualMachine $vm, User $admin, string $reason): VirtualMachine
+    {
+        /** @var VirtualMachine $confirmed */
+        $confirmed = Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm, $admin, $reason): VirtualMachine {
+            $vm->refresh();
+
+            if (! $vm->status->equals(Failed::class) || ! $vm->resources_held) {
+                abort(409, 'Only failed virtual machines with held resources can be confirmed as deleted.');
+            }
+
+            DB::transaction(function () use ($vm, $admin, $reason): void {
+                $this->finalizeConfirmedDeletion(
+                    $vm,
+                    'admin_confirmed_deletion',
+                    [
+                        'resolved_by_admin_id' => $admin->id,
+                        'resolution_reason' => $reason,
+                    ],
+                    [
+                        'admin_confirmed_deletion_at' => now()->toIso8601String(),
+                        'admin_confirmed_deletion_by' => $admin->id,
+                        'admin_confirmed_deletion_reason' => $reason,
+                    ],
+                );
+
+                $this->logger()->record(new AuditEntry(
+                    action: AuditAction::VmDeletionAdminConfirmed,
+                    outcome: AuditOutcome::Success,
+                    subject: $vm,
+                    tenantUserId: $vm->user_id,
+                    visibility: 'tenant',
+                    context: [
+                        'reason' => $reason,
+                        'confirm_instance_absent' => true,
+                        'released_resources' => true,
+                    ],
+                ));
+            });
+
+            return $vm->fresh(['ipv4Allocation.pool', 'ipv6Allocation.pool', 'primaryAllocation.pool', 'host', 'vpsPlanVersion.vpsPlan', 'sshKeys']) ?? $vm;
+        });
+
+        return $confirmed;
+    }
+
+    /**
+     * Finalize a confirmed VM deletion: clear resource retention, transition to Deleted,
+     * release IPs, clear access material, resolve open drift reports, and emit InstanceTerminated.
+     *
+     * @param  array<string, mixed>  $extraResolutionDetails
+     * @param  array<string, mixed>  $extraMetadata
+     */
+    private function finalizeConfirmedDeletion(
+        VirtualMachine $vm,
+        string $resolutionAction,
+        array $extraResolutionDetails = [],
+        array $extraMetadata = [],
+    ): void {
+        DB::transaction(function () use ($vm, $resolutionAction, $extraResolutionDetails, $extraMetadata): void {
+            /** @var array<string, mixed> $metadata */
+            $metadata = is_array($vm->metadata) ? $vm->metadata : [];
+            unset($metadata['deletion_unconfirmed'], $metadata['deletion_last_error'], $metadata['deletion_failed_at']);
+            $vm->metadata = $extraMetadata !== [] ? array_merge($metadata, $extraMetadata) : $metadata;
+            $vm->resources_held = false;
+
+            if (! $vm->status->equals(Deleted::class)) {
+                $vm->status->transitionTo(Deleted::class);
+            }
+            $vm->save();
+
+            ($this->releaseIpAction ?? app(ReleaseIpAction::class))->handle($vm);
+
+            app(AccessMaterialProvider::class)->clearForVm($vm->id);
+
+            $openDrifts = DriftReport::query()
+                ->where('virtual_machine_id', $vm->id)
+                ->whereIn('kind', ['orphan_instance', 'cleanup_failed'])
+                ->whereNull('resolved_at')
+                ->get();
+
+            foreach ($openDrifts as $drift) {
+                /** @var array<string, mixed> $details */
+                $details = is_array($drift->details) ? $drift->details : [];
+                $drift->update([
+                    'resolved_at' => now(),
+                    'details' => array_merge($details, $extraResolutionDetails, [
+                        'resolution_action' => $resolutionAction,
+                    ]),
+                ]);
+            }
+
+            event(new InstanceTerminated($vm->id, $vm->name));
+        });
+    }
+
+    /**
+     * Record an unconfirmed deletion: hold resources, transition to Failed, persist error metadata,
+     * and idempotently upsert an open orphan_instance DriftReport.
+     */
+    private function recordUnconfirmedDeletion(
+        VirtualMachine $vm,
+        Throwable $error,
+        bool $force,
+        HypervisorDeletionClassifier $classifier,
+    ): void {
+        $errorMessage = $error->getMessage();
+
+        Log::warning(sprintf(
+            'Unconfirmed deletion for VM #%d (%s, forced=%s); retaining resources and recording drift: %s',
+            $vm->id,
+            $vm->name,
+            $force ? 'true' : 'false',
+            $errorMessage,
+        ));
+
+        DB::transaction(function () use ($vm, $error, $errorMessage, $force, $classifier): void {
+            /** @var array<string, mixed> $metadata */
+            $metadata = is_array($vm->metadata) ? $vm->metadata : [];
+            $vm->metadata = array_merge($metadata, [
+                'deletion_unconfirmed' => true,
+                'deletion_last_error' => $errorMessage,
+                'deletion_failed_at' => now()->toIso8601String(),
+                'raw_failure_reason' => $errorMessage,
+                'failure_reason' => ProvisioningCompensator::sanitizeFailureReason($errorMessage),
+            ]);
+            $vm->resources_held = true;
+
+            if (! $vm->status->equals(Failed::class)) {
+                $vm->status->transitionTo(Failed::class);
+            }
+            $vm->save();
+
+            if ($vm->host_id !== null) {
+                DriftReport::updateOrCreate(
+                    [
+                        'host_id' => $vm->host_id,
+                        'virtual_machine_id' => $vm->id,
+                        'kind' => 'orphan_instance',
+                        'resolved_at' => null,
+                    ],
+                    [
+                        'instance_name' => $vm->name,
+                        'incus_project' => $vm->incus_project !== '' ? $vm->incus_project : 'default',
+                        'expected_state' => 'deleted',
+                        'actual_state' => null,
+                        'details' => [
+                            'error' => $errorMessage,
+                            'error_class' => $error::class,
+                            'http_status' => $classifier->extractHttpStatus($error),
+                            'forced' => $force,
+                            'detected_by' => $force ? 'force_delete' : 'delete',
+                            'resources_held' => true,
+                            'last_attempt_at' => now()->toIso8601String(),
+                        ],
+                    ],
+                );
+            }
+        });
     }
 
     /**
@@ -633,29 +776,5 @@ class VmLifecycleService
             'state' => (string) $vm->status,
         ]);
         abort(409, is_string($msg) ? $msg : 'Invalid state transition.');
-    }
-
-    /**
-     * Determine if an exception represents a 404 Not Found response from hypervisor.
-     */
-    private function isNotFound(Throwable $e): bool
-    {
-        if ($e->getCode() === 404) {
-            return true;
-        }
-
-        if ($e instanceof RequestException && $e->response?->status() === 404) {
-            return true;
-        }
-
-        if (method_exists($e, 'getStatusCode') && $e->getStatusCode() === 404) {
-            return true;
-        }
-
-        if (method_exists($e, 'getResponse') && $e->getResponse() !== null && method_exists($e->getResponse(), 'getStatusCode') && $e->getResponse()->getStatusCode() === 404) {
-            return true;
-        }
-
-        return false;
     }
 }
