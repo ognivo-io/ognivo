@@ -536,6 +536,37 @@ class VmLifecycleService
     }
 
     /**
+     * Finalize deletion after a live drift re-check receives a verified Incus/LXD JSON 404.
+     */
+    public function finalizeConfirmedNotFoundFromRecheck(VirtualMachine $vm, User $admin): VirtualMachine
+    {
+        /** @var VirtualMachine $confirmed */
+        $confirmed = Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm, $admin): VirtualMachine {
+            $vm->refresh();
+
+            if ($vm->status->equals(Deleted::class)) {
+                return $vm;
+            }
+
+            $this->finalizeConfirmedDeletion(
+                $vm,
+                'recheck_confirmed_not_found',
+                [
+                    'resolved_by_admin_id' => $admin->id,
+                ],
+                [
+                    'recheck_confirmed_not_found_at' => now()->toIso8601String(),
+                    'recheck_confirmed_not_found_by' => $admin->id,
+                ],
+            );
+
+            return $vm->fresh(['ipv4Allocation.pool', 'ipv6Allocation.pool', 'primaryAllocation.pool', 'host', 'vpsPlanVersion.vpsPlan', 'sshKeys']) ?? $vm;
+        });
+
+        return $confirmed;
+    }
+
+    /**
      * Finalize a confirmed VM deletion: clear resource retention, transition to Deleted,
      * release IPs, clear access material, resolve open drift reports, and emit InstanceTerminated.
      *
@@ -566,7 +597,6 @@ class VmLifecycleService
 
             $openDrifts = DriftReport::query()
                 ->where('virtual_machine_id', $vm->id)
-                ->whereIn('kind', ['orphan_instance', 'cleanup_failed'])
                 ->whereNull('resolved_at')
                 ->get();
 

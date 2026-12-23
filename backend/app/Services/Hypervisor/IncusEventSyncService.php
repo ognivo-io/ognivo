@@ -112,7 +112,6 @@ class IncusEventSyncService
 
                             $openDrifts = DriftReport::query()
                                 ->where('virtual_machine_id', $vm->id)
-                                ->whereIn('kind', ['orphan_instance', 'cleanup_failed'])
                                 ->whereNull('resolved_at')
                                 ->get();
 

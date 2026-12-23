@@ -138,6 +138,10 @@ enum AuditAction: string
     case WebhookSecretRotated = 'webhook.secret_rotated';
     case WebhookTestDispatched = 'webhook.test_dispatched';
 
+    // Drift Reconciliation
+    case DriftResolved = 'drift.resolved';
+    case DriftStateSynced = 'drift.state_synced';
+
     /**
      * Get the translation key for the action.
      */

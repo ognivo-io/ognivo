@@ -184,6 +184,34 @@ final readonly class ForbidImpersonationActions
             abort(403, 'Confirming virtual machine deletion is forbidden while impersonating.');
         }
 
+        // 9. Admin drift remediation actions
+        if ($request->isMethod('POST') && (
+            $request->is('api/v1/admin/drift/*/recheck')
+            || $request->is('api/v1/admin/drift/*/sync-state')
+            || $request->is('api/v1/admin/drift/*/resolve')
+        )) {
+            $action = match (true) {
+                $request->is('api/v1/admin/drift/*/recheck') => 'drift.recheck',
+                $request->is('api/v1/admin/drift/*/sync-state') => 'drift.sync_state',
+                default => 'drift.resolve',
+            };
+
+            $this->auditLogger->recordIndependent(new AuditEntry(
+                action: AuditAction::VmActionDenied,
+                outcome: AuditOutcome::Denied,
+                subject: $user,
+                tenantUserId: $user->id,
+                impersonatorId: $impersonatorId,
+                visibility: 'admin',
+                context: [
+                    'action' => $action,
+                    'reason' => 'forbidden_while_impersonating',
+                ],
+            ));
+
+            abort(403, 'Drift remediation actions are forbidden while impersonating.');
+        }
+
         return $next($request);
     }
 }

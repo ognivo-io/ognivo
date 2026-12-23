@@ -709,7 +709,9 @@ final class IncusEventSyncAndReconcileTest extends TestCase
             'resolved_at' => null,
         ]);
 
-        $response = $this->actingAs($this->admin)->postJson('/api/v1/admin/drift/'.$drift->id.'/resolve');
+        $response = $this->actingAs($this->admin)->postJson('/api/v1/admin/drift/'.$drift->id.'/resolve', [
+            'reason' => 'Confirmed and removed manually on hypervisor.',
+        ]);
         $response->assertOk();
 
         $this->assertNotNull($drift->fresh()->resolved_at);

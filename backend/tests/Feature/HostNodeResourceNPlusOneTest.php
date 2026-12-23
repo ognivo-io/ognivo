@@ -219,6 +219,15 @@ final class HostNodeResourceNPlusOneTest extends TestCase
         $this->assertSame(0, $hostMap[$this->hosts[2]->id]['cpu']['committed']);
         $this->assertSame(0, $hostMap[$this->hosts[2]->id]['ram']['committed']);
         $this->assertSame(0, $hostMap[$this->hosts[2]->id]['disk']['committed']);
+
+        $driftCountQueries = array_filter($queries, function (array $q): bool {
+            $sql = strtolower($q['query']);
+
+            return str_contains($sql, 'drift_reports')
+                && str_contains($sql, 'count(');
+        });
+        $this->assertCount(1, $driftCountQueries);
+        $this->assertSame(0, $response->json('data.0.unresolved_drifts_count'));
     }
 
     public function test_host_capacity_guard_get_committed_usage_for_host_ids_batch_method(): void

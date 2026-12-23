@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Queries\Host;
 
+use App\Models\DriftReport;
 use App\Models\Host;
 use App\Models\IpPool;
 use App\Queries\Ipam\GetPoolUtilizationQuery;
@@ -32,6 +33,29 @@ final readonly class EnrichHostsForResourceQuery
 
         $this->attachCommittedUsage($hostList, $hostIds);
         $this->attachIpFamiliesAvailable($hostList, $hostIds);
+        $this->attachUnresolvedDriftsCount($hostList, $hostIds);
+    }
+
+    /**
+     * @param  list<Host>  $hostList
+     * @param  list<int>  $hostIds
+     */
+    private function attachUnresolvedDriftsCount(array $hostList, array $hostIds): void
+    {
+        /** @var array<int, int|string> $counts */
+        $counts = DriftReport::query()
+            ->whereIn('host_id', $hostIds)
+            ->whereNull('resolved_at')
+            ->groupBy('host_id')
+            ->selectRaw('host_id, COUNT(*) as cnt')
+            ->toBase()
+            ->pluck('cnt', 'host_id')
+            ->all();
+
+        foreach ($hostList as $host) {
+            $hostId = Cast::int($host->id);
+            $host->setAttribute('precomputed_unresolved_drifts_count', Cast::int($counts[$hostId] ?? 0));
+        }
     }
 
     /**

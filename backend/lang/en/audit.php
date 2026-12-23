@@ -119,6 +119,9 @@ $actions = [
     'webhook.deleted' => 'Outbound webhook endpoint deleted',
     'webhook.secret_rotated' => 'Webhook signing secret rotated',
     'webhook.test_dispatched' => 'Test webhook delivery dispatched',
+
+    'drift.resolved' => 'Drift report manually dismissed',
+    'drift.state_synced' => 'VM state synchronized from hypervisor drift',
 ];
 
 $nested = [];
