@@ -310,3 +310,23 @@ OGNIVO_LIVE_INCUS_TEST=true OGNIVO_LIVE_INCUS_HOST=my-incus-node vendor/bin/pest
 OGNIVO_LIVE_INCUS_TEST=true vendor/bin/pest tests/Live/IncusInstanceAccessMatrixLiveTest.php
 OGNIVO_LIVE_INCUS_TEST=true php artisan test tests/Live/IncusGuestOsLiveTest.php
 ```
+
+---
+
+### Scenario M: Admin Drift Management, Live Re-check & Safe Resource Release
+
+1. **Sidebar Badge & Filtering (EN/BG, Light/Dark):**
+   - Sign in as an admin with at least one unresolved `critical` drift (e.g. `orphan_instance`) and one `info` drift (`state_mismatch`).
+   - Verify the **Drift** sidebar link shows a red badge matching the unresolved count, switching to amber when only `warning`/`info` drifts remain.
+   - Filter by **Host**, **Kind**, **Severity**, and **Status** (`unresolved`, `resolved`, `all`), confirming critical-first ordering.
+   - Toggle language between EN and BG and theme between Light and Dark; confirm plain-language descriptions, checklists, and modals render cleanly.
+2. **Host & VM Indicators:**
+   - Open **Compute Nodes** (`/nodes`) and confirm hosts with open drifts display a clickable `N drift` badge navigating to `/admin/drift?host_id=<id>`.
+   - Open **Instances** (`/instances`) as admin and confirm VMs with `resources_held = true` or open drifts show a clickable badge navigating to `/admin/drift?vm_id=<id>`. Confirm non-admin tenants never see drift badges or `unresolved_drifts_count`.
+3. **409 Guard & Confirm Absence Modal:**
+   - On an open `orphan_instance` drift with `resources_held = true`, confirm **Dismiss Manually** is disabled with an explanatory tooltip, and calling `POST /api/v1/admin/drift/{id}/resolve` directly returns `409 Conflict`.
+   - Click **Confirm Absence & Release Resources**, verify the submit button stays disabled until the checkbox is checked and `reason` is at least 5 characters, submit, and confirm the VM transitions to `deleted` with resources released.
+4. **Live Re-check, State Sync & Impersonation Block:**
+   - Click **Re-check** on an open drift and verify toast feedback and updated `last_rechecked_at`.
+   - Click **Sync State from Incus** on a `state_mismatch` drift and verify VM status updates and `drift.state_synced` appears in the audit log.
+   - Start impersonating a customer and confirm `POST /api/v1/admin/drift/{id}/{recheck,sync-state,resolve}` all return `403 Forbidden` and are audited as denied.
