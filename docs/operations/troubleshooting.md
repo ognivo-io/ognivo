@@ -163,3 +163,29 @@ docker logs -f ognivo-frontend-dev
   # development container: ognivo-backend-dev
   ```
   This clears all 2FA methods and recovery codes, invalidates all active browser sessions, and records `auth.two_factor.artisan_reset` in the audit log.
+
+---
+
+## 9. Unconfirmed VM Deletion (`resources_held = true`)
+
+**Symptom:** A VM remains in `status = failed` with `resources_held = true`, its IP allocations stay `allocated`, CPU/RAM/disk remain counted toward host capacity and tenant quotas, and an open `orphan_instance` or `cleanup_failed` `DriftReport` appears in **Admin → Drift Reports**.
+
+**Cause:** Instance deletion could not be confirmed by Incus (timeout, connection error, host unavailability, TLS fingerprint mismatch, HTTP 5xx, HTML 404 from a misrouted proxy, or `deleteInstance()` returning `false`). Even with `force: true`, Ognivo never releases IPs or compute capacity until deletion is confirmed to prevent duplicate IP assignment and host overcommit.
+
+**Resolution:**
+1. Verify whether the compute node is reachable and inspect the instance directly on the node:
+   ```bash
+   incus list --project <incus_project>
+   ```
+2. **If the instance still exists or the node is now reachable:** retry deleting the VM (`POST /api/v1/vms/{id}/action` with `{"action": "delete"}`). Once Incus confirms deletion (sync/async success or verified JSON `404`), Ognivo transitions the VM to `deleted`, clears `resources_held`, releases IPs into `cooling`, and auto-resolves open `orphan_instance` / `cleanup_failed` drift reports.
+3. **If you have manually verified on the hypervisor that the instance is gone** (for example, after replacing or wiping a host), explicitly confirm deletion using the admin-only endpoint (forbidden during impersonation and never exposed to external `ServiceToken`s):
+   ```http
+   POST /api/v1/admin/vms/{virtualMachine}/confirm-deletion
+   Content-Type: application/json
+
+   {
+     "confirm_instance_absent": true,
+     "reason": "Verified instance is absent via incus list on node."
+   }
+   ```
+   This transitions the VM to `deleted`, clears `resources_held`, releases IP allocations into `cooling`, clears access material, resolves open `orphan_instance` / `cleanup_failed` drift reports with your admin ID and reason, emits `InstanceTerminated`, and records `vm.deletion.admin_confirmed` in the audit log.

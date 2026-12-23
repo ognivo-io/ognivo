@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Required `current_password` plus a second factor (or recovery code) for both self-service email and password changes (`PUT /api/v1/me`) when 2FA is active; email changes invalidate pending email codes.
 - Added `email_two_factor_users_count` to `GET /api/v1/admin/settings` and a `409 smtp_disable_requires_confirmation` guard (plus frontend warning `ConfirmModal`) when disabling or clearing SMTP while users have active Email 2FA.
 
+### Fixed
+- Prevented premature release of IP allocations, tenant quotas, and host compute capacity on unconfirmed VM deletion (even when `force: true`): added `virtual_machines.resources_held` with single-source-of-truth query/model helpers across capacity, placement, quota, and overview accounting; introduced strict Incus JSON `404` classification (`HypervisorDeletionClassifier`) replacing loose substring matching in `ProvisioningCompensator`; enforced idempotent `orphan_instance` / `cleanup_failed` `DriftReport` tracking and auto-resolution on confirmed deletion or `instance-deleted` events; and added the non-impersonable, audited admin-only confirmation endpoint `POST /api/v1/admin/vms/{virtualMachine}/confirm-deletion` (`vm.deletion.admin_confirmed`).
+- Reinstall now fails when the old instance cannot be confirmed as deleted, instead of reporting success.
+
 ### Security
 - Blocked all `/api/v1/me/two-factor*` reads and writes during impersonation (`403`, audited as `auth.two_factor.denied`) and omitted 2FA fields from `GET /api/v1/me` while impersonating.
 - Encrypted TOTP secrets at rest with Laravel's `'encrypted'` cast (automatically handled by `app:reencrypt-secrets` during `APP_KEY` rotation), added 2FA secret/code keys to `AuditRedactor::REDACTED_KEYS` and `IdempotencyMiddleware::REDACTED_REQUEST_FIELDS`, marked secret parameters `#[\SensitiveParameter]`, enforced `Cache-Control: no-store` on secret-bearing responses, and sent email codes strictly synchronously (never queued or logged via `MAIL_MAILER=log`).
