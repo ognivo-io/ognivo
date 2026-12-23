@@ -38,6 +38,7 @@ $actions = [
     'vm.action.requested' => 'Заявено действие върху инстанция',
     'vm.action.denied' => 'Отказано действие върху инстанция',
     'vm.delete.forced' => 'Принудително изтриване на инстанция',
+    'vm.deletion.admin_confirmed' => 'Изтриването на инстанция е потвърдено от администратор',
     'vm.snapshot.created' => 'Създадено моментно копие (snapshot)',
     'vm.snapshot.restored' => 'Възстановено моментно копие (snapshot)',
     'vm.snapshot.deleted' => 'Изтрито моментно копие (snapshot)',

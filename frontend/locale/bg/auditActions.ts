@@ -32,6 +32,7 @@ export default {
   "audit.vm.action.requested": "Заявено действие върху инстанция",
   "audit.vm.action.denied": "Отказано действие върху инстанция",
   "audit.vm.delete.forced": "Принудително изтриване на инстанция",
+  "audit.vm.deletion.admin_confirmed": "Изтриването на инстанция е потвърдено от администратор",
   "audit.vm.snapshot.created": "Създадено моментно копие (snapshot)",
   "audit.vm.snapshot.restored": "Възстановено моментно копие (snapshot)",
   "audit.vm.snapshot.deleted": "Изтрито моментно копие (snapshot)",

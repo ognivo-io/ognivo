@@ -38,6 +38,7 @@ $actions = [
     'vm.action.requested' => 'Workload action requested',
     'vm.action.denied' => 'Workload action denied',
     'vm.delete.forced' => 'Workload force deleted',
+    'vm.deletion.admin_confirmed' => 'Workload deletion confirmed by administrator',
     'vm.snapshot.created' => 'Snapshot created',
     'vm.snapshot.restored' => 'Snapshot restored',
     'vm.snapshot.deleted' => 'Snapshot deleted',
