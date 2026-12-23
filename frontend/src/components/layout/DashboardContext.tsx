@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useCallback, useMemo } from "react";
+import React, { createContext, useContext, useCallback, useMemo, useState } from "react";
 import {
   VirtualMachine,
   IpAllocation,
@@ -80,6 +80,9 @@ export interface DashboardContextValue {
   setQuotaData: React.Dispatch<React.SetStateAction<QuotaResponse | null>>;
   hosts: HostNode[];
   setHosts: React.Dispatch<React.SetStateAction<HostNode[]>>;
+  driftBadge: { count: number; critical_count: number };
+  refreshDriftBadge: () => Promise<void>;
+  driftSyncVersion: number;
   refreshing: boolean;
   loadStaticData: () => Promise<void>;
   loadQuotaAndStats: () => Promise<void>;
@@ -89,6 +92,7 @@ export interface DashboardContextValue {
   modals: ReturnType<typeof useDashboardModals>;
   confirmDialog: ConfirmDialogState;
   setConfirmDialog: React.Dispatch<React.SetStateAction<ConfirmDialogState>>;
+  requestConfirm: ReturnType<typeof useConfirmDialog>["requestConfirm"];
   handleRequestVmAction: (
     vm: VirtualMachine,
     action: "start" | "stop" | "restart" | "suspend" | "delete"
@@ -222,6 +226,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     setQuotaData,
     hosts,
     setHosts,
+    driftBadge,
+    refreshDriftBadge,
     refreshing,
     loadStaticData,
     loadQuotaAndStats,
@@ -241,6 +247,11 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     refetchUsers,
   });
 
+  const [driftSyncVersion, setDriftSyncVersion] = useState(0);
+  const bumpDriftSyncVersion = useCallback(() => {
+    setDriftSyncVersion((prev) => prev + 1);
+  }, []);
+
   useDashboardRealtime({
     user,
     isAdmin,
@@ -251,6 +262,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     loadQuotaAndStats,
     refetchNetworking,
     refetchUsers,
+    refreshDriftBadge,
+    onAdminDriftRefresh: bumpDriftSyncVersion,
     mergeVmUpdate,
     onVmRealtimeUpdate: handleVmRealtimeUpdate,
   });
@@ -353,6 +366,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       setQuotaData,
       hosts,
       setHosts,
+      driftBadge,
+      refreshDriftBadge,
+      driftSyncVersion,
       refreshing,
       loadStaticData,
       loadQuotaAndStats,
@@ -360,6 +376,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       modals,
       confirmDialog,
       setConfirmDialog,
+      requestConfirm,
       handleRequestVmAction,
       handleRequestReleaseIp,
       handleRequestDeleteUser,
@@ -407,6 +424,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       setQuotaData,
       hosts,
       setHosts,
+      driftBadge,
+      refreshDriftBadge,
+      driftSyncVersion,
       refreshing,
       loadStaticData,
       loadQuotaAndStats,
@@ -414,6 +434,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       modals,
       confirmDialog,
       setConfirmDialog,
+      requestConfirm,
       handleRequestVmAction,
       handleRequestReleaseIp,
       handleRequestDeleteUser,

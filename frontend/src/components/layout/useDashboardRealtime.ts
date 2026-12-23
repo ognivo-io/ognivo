@@ -18,6 +18,8 @@ export interface UseDashboardRealtimeParams {
   loadQuotaAndStats: () => Promise<void>;
   refetchNetworking: () => Promise<void>;
   refetchUsers: () => Promise<void>;
+  refreshDriftBadge?: () => Promise<void>;
+  onAdminDriftRefresh?: () => void;
   mergeVmUpdate: (
     vmUpdate: Partial<VirtualMachine> & {
       id: number;
@@ -44,6 +46,8 @@ export function useDashboardRealtime({
   loadQuotaAndStats,
   refetchNetworking,
   refetchUsers,
+  refreshDriftBadge,
+  onAdminDriftRefresh,
   mergeVmUpdate,
   onVmRealtimeUpdate,
 }: UseDashboardRealtimeParams) {
@@ -51,11 +55,15 @@ export function useDashboardRealtime({
   const quotaRefreshTimerRef = useRef<NodeJS.Timeout | null>(null);
   const activeTabRef = useRef(activeTab);
   const refetchNetworkingRef = useRef(refetchNetworking);
+  const refreshDriftBadgeRef = useRef(refreshDriftBadge);
+  const onAdminDriftRefreshRef = useRef(onAdminDriftRefresh);
 
   useEffect(() => {
     activeTabRef.current = activeTab;
     refetchNetworkingRef.current = refetchNetworking;
-  }, [activeTab, refetchNetworking]);
+    refreshDriftBadgeRef.current = refreshDriftBadge;
+    onAdminDriftRefreshRef.current = onAdminDriftRefresh;
+  }, [activeTab, refetchNetworking, refreshDriftBadge, onAdminDriftRefresh]);
 
   useEffect(() => {
     return () => {
@@ -153,6 +161,12 @@ export function useDashboardRealtime({
       scheduleDebouncedQuotaRefresh();
       if (activeTabRef.current === "networking") {
         void refetchNetworkingRef.current();
+      }
+      if (isAdmin && event.vm.status && ["deleted", "failed"].includes(event.vm.status.toLowerCase())) {
+        void refreshDriftBadgeRef.current?.();
+      }
+      if (isAdmin && activeTabRef.current === "adminDrift") {
+        onAdminDriftRefreshRef.current?.();
       }
     };
 

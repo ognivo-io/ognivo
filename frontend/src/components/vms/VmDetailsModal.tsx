@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import Link from "next/link";
 import {
   X,
   Terminal,
@@ -314,6 +315,21 @@ export function VmDetailsModal({
                     <AlertCircle className="w-3 h-3 mr-1" />
                     {hostUnavailableLabel}
                   </span>
+                )}
+                {isAdmin && (vm.resources_held || (vm.unresolved_drifts_count ?? 0) > 0) && (
+                  <Link
+                    href={`/admin/drift?vm_id=${vm.id}`}
+                    onClick={onClose}
+                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 hover:bg-red-500/20 transition"
+                  >
+                    {vm.resources_held
+                      ? t("drift.badge.resourcesHeld")
+                      : t(
+                          (vm.unresolved_drifts_count ?? 0) === 1
+                            ? "drift.badge.driftCount"
+                            : "drift.badge.driftsCount"
+                        ).replace("{count}", String(vm.unresolved_drifts_count ?? 0))}
+                  </Link>
                 )}
                 <span className="text-[11px] px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/60 font-mono text-zinc-600 dark:text-zinc-400">
                   {vm.instance_type}

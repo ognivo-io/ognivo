@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
+import Link from "next/link";
 import {
   Play,
   Square,
@@ -603,6 +604,21 @@ export const VmTableRow = React.memo(function VmTableRow({
                 <AlertCircle className="w-3 h-3 mr-1" />
                 {hostUnavailableLabel}
               </span>
+            )}
+            {isAdmin && (vm.resources_held || (vm.unresolved_drifts_count ?? 0) > 0) && (
+              <Link
+                href={`/admin/drift?vm_id=${vm.id}`}
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 hover:bg-red-500/20 transition"
+              >
+                {vm.resources_held
+                  ? t("drift.badge.resourcesHeld")
+                  : t(
+                      (vm.unresolved_drifts_count ?? 0) === 1
+                        ? "drift.badge.driftCount"
+                        : "drift.badge.driftsCount"
+                    ).replace("{count}", String(vm.unresolved_drifts_count ?? 0))}
+              </Link>
             )}
           </div>
           {vm.status.toLowerCase() === "failed" && vm.failure_reason && (

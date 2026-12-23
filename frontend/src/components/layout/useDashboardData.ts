@@ -44,7 +44,27 @@ export function useDashboardData({
   const [quotaGroups, setQuotaGroups] = useState<QuotaGroup[]>([]);
   const [quotaData, setQuotaData] = useState<QuotaResponse | null>(null);
   const [hosts, setHosts] = useState<HostNode[]>([]);
+  const [driftBadge, setDriftBadge] = useState<{ count: number; critical_count: number }>({
+    count: 0,
+    critical_count: 0,
+  });
   const [refreshing, setRefreshing] = useState(false);
+
+  const refreshDriftBadge = useCallback(async () => {
+    if (!isAdmin) {
+      setDriftBadge({ count: 0, critical_count: 0 });
+      return;
+    }
+    try {
+      const res = await api.getAdminDriftBadge();
+      setDriftBadge({
+        count: res.count ?? 0,
+        critical_count: res.critical_count ?? 0,
+      });
+    } catch {
+      // Non-blocking badge refresh
+    }
+  }, [isAdmin]);
 
   // Load static infrastructure and admin configuration once on mount or when changed
   const loadStaticData = useCallback(async () => {
@@ -88,6 +108,7 @@ export function useDashboardData({
       const [quotaRes, statsRes] = await Promise.all([
         api.getQuota(filters),
         isAdmin ? api.getAdminStats(filters) : Promise.resolve(null),
+        isAdmin ? refreshDriftBadge() : Promise.resolve(),
       ]);
 
       setQuotaData(quotaRes);
@@ -103,6 +124,7 @@ export function useDashboardData({
     selectedStatus,
     debouncedSearchQuery,
     isAdmin,
+    refreshDriftBadge,
   ]);
 
   const loadData = useCallback(async () => {
@@ -153,6 +175,8 @@ export function useDashboardData({
     setQuotaData,
     hosts,
     setHosts,
+    driftBadge,
+    refreshDriftBadge,
     refreshing,
     loadStaticData,
     loadQuotaAndStats,

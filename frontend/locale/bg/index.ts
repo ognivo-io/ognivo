@@ -30,6 +30,7 @@ import sshKeys from './sshKeys.ts'
 import instanceAccess from './instanceAccess.ts'
 import integrations from './integrations.ts'
 import twoFactor from './twoFactor.ts'
+import drift from './drift.ts'
 
 // missing or extra key vs en = build error
 const messages: Messages = {
@@ -64,6 +65,7 @@ const messages: Messages = {
   ...instanceAccess,
   ...integrations,
   ...twoFactor,
+  ...drift,
 }
 
 export default messages

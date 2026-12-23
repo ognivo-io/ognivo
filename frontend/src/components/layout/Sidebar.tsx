@@ -18,6 +18,7 @@ import {
   Package,
   KeyRound,
   Plug,
+  ShieldAlert,
 } from "lucide-react";
 import { User } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -41,6 +42,8 @@ interface SidebarProps {
     users: number;
     quotaGroups: number;
     nodes?: number;
+    drifts?: number;
+    criticalDrifts?: number;
   };
   isOpen: boolean;
   onClose: () => void;
@@ -341,6 +344,45 @@ export function Sidebar({
                       }`}
                     >
                       {counts.nodes}
+                    </span>
+                  )}
+                </Link>
+
+                {/* Drift Reconciliation Tab */}
+                <Link
+                  href="/admin/drift"
+                  onClick={() => handleNavClick("adminDrift")}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs font-semibold transition ${
+                    activeTab === "adminDrift"
+                      ? "bg-purple-600 text-white shadow-md shadow-purple-600/25"
+                      : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-900"
+                  }`}
+                >
+                  <div className="flex items-center space-x-3">
+                    <ShieldAlert
+                      className={`w-4 h-4 ${
+                        activeTab === "adminDrift"
+                          ? "text-white"
+                          : (counts.criticalDrifts ?? 0) > 0
+                          ? "text-red-500"
+                          : (counts.drifts ?? 0) > 0
+                          ? "text-amber-500"
+                          : "text-purple-400"
+                      }`}
+                    />
+                    <span>{t("menuDrift")}</span>
+                  </div>
+                  {(counts.drifts ?? 0) > 0 && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                        activeTab === "adminDrift"
+                          ? "bg-white/20 text-white"
+                          : (counts.criticalDrifts ?? 0) > 0
+                          ? "bg-red-500 text-white"
+                          : "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                      }`}
+                    >
+                      {counts.drifts}
                     </span>
                   )}
                 </Link>

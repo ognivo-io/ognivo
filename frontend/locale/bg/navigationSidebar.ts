@@ -5,6 +5,7 @@ export default {
   menuNetworking: "Мрежа и IPAM",
   menuSshKeys: "SSH Ключове",
   menuNodes: "Compute Нодове",
+  menuDrift: "Разминавания",
   menuUsers: "Потребителски Акаунти",
   menuQuotaGroups: "Групи и Планове с Квоти",
   menuDefaultQuotas: "Квоти по Подразбиране",

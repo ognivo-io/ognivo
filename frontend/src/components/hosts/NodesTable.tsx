@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   Server,
   Globe,
@@ -338,6 +339,18 @@ export function NodesTable({
                               {host.is_active ? t("nodeActive") : t("nodeInactive")}
                             </span>
                             {renderConnectionBadge(host.status)}
+                            {(host.unresolved_drifts_count ?? 0) > 0 && (
+                              <Link
+                                href={`/admin/drift?host_id=${host.id}`}
+                                className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 hover:bg-red-500/20 transition"
+                              >
+                                {t(
+                                  (host.unresolved_drifts_count ?? 0) === 1
+                                    ? "drift.badge.driftCount"
+                                    : "drift.badge.driftsCount"
+                                ).replace("{count}", String(host.unresolved_drifts_count ?? 0))}
+                              </Link>
+                            )}
                           </div>
 
                           {host.last_checked_at && (

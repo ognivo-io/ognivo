@@ -121,6 +121,7 @@ export interface HostNode extends TenantHost {
   capacity?: HostCapacityDetails;
   virtual_machines_count?: number;
   ip_pools_count?: number;
+  unresolved_drifts_count?: number;
   auto_attach_images?: boolean;
   created_at?: string;
   updated_at?: string;
@@ -321,6 +322,7 @@ export interface VirtualMachine {
   instance_type: "virtual-machine" | "container";
   status: VmStatus;
   resources_held?: boolean;
+  unresolved_drifts_count?: number;
   failure_reason?: string | null;
   cpu_cores: number;
   ram_mb: number;
