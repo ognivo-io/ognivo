@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\Access\AccessMaterialProvider;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
+use App\Services\Hypervisor\HypervisorDeletionClassifier;
 use App\Services\Hypervisor\HypervisorGateway;
 use App\Services\Hypervisor\InstanceConfigPatchBuilder;
 use App\Services\Hypervisor\InstanceSpecBuilder;
@@ -520,24 +521,27 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
     #[Override]
     public function deleteInstance(VirtualMachine $vm): bool
     {
+        $classifier = new HypervisorDeletionClassifier;
+
         /** @var Response $response */
         $response = $this->client()
             ->withQueryParameters(['project' => $vm->incus_project])
             ->delete(sprintf('/1.0/instances/%s', $vm->name));
 
         // If instance does not exist on hypervisor, treat as cleanly removed (idempotent delete)
-        if ($response->status() === 404) {
+        if ($classifier->isNotFoundResponse($response)) {
             return true;
         }
 
         // If the instance is running, attempt to force stop it first and retry deletion
         if ($response->status() === 400 && str_contains(strtolower((string) $response->body()), 'running')) {
             $this->stopInstance($vm, true);
+            /** @var Response $response */
             $response = $this->client()
                 ->withQueryParameters(['project' => $vm->incus_project])
                 ->delete(sprintf('/1.0/instances/%s', $vm->name));
 
-            if ($response->status() === 404) {
+            if ($classifier->isNotFoundResponse($response)) {
                 return true;
             }
         }

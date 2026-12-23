@@ -13,8 +13,10 @@ use App\Events\AdminVirtualMachineStatusUpdated;
 use App\Events\VirtualMachineStatusUpdated;
 use App\Jobs\PurgeVmMetricsJob;
 use App\States\Vm\Deleted;
+use App\States\Vm\Failed;
 use App\States\Vm\VmState;
 use Database\Factories\VirtualMachineFactory;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +24,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Override;
@@ -38,6 +41,7 @@ use Spatie\ModelStates\HasStates;
  * @property string $incus_project
  * @property InstanceType $instance_type
  * @property VmState $status
+ * @property bool $resources_held
  * @property int $cpu_cores
  * @property int $ram_mb
  * @property int $disk_gb
@@ -87,6 +91,7 @@ final class VirtualMachine extends Model
         'incus_project',
         'instance_type',
         'status',
+        'resources_held',
         'cpu_cores',
         'ram_mb',
         'disk_gb',
@@ -142,6 +147,7 @@ final class VirtualMachine extends Model
             'ssh_password_auth' => 'boolean',
             'metadata' => 'array',
             'status' => VmState::class,
+            'resources_held' => 'boolean',
             'network_status' => NetworkStatus::class,
             'network_wait_started_at' => 'datetime',
             'ipv6_network_status' => NetworkStatus::class,
@@ -345,13 +351,56 @@ final class VirtualMachine extends Model
     public ?string $wsBroadcastType = null;
 
     /**
+     * Determine whether this VM still consumes host capacity, quota, and IP resources.
+     */
+    public function consumesResources(): bool
+    {
+        if ($this->status->equals(Deleted::class)) {
+            return false;
+        }
+
+        if ($this->status->equals(Failed::class)) {
+            return (bool) $this->resources_held;
+        }
+
+        return true;
+    }
+
+    /**
+     * Scope VMs that still consume host capacity, quota, and IP resources.
+     *
+     * @param  EloquentBuilder<self>  $query
+     * @return EloquentBuilder<self>
+     */
+    public function scopeConsumingResources(EloquentBuilder $query): EloquentBuilder
+    {
+        return $query->where('status', '!=', Deleted::$name)
+            ->where(static function (EloquentBuilder $nested): void {
+                $nested->where('status', '!=', Failed::$name)
+                    ->orWhere('resources_held', true);
+            });
+    }
+
+    /**
+     * Apply the resource-consuming constraint to a base query builder instance.
+     */
+    public static function applyConsumingResourcesConstraint(QueryBuilder $query): QueryBuilder
+    {
+        return $query->where('status', '!=', Deleted::$name)
+            ->where(static function (QueryBuilder $nested): void {
+                $nested->where('status', '!=', Failed::$name)
+                    ->orWhere('resources_held', true);
+            });
+    }
+
+    /**
      * Bootstrap model events to broadcast real-time state transitions via WebSockets.
      */
     #[Override]
     protected static function booted(): void
     {
         self::saving(function (self $vm): void {
-            $runtimeKeys = ['status', 'ipv4_address', 'ipv6_address', 'network_status', 'ipv6_network_status', 'metadata'];
+            $runtimeKeys = ['status', 'resources_held', 'ipv4_address', 'ipv6_address', 'network_status', 'ipv6_network_status', 'metadata'];
             $structuralKeys = ['name', 'host_id', 'cpu_cores', 'ram_mb', 'disk_gb', 'os_image', 'incus_project', 'instance_type'];
 
             if (! $vm->exists || $vm->isDirty($structuralKeys)) {
