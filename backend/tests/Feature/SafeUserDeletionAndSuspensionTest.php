@@ -17,6 +17,7 @@ use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
 use App\Models\VirtualMachine;
+use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\UserService;
@@ -25,11 +26,17 @@ use App\States\User\Deleting as UserDeleting;
 use App\States\User\DeletionFailed as UserDeletionFailed;
 use App\States\User\Suspended as UserSuspended;
 use App\States\Vm\Deleted;
+use App\States\Vm\Failed;
 use App\States\Vm\Running;
 use App\States\Vm\Stopped;
 use App\States\Vm\Suspended;
+use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response as ClientResponse;
 use Illuminate\Support\Facades\Queue;
+use Mockery;
 use Tests\TestCase;
 
 final class SafeUserDeletionAndSuspensionTest extends TestCase
@@ -504,5 +511,69 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
             'subject_id' => (string) $ip->id,
         ]);
         $this->assertSame(1, AuditLog::where('action', AuditAction::IpReleased->value)->where('subject_id', (string) $ip->id)->count());
+    }
+
+    public function test_delete_user_workloads_job_connection_exception_and_500_leave_user_deletion_failed_and_hold_resources(): void
+    {
+        $pool = IpPool::create([
+            'name' => 'Safety Exception Pool',
+            'subnet' => '10.202.0.0/24',
+            'gateway' => '10.202.0.1',
+            'host_id' => $this->host->id,
+        ]);
+
+        $cases = [
+            'connection_exception' => new ConnectionException('cURL error 28: timed out'),
+            'http_500' => new RequestException(new ClientResponse(new PsrResponse(500, ['Content-Type' => 'application/json'], '{"error":"boom"}'))),
+        ];
+
+        $octet = 10;
+        foreach ($cases as $label => $exception) {
+            $octet++;
+            $user = User::factory()->create([
+                'email' => "safety-{$label}@test.local",
+                'status' => 'active',
+                'project_name' => "proj-safety-{$label}",
+            ]);
+            $user->assignRole('customer');
+
+            $vm = VirtualMachine::create([
+                'user_id' => $user->id,
+                'host_id' => $this->host->id,
+                'name' => "safe-exc-{$label}",
+                'incus_project' => "proj-safety-{$label}",
+                'instance_type' => 'virtual-machine',
+                'status' => Running::class,
+                'cpu_cores' => 1,
+                'ram_mb' => 1024,
+                'disk_gb' => 10,
+                'os_image' => 'ubuntu:24.04',
+                'ipv4_address' => "10.202.0.{$octet}",
+            ]);
+
+            $ip = IpAllocation::create([
+                'pool_id' => $pool->id,
+                'user_id' => $user->id,
+                'virtual_machine_id' => $vm->id,
+                'address' => inet_pton("10.202.0.{$octet}"),
+                'ip_string' => "10.202.0.{$octet}",
+                'status' => IpAllocationStatus::Allocated,
+            ]);
+
+            $driver = Mockery::mock(HypervisorDriverInterface::class);
+            $driver->shouldReceive('deleteInstance')->once()->andThrow($exception);
+            HypervisorManager::fake($driver);
+
+            $this->actingAs($this->admin)
+                ->deleteJson(sprintf('/api/v1/admin/users/%d', $user->id))
+                ->assertStatus(202);
+
+            $this->assertTrue($user->fresh()->status->equals(UserDeletionFailed::class), "User should be deletion_failed for [{$label}].");
+            $this->assertDatabaseHas('virtual_machines', ['id' => $vm->id]);
+            $freshVm = $vm->fresh();
+            $this->assertTrue($freshVm->status->equals(Failed::class));
+            $this->assertTrue($freshVm->resources_held, "resources_held must stay true for [{$label}].");
+            $this->assertSame(IpAllocationStatus::Allocated, $ip->fresh()->status, "IP must stay Allocated for [{$label}].");
+        }
     }
 }
