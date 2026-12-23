@@ -121,7 +121,7 @@ final readonly class ReserveAndPersistInstanceAction
 
         /** @var object{cpu: int|float|string, ram: int|float|string, disk: int|float|string, vms: int|string} $usage */
         $usage = VirtualMachine::where('user_id', $user->id)
-            ->whereNotIn('status', ['failed', 'deleted'])
+            ->consumingResources()
             ->selectRaw('COALESCE(SUM(cpu_cores), 0) as cpu,
                          COALESCE(SUM(ram_mb), 0) as ram,
                          COALESCE(SUM(disk_gb), 0) as disk,

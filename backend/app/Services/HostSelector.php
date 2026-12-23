@@ -10,6 +10,7 @@ use App\Exceptions\Ipv6PoolUnavailableException;
 use App\Models\Host;
 use App\Models\Image;
 use App\Models\IpPool;
+use App\Models\VirtualMachine;
 use App\Queries\Ipam\GetPoolUtilizationQuery;
 use App\States\Host\FingerprintMismatch;
 use App\States\Host\NotTrusted;
@@ -361,9 +362,10 @@ class HostSelector
     {
         $hostIds = array_map(fn (Host $h) => $h->id, $hosts);
 
-        $usages = DB::table('virtual_machines')
-            ->whereIn('host_id', $hostIds)
-            ->whereNotIn('status', ['failed', 'deleted'])
+        $usagesQuery = DB::table('virtual_machines')
+            ->whereIn('host_id', $hostIds);
+        VirtualMachine::applyConsumingResourcesConstraint($usagesQuery);
+        $usages = $usagesQuery
             ->groupBy('host_id')
             ->selectRaw('host_id, COALESCE(SUM(cpu_cores), 0) as cpu, COALESCE(SUM(ram_mb), 0) as ram, COALESCE(SUM(disk_gb), 0) as disk')
             ->get()

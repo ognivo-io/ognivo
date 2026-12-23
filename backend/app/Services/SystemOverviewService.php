@@ -57,7 +57,7 @@ final class SystemOverviewService
     public function getStats(array $filters = []): array
     {
         /** @var Builder<VirtualMachine> $vmQuery */
-        $vmQuery = VirtualMachine::whereNotIn('status', ['deleted', 'failed']);
+        $vmQuery = VirtualMachine::query()->consumingResources();
 
         if (isset($filters['user_id'])) {
             $vmQuery->where('user_id', $filters['user_id']);

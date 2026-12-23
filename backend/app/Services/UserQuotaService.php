@@ -114,7 +114,7 @@ final class UserQuotaService
         }
 
         $vmCount = $activeVmCount ?? VirtualMachine::where('user_id', $user->id)
-            ->whereNotIn('status', ['failed', 'deleted'])
+            ->consumingResources()
             ->count();
 
         return max(1, $vmCount) * $maxSnapshots;
@@ -194,7 +194,7 @@ final class UserQuotaService
 
         /** @var Builder<VirtualMachine> $query */
         $query = VirtualMachine::where('user_id', $targetUser->id)
-            ->whereNotIn('status', ['failed', 'deleted']);
+            ->consumingResources();
 
         if (isset($filters['host_id'])) {
             $query->where('host_id', $filters['host_id']);

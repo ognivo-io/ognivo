@@ -326,7 +326,7 @@ final class VpsPlanChangeValidator
         /** @var object{cpu: int|float|string|null, ram: int|float|string|null, disk: int|float|string|null}|null $usage */
         $usage = VirtualMachine::query()
             ->where('user_id', $vm->user_id)
-            ->whereNotIn('status', ['failed', 'deleted'])
+            ->consumingResources()
             ->selectRaw('COALESCE(SUM(cpu_cores), 0) as cpu, COALESCE(SUM(ram_mb), 0) as ram, COALESCE(SUM(disk_gb), 0) as disk')
             ->first();
 
