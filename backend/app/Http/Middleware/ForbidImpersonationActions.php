@@ -165,6 +165,25 @@ final readonly class ForbidImpersonationActions
             abort(403, 'Two-factor authentication cannot be viewed or modified while impersonating.');
         }
 
+        // 8. Admin explicit deletion confirmation
+        if ($request->isMethod('POST') && $request->is('api/v1/admin/vms/*/confirm-deletion')) {
+            $vm = $request->route('virtualMachine');
+            $this->auditLogger->recordIndependent(new AuditEntry(
+                action: AuditAction::VmActionDenied,
+                outcome: AuditOutcome::Denied,
+                subject: $vm instanceof VirtualMachine ? $vm : $user,
+                tenantUserId: $vm instanceof VirtualMachine ? $vm->user_id : $user->id,
+                impersonatorId: $impersonatorId,
+                visibility: 'tenant',
+                context: [
+                    'action' => 'vm.confirm_deletion',
+                    'reason' => 'forbidden_while_impersonating',
+                ],
+            ));
+
+            abort(403, 'Confirming virtual machine deletion is forbidden while impersonating.');
+        }
+
         return $next($request);
     }
 }

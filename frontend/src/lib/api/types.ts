@@ -320,6 +320,7 @@ export interface VirtualMachine {
   incus_project: string;
   instance_type: "virtual-machine" | "container";
   status: VmStatus;
+  resources_held?: boolean;
   failure_reason?: string | null;
   cpu_cores: number;
   ram_mb: number;

@@ -221,13 +221,9 @@
       <code><![CDATA[array]]></code>
       <code><![CDATA[isset($data['metadata']) && is_array($data['metadata']) ? $data['metadata'] : []]]></code>
     </MixedReturnTypeCoercion>
-    <PossiblyInvalidArgument>
-      <code><![CDATA[$response]]></code>
-    </PossiblyInvalidArgument>
     <PossiblyUndefinedMethod>
       <code><![CDATA[json]]></code>
       <code><![CDATA[json]]></code>
-      <code><![CDATA[status]]></code>
       <code><![CDATA[status]]></code>
       <code><![CDATA[successful]]></code>
       <code><![CDATA[successful]]></code>
@@ -340,14 +336,6 @@
     <ClassMustBeFinal>
       <code><![CDATA[VmLifecycleService]]></code>
     </ClassMustBeFinal>
-    <DocblockTypeContradiction>
-      <code><![CDATA[$e->response]]></code>
-      <code><![CDATA['default']]></code>
-    </DocblockTypeContradiction>
-    <RedundantConditionGivenDocblockType>
-      <code><![CDATA[$e->response?->status()]]></code>
-      <code><![CDATA[$vm->incus_project]]></code>
-    </RedundantConditionGivenDocblockType>
   </file>
   <file src="app/Services/VmReconciliationService.php">
     <ClassMustBeFinal>

@@ -161,6 +161,7 @@ final class VirtualMachineResource extends JsonResource
             'incus_project' => $this->when($isAdmin, $vm->incus_project),
             'instance_type' => $vm->instance_type->value,
             'status' => (string) $vm->status,
+            'resources_held' => (bool) $vm->resources_held,
             'failure_reason' => $isAdmin ? ($rawFailureReason ?? $sanitizedFailureReason) : $sanitizedFailureReason,
             'raw_failure_reason' => $this->when($isAdmin, $rawFailureReason),
             'cpu_cores' => $vm->cpu_cores,

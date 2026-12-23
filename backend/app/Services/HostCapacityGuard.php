@@ -47,8 +47,8 @@ final class HostCapacityGuard
     public function getCommittedUsage(Host $host, bool $lock = false, ?int $excludeChangeId = null): array
     {
         $query = DB::table('virtual_machines')
-            ->where('host_id', $host->id)
-            ->whereNotIn('status', ['failed', 'deleted']);
+            ->where('host_id', $host->id);
+        VirtualMachine::applyConsumingResourcesConstraint($query);
 
         if ($lock) {
             $query->lockForUpdate();
@@ -89,9 +89,10 @@ final class HostCapacityGuard
             $result[$hostId] = ['cpu' => 0, 'ram' => 0, 'disk' => 0];
         }
 
-        $rows = DB::table('virtual_machines')
-            ->whereIn('host_id', $uniqueHostIds)
-            ->whereNotIn('status', ['failed', 'deleted'])
+        $rowsQuery = DB::table('virtual_machines')
+            ->whereIn('host_id', $uniqueHostIds);
+        VirtualMachine::applyConsumingResourcesConstraint($rowsQuery);
+        $rows = $rowsQuery
             ->groupBy('host_id')
             ->selectRaw('host_id, COALESCE(SUM(cpu_cores), 0) as cpu, COALESCE(SUM(ram_mb), 0) as ram, COALESCE(SUM(disk_gb), 0) as disk')
             ->get();
@@ -302,7 +303,7 @@ final class HostCapacityGuard
         $committed = $this->getCommittedUsage($host, $lock, $excludeChangeId);
         $max = $this->getMaxAllocatable($host);
 
-        $isCountedInCommitted = ! in_array($vm->status->getValue(), ['failed', 'deleted'], true);
+        $isCountedInCommitted = $vm->consumesResources();
         $currentVmCpu = $isCountedInCommitted ? $vmCpu : 0;
         $currentVmRam = $isCountedInCommitted ? $vmRam : 0;
         $currentVmDisk = $isCountedInCommitted ? $vmDisk : 0;

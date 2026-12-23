@@ -406,4 +406,48 @@ final class ProvisioningLifecycleTest extends TestCase
         $this->assertSame($rawError, $adminVmData['failure_reason']);
         $this->assertSame($rawError, $adminVmData['raw_failure_reason']);
     }
+
+    public function test_compensation_rejects_substring_404_and_not_found_exceptions_and_holds_resources(): void
+    {
+        Queue::fake([ProvisionVmJob::class]);
+
+        /** @var ProvisionInstanceAction $service */
+        $service = app(ProvisionInstanceAction::class);
+
+        $vm = $service->handle($this->user, CreateVmDTO::fromArray([
+            'name' => 'vm-loose-404-comp',
+            'cpu_cores' => 2,
+            'ram_mb' => 2048,
+            'disk_gb' => 20,
+            'os_image' => 'ubuntu/24.04',
+            'host_id' => $this->host->id,
+        ]))->instance;
+
+        $ip = $vm->ipv4_address;
+
+        $driver = Mockery::mock(HypervisorDriverInterface::class);
+        $driver->shouldReceive('deleteInstance')
+            ->once()
+            ->andThrow(new \RuntimeException('Upstream proxy returned 404 resource not found'));
+        HypervisorManager::fake($driver);
+
+        ProvisioningCompensator::compensate($vm, 'Provisioning failed after timeout');
+
+        $vm->refresh();
+        $this->assertSame('failed', (string) $vm->status);
+        $this->assertTrue($vm->resources_held);
+        $this->assertTrue($vm->consumesResources());
+
+        $this->assertDatabaseHas('ip_allocations', [
+            'virtual_machine_id' => $vm->id,
+            'ip_string' => $ip,
+            'status' => 'allocated',
+        ]);
+
+        $this->assertDatabaseHas('drift_reports', [
+            'virtual_machine_id' => $vm->id,
+            'kind' => 'cleanup_failed',
+            'resolved_at' => null,
+        ]);
+    }
 }

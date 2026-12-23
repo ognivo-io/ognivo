@@ -167,6 +167,7 @@ final class ReinstallVmJob implements ShouldQueue
                 if (! $vm->status->equals(Provisioning::class)) {
                     $vm->status->transitionTo(Provisioning::class);
                 }
+                $vm->resources_held = false;
 
                 $vm->save();
             }

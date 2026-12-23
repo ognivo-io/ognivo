@@ -71,7 +71,7 @@ flowchart TB
 1. **`User`** — Tenant and administrator accounts (`HasApiTokens`, `HasRoles`) with lifecycle states (`pending`, `active`, `suspended`, `inactive`, `deleting`, `deletion_failed`). Generates isolated per-tenant Incus projects (`proj-{uuid}`) via `ensureProjectName()`.
 2. **`UserQuota` & `QuotaGroup`** — Tiered resource plans and per-user limits for VMs, vCPU cores, RAM, disk, public IPs, and snapshots (`-1` denotes unlimited `∞`). Editing a `QuotaGroup` automatically synchronizes all assigned users.
 3. **`Host`** — Hypervisor cluster nodes (`incus`, `lxd`, or `fake` driver) with `status` (`ok`, `unreachable`, `not_trusted`, `fingerprint_mismatch`, `error`), capacity boundaries, pinned TLS certificate fingerprint, and `needs_retrust` flag.
-4. **`VirtualMachine`** — Customer workloads (KVM VMs and LXC containers) managed via `VmState` (`Provisioning`, `Running`, `Stopped`, `Suspended`, `Deleting`, `Deleted`, `Failed`). Dispatches `VirtualMachineStatusUpdated` on state/IP mutations.
+4. **`VirtualMachine`** — Customer workloads (KVM VMs and LXC containers) managed via `VmState` (`Provisioning`, `Running`, `Stopped`, `Suspended`, `Deleting`, `Deleted`, `Failed`). Carries `resources_held` (boolean) so `Failed` VMs with unconfirmed deletion keep holding IP allocations, quota, and host capacity until deletion is confirmed or explicitly released by an administrator. Dispatches `VirtualMachineStatusUpdated` on state/IP mutations.
 5. **`VmSnapshot`** — Crash-consistent point-in-time disk captures (`creating`, `ready`, `restoring`, `deleting`, `failed`) with `source` discriminator (`manual`, `scheduled`).
 6. **`IpPool` & `IpAllocation`** — Ranged IPv4 and IPv6 (`ip_version`) subnet pools (`routed`, `bridged`, `macvlan`, or `manual` mode) and individual IP allocations (`allocated`, `cooling`).
 7. **`Image` & `ImageTypeProfile`** — Curated OS image catalog and per-type (`container` / `virtual-machine`) capability profiles (`has_cloud_init`, `has_agent`, `ssh_server`, `default_user`).
@@ -80,7 +80,7 @@ flowchart TB
 10. **`PanelCertificate`** — Self-signed `secp384r1` mTLS client certificate and encrypted private key (`active`, `retiring`, `revoked`).
 11. **`ServiceToken`, `WebhookEndpoint`, `WebhookDelivery` & `IdempotencyKey`** — Scoped `srv_` external API tokens, HMAC-SHA256 outbound webhooks, and per-actor idempotency records.
 12. **`AuditLog` & `AuditSeal`** — Tamper-evident audit events and periodic SHA-256 + HMAC cryptographic seals.
-13. **`DriftReport`** — Records of state discrepancies detected between the control-plane database and live Incus/LXD hypervisors.
+13. **`DriftReport`** — Records of state discrepancies detected between the control-plane database and live Incus/LXD hypervisors, including idempotent open `orphan_instance` and `cleanup_failed` records for unconfirmed VM deletions (`resources_held = true`) that auto-resolve once deletion is confirmed or explicitly confirmed by an administrator.
 14. **`SystemSetting`** — Global key-value configuration (public registration toggle, allowed instance types, `allow_tenant_cloud_init`, metrics settings, SMTP settings).
 
 ### 2.2 Service & Driver Layer (`backend/app/Services/`)

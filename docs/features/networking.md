@@ -209,7 +209,7 @@ Across all network modes, Ognivo tracks per-family IP assignment and hypervisor 
 | `observed` | The hypervisor reported a global address on the instance's primary interface matching the assigned address for that family (extra observed addresses such as SLAAC privacy addresses do not cause a mismatch). |
 | `unverified` | No matching IP was observed before the wait window elapsed, or the instance uses a `manual` pool without an observed match. |
 | `mismatch` | The hypervisor reported global address(es) for that family on the primary interface, and none matches the instance's assigned address. |
-| `unassigned` | The IP allocation was released or rolled back (e.g., IP release or failed-provisioning compensation). |
+| `unassigned` | The IP allocation was released or rolled back after confirmed deletion or cleanup (e.g., Incus delete success, verified Incus JSON `404`, `instance-deleted` event, explicit admin deletion confirmation, or confirmed failed-provisioning compensation). |
 | `null` | No network observation state is set for that family (for example, IPv6 on an IPv4-only VM, or before IP assignment). |
 
 ---
@@ -247,7 +247,7 @@ Across all network modes, Ognivo tracks per-family IP assignment and hypervisor 
 
 ## 6. Allocation Cooldown Period
 
-- **IP Cooling Period:** Released IP allocations enter a `cooling` state (`released_at`) for a pool-configured duration (`cooldown_seconds`) before returning to general circulation. During this quarantine window, the address cannot be immediately reassigned, preventing network disruption and traffic leakage from previous instances.
+- **IP Cooling Period:** Released IP allocations enter a `cooling` state (`released_at`) for a pool-configured duration (`cooldown_seconds`) before returning to general circulation. During this quarantine window, the address cannot be immediately reassigned, preventing network disruption and traffic leakage from previous instances. IP release into `cooling` happens **only** after confirmed deletion (Incus delete success, verified Incus JSON `404` from a reachable host, `instance-deleted` lifecycle event, or explicit admin confirmation via `POST /api/v1/admin/vms/{virtualMachine}/confirm-deletion`) — never on timeout, network error, or HTTP 5xx, even when `force: true` is requested.
 - **Expiration & Cleanup:** `GET /api/v1/ips` does not delete rows on read and validates query parameters (`user_id`, `host_id`, `pool_id`, `ip_version` in `4`/`6`, `status` in `allocated`/`cooling`, `search`, `per_page`, `page`). Expired `cooling` rows are removed only by the scheduled `ipam:prune-cooling` command (every minute); until pruned, an expired row remains with `status: 'cooling'` and `cooldown_remaining_seconds: 0`, and `allocateIp` already treats it as reusable.
 - **Allocation Ordering:** The allocations list is ordered by pool, then numerically by packed address bytes (`VARBINARY(16)`).
 - **Allocation Search:** The allocations `search` filter trims whitespace and classifies the query: IPv4 terms (e.g. `10.0.0.1`, `10.0`) match `ip_string` by prefix (`term%`), hex-and-colon terms (e.g. `02:54:ab`, `2001:db8`, `fe80`) search **both** `ip_string` (normalized lower-case prefix, or canonical exact match when a full valid IPv6 address is given) and `mac_address` (case-insensitive prefix), and other text matches user `name`/`email` (as well as VM and pool names) by substring (`%term%`) with SQL `LIKE` wildcards (`%`, `_`, `\`) escaped.

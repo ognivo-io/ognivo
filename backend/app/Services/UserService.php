@@ -91,7 +91,7 @@ final class UserService
         if (isset($filters['host_id'])) {
             $hostId = $filters['host_id'];
             $query->where(function (Builder $q) use ($hostId): void {
-                $q->whereHas('virtualMachines', fn (Builder $vq): Builder => $vq->where('host_id', $hostId)->whereNotIn('status', ['deleted', 'failed']))
+                $q->whereHas('virtualMachines', fn (Builder $vq): Builder => $vq->where('host_id', $hostId)->consumingResources())
                     ->orWhereHas('ipAllocations', fn (Builder $iq): Builder => $iq->whereHas('pool', fn (Builder $pq): Builder => $pq->where('host_id', $hostId)));
             });
         }

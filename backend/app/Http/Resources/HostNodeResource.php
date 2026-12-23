@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Models\Host;
+use App\Models\VirtualMachine;
 use App\Services\HostCapacityGuard;
 use App\Services\HostSelector;
 use App\Support\Cast;
@@ -42,7 +43,9 @@ final class HostNodeResource extends JsonResource
                 'disk' => Cast::int($precomputed['disk']),
             ];
         } elseif ($host->relationLoaded('virtualMachines')) {
-            $activeVms = $host->virtualMachines->whereNotIn('status', ['failed', 'deleted']);
+            $activeVms = $host->virtualMachines->filter(
+                static fn (VirtualMachine $vm): bool => $vm->consumesResources()
+            );
             $committed = [
                 'cpu' => Cast::int($activeVms->sum('cpu_cores')),
                 'ram' => Cast::int($activeVms->sum('ram_mb')),
