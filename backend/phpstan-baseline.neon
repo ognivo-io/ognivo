@@ -193,30 +193,6 @@ parameters:
 			path: app/Services/UserService.php
 
 		-
-			message: '#^Cannot call method getStatusCode\(\) on class\-string\|object\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Services/VmLifecycleService.php
-
-		-
-			message: '#^Negated boolean expression is always true\.$#'
-			identifier: booleanNot.alwaysTrue
-			count: 1
-			path: app/Services/VmLifecycleService.php
-
-		-
-			message: '#^Parameter \#1 \$object_or_class of function method_exists expects object\|string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Services/VmLifecycleService.php
-
-		-
-			message: '#^Using nullsafe method call on non\-nullable type Illuminate\\Http\\Client\\Response\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/VmLifecycleService.php
-
-		-
 			message: '#^Parameter \#1 \$array of function array_unique expects an array of values castable to string, array\<mixed\> given\.$#'
 			identifier: argument.type
 			count: 1
