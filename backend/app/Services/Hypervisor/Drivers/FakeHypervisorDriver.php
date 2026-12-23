@@ -19,6 +19,7 @@ use App\Services\Hypervisor\OpenMetricsParser;
 use App\Services\Hypervisor\ResourceCapabilityMatrix;
 use App\ValueObjects\Hypervisor\ExecResult;
 use App\ValueObjects\Hypervisor\GuestFile;
+use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
@@ -259,6 +260,54 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
         }
 
         return 'Running';
+    }
+
+    /**
+     * @var array<string, InstanceProbeResult>
+     */
+    public array $probeOverrides = [];
+
+    public function setProbeResult(string $project, string $name, InstanceProbeResult $result): self
+    {
+        $resolvedProject = $project !== '' ? $project : 'default';
+        $this->probeOverrides["{$resolvedProject}/{$name}"] = $result;
+
+        return $this;
+    }
+
+    #[Override]
+    public function probeInstance(string $project, string $name): InstanceProbeResult
+    {
+        $resolvedProject = $project !== '' ? $project : 'default';
+        $key = "{$resolvedProject}/{$name}";
+
+        if (isset($this->probeOverrides[$key])) {
+            return $this->probeOverrides[$key];
+        }
+
+        if (isset($this->probeOverrides[$name])) {
+            return $this->probeOverrides[$name];
+        }
+
+        if ($this->shouldFail('probeInstance')) {
+            return InstanceProbeResult::unreachable('Simulated unreachable host');
+        }
+
+        foreach ($this->instances as $instance) {
+            if ($instance['name'] === $name && $instance['project'] === $resolvedProject) {
+                return InstanceProbeResult::found($instance['status']);
+            }
+        }
+
+        if (isset($this->statuses[$name])) {
+            return InstanceProbeResult::found($this->statuses[$name]);
+        }
+
+        if ($this->wasInstanceDeleted($name)) {
+            return InstanceProbeResult::notFound();
+        }
+
+        return InstanceProbeResult::notFound();
     }
 
     public function setInstanceStatus(VirtualMachine|string $vm, string $status): self

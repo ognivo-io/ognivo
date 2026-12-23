@@ -11,6 +11,7 @@ use App\Enums\Hypervisor\ResourceUpdateStatus;
 use App\Enums\Vm\AccessMethod;
 use App\Exceptions\DriverUnavailableException;
 use App\Exceptions\FingerprintMismatchException;
+use App\Exceptions\NoHypervisorAvailableException;
 use App\Models\Host;
 use App\Models\User;
 use App\Models\VirtualMachine;
@@ -28,6 +29,7 @@ use App\Support\Cast;
 use App\Support\Vps\ResourceBounds;
 use App\ValueObjects\Hypervisor\ExecResult;
 use App\ValueObjects\Hypervisor\GuestFile;
+use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
 use App\ValueObjects\Hypervisor\OperationOutcome;
 use App\ValueObjects\Hypervisor\OperationStatus;
@@ -567,6 +569,45 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $metadata = isset($data['metadata']) && is_array($data['metadata']) ? $data['metadata'] : [];
 
         return isset($metadata['status']) && is_string($metadata['status']) ? $metadata['status'] : 'Unknown';
+    }
+
+    #[Override]
+    public function probeInstance(string $project, string $name): InstanceProbeResult
+    {
+        $resolvedProject = $project !== '' ? $project : 'default';
+
+        try {
+            /** @var Response $response */
+            $response = $this->client()
+                ->withQueryParameters(['project' => $resolvedProject])
+                ->get(sprintf('/1.0/instances/%s', rawurlencode($name)));
+        } catch (ConnectionException|DriverUnavailableException|NoHypervisorAvailableException|FingerprintMismatchException $e) {
+            return InstanceProbeResult::unreachable($e->getMessage());
+        } catch (Throwable $e) {
+            return InstanceProbeResult::error($e->getMessage());
+        }
+
+        if ($response->successful()) {
+            /** @var array<string, mixed> $data */
+            $data = $response->json() ?? [];
+            $metadata = isset($data['metadata']) && is_array($data['metadata']) ? $data['metadata'] : [];
+            $status = isset($metadata['status']) && is_string($metadata['status']) && $metadata['status'] !== ''
+                ? $metadata['status']
+                : 'Unknown';
+
+            return InstanceProbeResult::found($status);
+        }
+
+        if ((new HypervisorDeletionClassifier)->isNotFoundResponse($response)) {
+            return InstanceProbeResult::notFound();
+        }
+
+        $apiError = $response->json('error');
+        $message = is_string($apiError) && $apiError !== ''
+            ? $apiError
+            : sprintf('HTTP %d: %s', $response->status(), substr(trim($response->body()), 0, 200));
+
+        return InstanceProbeResult::error($message, $response->status());
     }
 
     #[Override]
