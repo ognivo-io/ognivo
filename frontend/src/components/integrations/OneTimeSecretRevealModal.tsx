@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { AlertTriangle, Check, Copy, KeyRound, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 
 interface OneTimeSecretRevealModalProps {
   secret: string | null;
@@ -16,20 +17,14 @@ export function OneTimeSecretRevealModal({
   onClose,
 }: OneTimeSecretRevealModalProps) {
   const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback();
 
   if (!secret) {
     return null;
   }
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(secret);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
+    await copy(secret);
   };
 
   return (

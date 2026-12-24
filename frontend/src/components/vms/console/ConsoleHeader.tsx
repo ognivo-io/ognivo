@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import {
   AlertTriangle,
   Check,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { VirtualMachine } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 import {
   ConnectionStatus,
   ConsoleDriverMode,
@@ -64,31 +65,14 @@ export function ConsoleHeader({
   onClose,
 }: ConsoleHeaderProps) {
   const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-    };
-  }, []);
+  const { copied, markCopied } = useCopyFeedback();
 
   const handleCopyBootLog = () => {
     const text = getCopyText();
     if (!text) return;
 
     void navigator.clipboard.writeText(text);
-    setCopied(true);
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-    }
-    copyTimerRef.current = setTimeout(() => {
-      setCopied(false);
-      copyTimerRef.current = null;
-    }, 2000);
+    markCopied();
   };
 
   const renderStatusBadge = () => {

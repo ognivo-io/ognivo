@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback } from "react";
 import Link from "next/link";
 import {
   Play,
@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { VirtualMachine } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 import { formatPlanRam } from "@/components/plans/VpsPlanCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { RowActions } from "@/components/ui/rowActions/RowActions";
@@ -412,20 +413,14 @@ export const VmTableRow = React.memo(function VmTableRow({
   onOpenDetails,
 }: VmTableRowProps) {
   const { t } = useI18n();
-  const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!copiedAddress) return;
-    const timer = setTimeout(() => setCopiedAddress(null), 2000);
-    return () => clearTimeout(timer);
-  }, [copiedAddress]);
+  const { copiedKey: copiedAddress, markCopied } = useCopyFeedback();
 
   const handleCopyAddress = useCallback((address: string) => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       void navigator.clipboard.writeText(address);
     }
-    setCopiedAddress(address);
-  }, []);
+    markCopied(address);
+  }, [markCopied]);
   const statusLower = vm.status.toLowerCase();
   const isRunning = statusLower === "running";
   const isStopped = statusLower === "stopped";

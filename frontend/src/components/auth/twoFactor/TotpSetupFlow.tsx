@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Loader2, Copy, Check } from "lucide-react";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 import { normalizeOtpCode } from "@/lib/auth/twoFactorHelpers";
 
 interface TotpSetupFlowProps {
@@ -29,7 +30,7 @@ export function TotpSetupFlow({
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState(false);
+  const { copied: copiedKey, copy } = useCopyFeedback();
 
   const handleStart = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,13 +71,7 @@ export function TotpSetupFlow({
 
   const handleCopyKey = async () => {
     if (!setup?.manual_key) return;
-    try {
-      await navigator.clipboard.writeText(setup.manual_key);
-      setCopiedKey(true);
-      window.setTimeout(() => setCopiedKey(false), 2000);
-    } catch {
-      // Ignore clipboard failure
-    }
+    await copy(setup.manual_key);
   };
 
   if (!setup) {

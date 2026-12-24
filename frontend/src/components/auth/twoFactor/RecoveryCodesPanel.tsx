@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { Copy, Download, Check, AlertTriangle } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 
 interface RecoveryCodesPanelProps {
   codes: string[];
@@ -11,16 +12,10 @@ interface RecoveryCodesPanelProps {
 
 export function RecoveryCodesPanel({ codes, onDone }: RecoveryCodesPanelProps) {
   const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback();
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(codes.join("\n"));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard API may be unavailable in insecure contexts
-    }
+    await copy(codes.join("\n"));
   };
 
   const handleDownload = () => {

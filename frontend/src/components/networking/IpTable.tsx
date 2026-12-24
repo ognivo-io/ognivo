@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { IpAllocation, IpPool } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { RowActions } from "@/components/ui/rowActions/RowActions";
 import { type RowAction } from "@/components/ui/rowActions/types";
@@ -281,7 +282,7 @@ export function IpTable({
   poolsPagination,
 }: IpTableProps) {
   const { t } = useI18n();
-  const [copiedIp, setCopiedIp] = useState<string | null>(null);
+  const { copiedKey: copiedIp, markCopied } = useCopyFeedback();
   const [editingPool, setEditingPool] = useState<IpPool | null>(null);
   const [preflightTarget, setPreflightTarget] = useState<IpPool | null>(null);
   const [inspectingPool, setInspectingPool] = useState<IpPool | null>(null);
@@ -307,10 +308,11 @@ export function IpTable({
       : ips;
 
   const handleCopy = useCallback((address: string) => {
-    navigator.clipboard.writeText(address);
-    setCopiedIp(address);
-    setTimeout(() => setCopiedIp(null), 2000);
-  }, []);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(address);
+    }
+    markCopied(address);
+  }, [markCopied]);
 
   return (
     <div className="space-y-6">

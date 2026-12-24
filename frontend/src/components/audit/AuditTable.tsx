@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import {
   CheckCircle2,
   AlertTriangle,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { AuditEntry, AdminAuditEntry } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 
 export interface AuditTablePaginationProps {
@@ -81,15 +82,14 @@ export function AuditTable({
   onSelectEntry,
 }: AuditTableProps) {
   const { t } = useI18n();
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { copiedKey, markCopied } = useCopyFeedback();
 
   const handleCopy = (e: React.MouseEvent, text: string, key: string) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => {
-      setCopiedKey((prev) => (prev === key ? null : prev));
-    }, 2000);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text);
+    }
+    markCopied(key);
   };
 
   const renderOutcomeBadge = (outcome: "success" | "denied" | "failed" | string) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import {
   X,
   Copy,
@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AuditEntry, AdminAuditEntry } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 import { formatAuditType } from "./AuditTable";
 
@@ -39,7 +40,7 @@ export function AuditDetailDrawer({
   onNavigate,
 }: AuditDetailDrawerProps) {
   const { t } = useI18n();
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { copiedKey, markCopied } = useCopyFeedback();
 
   useModalEscape(onClose, isOpen);
 
@@ -48,11 +49,10 @@ export function AuditDetailDrawer({
   }
 
   const handleCopy = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => {
-      setCopiedKey((prev) => (prev === key ? null : prev));
-    }, 2000);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text);
+    }
+    markCopied(key);
   };
 
   const adminEntry = isAdmin ? (entry as AdminAuditEntry) : null;
