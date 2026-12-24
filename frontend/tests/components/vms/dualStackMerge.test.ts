@@ -117,6 +117,17 @@ function loadVmOverviewTab(): React.ComponentType<{
     if (specifier === "./vmRealtimeMerge") {
       return { computeVmSummaryStatus };
     }
+    if (specifier === "@/lib/hooks/useCopyFeedback") {
+      return {
+        useCopyFeedback: () => ({
+          copied: false,
+          copiedKey: null,
+          markCopied: () => {},
+          copy: async () => false,
+          reset: () => {},
+        }),
+      };
+    }
     throw new Error(`Unexpected import in VmOverviewTab.tsx: ${specifier}`);
   };
 

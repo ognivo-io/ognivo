@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 import { shouldShowPendingPasswordNotice } from "./accessHelpers";
 
 export interface PasswordRevealData {
@@ -37,7 +38,7 @@ export interface PasswordRevealModalProps {
 export function PasswordRevealModal({ data, onClose }: PasswordRevealModalProps) {
   const { t } = useI18n();
   const [showPassword, setShowPassword] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, markCopied, reset: resetCopied } = useCopyFeedback();
 
   const isReplayOnly = Boolean(
     data && !data.generatedPassword && data.passwordAlreadyRevealed
@@ -47,17 +48,11 @@ export function PasswordRevealModal({ data, onClose }: PasswordRevealModalProps)
   useModalEscape(
     () => {
       setShowPassword(false);
-      setCopied(false);
+      resetCopied();
       onClose();
     },
     Boolean(data && isReplayOnly)
   );
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
 
   if (!data) return null;
 
@@ -71,7 +66,7 @@ export function PasswordRevealModal({ data, onClose }: PasswordRevealModalProps)
 
   const handleClose = () => {
     setShowPassword(false);
-    setCopied(false);
+    resetCopied();
     onClose();
   };
 
@@ -80,7 +75,7 @@ export function PasswordRevealModal({ data, onClose }: PasswordRevealModalProps)
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       void navigator.clipboard.writeText(password);
     }
-    setCopied(true);
+    markCopied();
   };
 
   return (

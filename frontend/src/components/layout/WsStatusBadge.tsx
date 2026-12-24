@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Radio, RefreshCw } from "lucide-react";
 import {
   EchoConnectionState,
@@ -13,25 +13,39 @@ export function WsStatusBadge() {
   const { t } = useI18n();
   const [status, setStatus] = useState<EchoConnectionState>("disconnected");
   const [reconnecting, setReconnecting] = useState(false);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearReconnectTimer = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     // Subscribe to connection state events (immediately emits current state)
     const unsubscribe = onEchoConnectionStateChange((nextState) => {
       setStatus(nextState);
       if (nextState === "connected") {
+        clearReconnectTimer();
         setReconnecting(false);
       }
     });
 
     return () => {
       unsubscribe();
+      clearReconnectTimer();
     };
-  }, []);
+  }, [clearReconnectTimer]);
 
   const handleReconnect = () => {
+    clearReconnectTimer();
     setReconnecting(true);
     reconnectEcho();
-    setTimeout(() => setReconnecting(false), 2000);
+    reconnectTimerRef.current = setTimeout(() => {
+      reconnectTimerRef.current = null;
+      setReconnecting(false);
+    }, 2000);
   };
 
   if (status === "connected") {

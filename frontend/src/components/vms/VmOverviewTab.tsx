@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useCallback } from "react";
 import {
   Cpu,
   Layers,
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { VirtualMachine, User } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 import { formatPlanRam } from "@/components/plans/VpsPlanCard";
 import { computeVmSummaryStatus } from "./vmRealtimeMerge";
 
@@ -29,20 +30,14 @@ interface VmOverviewTabProps {
 
 export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
   const { t } = useI18n();
-  const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!copiedAddress) return;
-    const timer = setTimeout(() => setCopiedAddress(null), 2000);
-    return () => clearTimeout(timer);
-  }, [copiedAddress]);
+  const { copiedKey: copiedAddress, markCopied } = useCopyFeedback();
 
   const handleCopyAddress = useCallback((address: string) => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       void navigator.clipboard.writeText(address);
     }
-    setCopiedAddress(address);
-  }, []);
+    markCopied(address);
+  }, [markCopied]);
 
   const primaryIp = vm.network?.primary?.address ?? vm.ipv4_address ?? "—";
   const macAddress = vm.network?.primary?.mac_address ?? vm.mac_address ?? "—";

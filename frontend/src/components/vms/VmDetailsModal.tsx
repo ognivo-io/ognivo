@@ -26,6 +26,7 @@ import { PasswordRevealModal, type PasswordRevealData } from "./PasswordRevealMo
 registerVmBuiltins();
 
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 
 interface VmDetailsModalProps {
   isOpen: boolean;
@@ -155,20 +156,14 @@ export function VmDetailsModal({
   // Handle escape key
   useModalEscape(onClose, isOpen && !reinstallModalOpen && !localRevealData);
 
-  const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!copiedAddress) return;
-    const timer = setTimeout(() => setCopiedAddress(null), 2000);
-    return () => clearTimeout(timer);
-  }, [copiedAddress]);
+  const { copiedKey: copiedAddress, markCopied } = useCopyFeedback();
 
   const handleCopyAddress = useCallback((address: string) => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       void navigator.clipboard.writeText(address);
     }
-    setCopiedAddress(address);
-  }, []);
+    markCopied(address);
+  }, [markCopied]);
 
   if (!isOpen || !vm) return null;
 

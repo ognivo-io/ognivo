@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   X,
   Network,
@@ -25,6 +25,7 @@ import {
 } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
+import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 
 interface PoolDetailModalProps {
   pool: IpPool;
@@ -56,10 +57,8 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [copiedIp, setCopiedIp] = useState<string | null>(null);
+  const { copiedKey: copiedIp, markCopied } = useCopyFeedback();
   const [refreshNonce, setRefreshNonce] = useState(0);
-
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const poolDetail = fetchedPool?.id === pool.id ? fetchedPool : pool;
   const isIpv6 = poolDetail.ip_version === 6;
@@ -75,14 +74,6 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
     }, 250);
     return () => clearTimeout(timer);
   }, [searchInput]);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -150,13 +141,7 @@ export function PoolDetailModal({ pool, onClose }: PoolDetailModalProps) {
 
   const handleCopy = (ip: string) => {
     void navigator.clipboard.writeText(ip);
-    setCopiedIp(ip);
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-    }
-    copyTimerRef.current = setTimeout(() => {
-      setCopiedIp(null);
-    }, 2000);
+    markCopied(ip);
   };
 
   const totalCapacity =
