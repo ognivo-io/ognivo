@@ -45,4 +45,16 @@ return [
     'access_lock_ttl_seconds' => (int) env('ACCESS_LOCK_TTL_SECONDS', 660),
     'ssh_install_budget_seconds' => (int) env('SSH_INSTALL_BUDGET_SECONDS', 240),
     'password_hash_rounds' => (int) env('PASSWORD_HASH_ROUNDS', 100000),
+
+    /*
+    |--------------------------------------------------------------------------
+    | VM Operation Lease TTL
+    |--------------------------------------------------------------------------
+    |
+    | Default TTL (seconds) for the Redis-backed VmOperationLease guarding
+    | hypervisor mutations on an instance or volume. Must comfortably exceed
+    | the 120s hypervisor operation wait so leases are never stolen mid-flight.
+    |
+    */
+    'vm_operation_lease_ttl_seconds' => (int) env('PROVISION_VM_OPERATION_LEASE_TTL_SECONDS', 300),
 ];
