@@ -15,12 +15,12 @@ use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\VmOperationLease;
 use App\States\Vm\Failed;
 use App\States\Vm\Provisioning;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -199,9 +199,9 @@ final class SweepStaleProvisioningTest extends TestCase
             'updated_at' => now()->subSeconds(1200),
         ]);
 
-        // Simulate an active ProvisionVmJob or ReinstallVmJob holding the lock
-        $lock = Cache::lock("vm:{$staleVm->id}", 30);
-        $this->assertTrue($lock->get());
+        // Simulate an active ProvisionVmJob or ReinstallVmJob holding the lease
+        $lock = VmOperationLease::forVm($staleVm->id);
+        $this->assertTrue($lock->acquire());
 
         try {
             $this->artisan('vm:sweep-stale-provisioning')

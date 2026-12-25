@@ -17,6 +17,7 @@ use App\Models\VirtualMachine;
 use App\Models\VpsPlanChange;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\VmOperationLease;
 use App\Services\VmLifecycleService;
 use App\States\Host\Ok as HostOk;
 use App\States\Host\Unreachable as HostUnreachable;
@@ -27,8 +28,8 @@ use App\States\Vm\Suspended as VmSuspended;
 use App\States\VpsPlanChange\ReconciliationRequired;
 use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -126,7 +127,18 @@ final readonly class DriftManagementService
         }
 
         $syncedStatus = $probe->status ?? 'Unknown';
-        Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm, $drift, $admin, $targetClass, $syncedStatus): void {
+        $lease = VmOperationLease::forVm($vm->id);
+        $deadline = microtime(true) + 10.0;
+
+        while (! $lease->acquire()) {
+            if (microtime(true) >= $deadline) {
+                throw new RuntimeException(sprintf('Could not acquire VM operation lease for VM #%d.', $vm->id));
+            }
+
+            usleep(100_000);
+        }
+
+        try {
             DB::transaction(function () use ($vm, $drift, $admin, $targetClass, $syncedStatus): void {
                 $vm->refresh();
                 $previous = $vm->status->getValue();
@@ -153,7 +165,9 @@ final readonly class DriftManagementService
                     ],
                 ));
             });
-        });
+        } finally {
+            $lease->release();
+        }
 
         return $this->response($drift, 'state_synced', 'Virtual machine state synchronized from hypervisor.');
     }

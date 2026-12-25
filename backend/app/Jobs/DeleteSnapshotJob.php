@@ -9,12 +9,12 @@ use App\Enums\QueueName;
 use App\Events\SnapshotStatusUpdated;
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
+use App\Services\Hypervisor\VmOperationLease;
 use App\States\Snapshot\Failed;
 use App\States\Vm\Deleted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
@@ -53,8 +53,8 @@ final class DeleteSnapshotJob implements ShouldQueue
         return [
             (new WithoutOverlapping("vm:{$this->snapshot->virtual_machine_id}"))
                 ->shared()
-                ->releaseAfter(30)
-                ->expireAfter(240),
+                ->releaseAfter(15)
+                ->expireAfter(360),
         ];
     }
 
@@ -64,10 +64,10 @@ final class DeleteSnapshotJob implements ShouldQueue
     public function handle(?BackupTargetInterface $backupTarget = null): void
     {
         $vmId = $this->snapshot->virtual_machine_id;
-        $lock = Cache::lock("vm:{$vmId}", 30);
+        $lease = VmOperationLease::forVm($vmId);
 
-        if (! $lock->get()) {
-            $this->release(10);
+        if (! $lease->acquire()) {
+            $this->release(15);
 
             return;
         }
@@ -121,7 +121,7 @@ final class DeleteSnapshotJob implements ShouldQueue
 
             throw $e;
         } finally {
-            $lock->release();
+            $lease->release();
         }
     }
 

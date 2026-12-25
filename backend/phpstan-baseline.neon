@@ -169,12 +169,6 @@ parameters:
 			path: app/Services/Hypervisor/IncusEventSyncService.php
 
 		-
-			message: '#^Method App\\Services\\Hypervisor\\IncusEventSyncService\:\:handleLifecycleEvent\(\) should return App\\Models\\VirtualMachine\|null but returns mixed\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/Hypervisor/IncusEventSyncService.php
-
-		-
 			message: '#^Parameter \#1 \$attributes of static method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Host\>\:\:create\(\) expects array\<model property of App\\Models\\Host, mixed\>, array\<string, mixed\> given\.$#'
 			identifier: argument.type
 			count: 2

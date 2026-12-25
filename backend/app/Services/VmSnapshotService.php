@@ -31,7 +31,6 @@ use App\States\Vm\Running;
 use App\States\Vm\Stopped;
 use App\States\Vm\Suspended;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -98,54 +97,55 @@ class VmSnapshotService
             $this->assertValidSource($source);
             $this->assertHostReachable($vm);
 
-            $lock = Cache::lock(sprintf('vm_snapshot_create:%d', $vm->id), 10);
-
             /** @var VmSnapshot $snapshot */
-            $snapshot = $lock->block(5, function () use ($vm, $snapshotName, $source): VmSnapshot {
-                return DB::transaction(function () use ($vm, $snapshotName, $source): VmSnapshot {
-                    $this->assertValidVmStateForCreate($vm);
+            $snapshot = DB::transaction(function () use ($vm, $snapshotName, $source): VmSnapshot {
+                $lockedVm = VirtualMachine::query()
+                    ->whereKey($vm->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-                    if (VmSnapshot::query()
-                        ->where('virtual_machine_id', $vm->id)
-                        ->where('name', $snapshotName)
-                        ->exists()
-                    ) {
-                        throw new DuplicateSnapshotNameException($snapshotName);
-                    }
+                $this->assertValidVmStateForCreate($lockedVm);
 
-                    if (! $this->quotaService->canCreateSnapshot($vm)) {
-                        /** @var string $message */
-                        $message = __('messages.quota.snapshots_exceeded');
-                        throw new SnapshotQuotaExceededException($message);
-                    }
+                if (VmSnapshot::query()
+                    ->where('virtual_machine_id', $lockedVm->id)
+                    ->where('name', $snapshotName)
+                    ->exists()
+                ) {
+                    throw new DuplicateSnapshotNameException($snapshotName);
+                }
 
-                    /** @var VmSnapshot $createdSnapshot */
-                    $createdSnapshot = VmSnapshot::create([
-                        'virtual_machine_id' => $vm->id,
-                        'user_id' => $vm->user_id,
-                        'name' => $snapshotName,
-                        'source' => $source,
-                        'status' => Creating::class,
-                        'size_bytes' => null,
-                        'error' => null,
-                    ]);
+                if (! $this->quotaService->canCreateSnapshot($lockedVm)) {
+                    /** @var string $message */
+                    $message = __('messages.quota.snapshots_exceeded');
+                    throw new SnapshotQuotaExceededException($message);
+                }
 
-                    $this->logger()->record(new AuditEntry(
-                        action: AuditAction::VmSnapshotCreated,
-                        outcome: AuditOutcome::Success,
-                        subject: $createdSnapshot,
-                        tenantUserId: $vm->user_id,
-                        visibility: 'tenant',
-                        context: [
-                            'name' => $createdSnapshot->name,
-                            'virtual_machine_id' => $vm->id,
-                        ],
-                    ));
+                /** @var VmSnapshot $createdSnapshot */
+                $createdSnapshot = VmSnapshot::create([
+                    'virtual_machine_id' => $lockedVm->id,
+                    'user_id' => $lockedVm->user_id,
+                    'name' => $snapshotName,
+                    'source' => $source,
+                    'status' => Creating::class,
+                    'size_bytes' => null,
+                    'error' => null,
+                ]);
 
-                    event(new SnapshotCreated($createdSnapshot->id, $vm->id, $createdSnapshot->name));
+                $this->logger()->record(new AuditEntry(
+                    action: AuditAction::VmSnapshotCreated,
+                    outcome: AuditOutcome::Success,
+                    subject: $createdSnapshot,
+                    tenantUserId: $lockedVm->user_id,
+                    visibility: 'tenant',
+                    context: [
+                        'name' => $createdSnapshot->name,
+                        'virtual_machine_id' => $lockedVm->id,
+                    ],
+                ));
 
-                    return $createdSnapshot;
-                });
+                event(new SnapshotCreated($createdSnapshot->id, $lockedVm->id, $createdSnapshot->name));
+
+                return $createdSnapshot;
             });
         } catch (\Throwable $e) {
             $this->logger()->recordIndependent(new AuditEntry(

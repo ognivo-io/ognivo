@@ -23,6 +23,7 @@ use App\Models\VmSnapshot;
 use App\Services\Backup\LocalSnapshotTarget;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\VmOperationLease;
 use App\Services\VmSnapshotService;
 use App\States\Snapshot\Creating as SnapshotCreating;
 use App\States\Snapshot\Deleting as SnapshotDeleting;
@@ -484,8 +485,8 @@ final class VmSnapshotServiceAndJobsTest extends TestCase
             'name' => 'locked-snap',
         ]);
 
-        $vmLock = Cache::lock("vm:{$this->vm->id}", 30);
-        $this->assertTrue($vmLock->get());
+        $vmLock = VmOperationLease::forVm($this->vm->id);
+        $this->assertTrue($vmLock->acquire());
 
         try {
             $concurrentJob = new CreateSnapshotJob($lockedSnap);

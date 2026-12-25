@@ -80,7 +80,20 @@ class IncusEventSyncService
             return null;
         }
 
-        return Cache::lock("vm:{$vm->id}", 15)->block(5, function () use ($vm, $action, $host): VirtualMachine {
+        $lease = VmOperationLease::forVm($vm->id);
+        $deadline = microtime(true) + 5.0;
+
+        while (! $lease->acquire()) {
+            if (microtime(true) >= $deadline) {
+                Log::warning(sprintf('Incus event: Could not acquire operation lease for VM [%s] (action [%s]).', $vm->name, $action));
+
+                return $vm;
+            }
+
+            usleep(100_000);
+        }
+
+        try {
             $vm->refresh();
             $currentStatus = $vm->status->getValue();
 
@@ -175,6 +188,8 @@ class IncusEventSyncService
             }
 
             return $vm;
-        });
+        } finally {
+            $lease->release();
+        }
     }
 }

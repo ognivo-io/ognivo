@@ -29,6 +29,7 @@ use App\Services\Access\AccessMaterialProvider;
 use App\Services\Access\InitialAccessPlanner;
 use App\Services\Hypervisor\HypervisorDeletionClassifier;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\VmOperationLease;
 use App\Services\Vps\VpsPlanChangeService;
 use App\States\Host\Unreachable;
 use App\States\Vm\Deleted;
@@ -39,7 +40,7 @@ use App\States\Vm\Running;
 use App\States\Vm\Stopped;
 use App\States\Vm\Suspended;
 use App\Support\Cast;
-use Illuminate\Support\Facades\Cache;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -301,13 +302,13 @@ class VmLifecycleService
 
         $shouldDispatch = false;
 
-        Cache::lock("vm:{$vm->id}", 30)->block(10, function () use (
+        $this->withVmLease($vm, function () use (
             $vm,
             $targetOsImage,
             $normalizedCloudInit,
             $accessPlan,
             &$shouldDispatch,
-        ): void {
+        ): bool {
             $vm->refresh();
 
             if (! $this->canPerformAction($vm, 'reinstall')) {
@@ -369,9 +370,11 @@ class VmLifecycleService
 
                 $shouldDispatch = true;
             });
+
+            return true;
         });
 
-        // Dispatch outside the per-VM lock so synchronous queue execution does not deadlock on Cache::lock.
+        // Dispatch outside the per-VM lease so synchronous queue execution does not deadlock.
         if ($shouldDispatch) {
             ReinstallVmJob::dispatch($vm->id, $osImage)->afterCommit();
         }
@@ -413,7 +416,7 @@ class VmLifecycleService
      */
     public function suspend(VirtualMachine $vm): bool
     {
-        Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm): void {
+        $this->withVmLease($vm, function () use ($vm): void {
             $vm->refresh();
 
             if ($vm->status->equals(Suspended::class)) {
@@ -442,7 +445,7 @@ class VmLifecycleService
      */
     public function delete(VirtualMachine $vm, bool $force = false): bool
     {
-        Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm, $force): void {
+        $this->withVmLease($vm, function () use ($vm, $force): void {
             $vm->refresh();
 
             if ($vm->status->equals(Deleted::class)) {
@@ -493,7 +496,7 @@ class VmLifecycleService
     public function confirmDeletionByAdmin(VirtualMachine $vm, User $admin, string $reason): VirtualMachine
     {
         /** @var VirtualMachine $confirmed */
-        $confirmed = Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm, $admin, $reason): VirtualMachine {
+        $confirmed = $this->withVmLease($vm, function () use ($vm, $admin, $reason): VirtualMachine {
             $vm->refresh();
 
             if (! $vm->status->equals(Failed::class) || ! $vm->resources_held) {
@@ -541,7 +544,7 @@ class VmLifecycleService
     public function finalizeConfirmedNotFoundFromRecheck(VirtualMachine $vm, User $admin): VirtualMachine
     {
         /** @var VirtualMachine $confirmed */
-        $confirmed = Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm, $admin): VirtualMachine {
+        $confirmed = $this->withVmLease($vm, function () use ($vm, $admin): VirtualMachine {
             $vm->refresh();
 
             if ($vm->status->equals(Deleted::class)) {
@@ -685,7 +688,7 @@ class VmLifecycleService
      */
     public function start(VirtualMachine $vm): bool
     {
-        Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm): void {
+        $this->withVmLease($vm, function () use ($vm): void {
             $vm->refresh();
 
             $driver = $this->hypervisorManager->driverForVm($vm);
@@ -713,7 +716,7 @@ class VmLifecycleService
      */
     public function stop(VirtualMachine $vm, bool $force = false): bool
     {
-        Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm, $force): void {
+        $this->withVmLease($vm, function () use ($vm, $force): void {
             $vm->refresh();
 
             $driver = $this->hypervisorManager->driverForVm($vm);
@@ -741,7 +744,7 @@ class VmLifecycleService
      */
     public function restart(VirtualMachine $vm): bool
     {
-        Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm): void {
+        $this->withVmLease($vm, function () use ($vm): void {
             $vm->refresh();
 
             $driver = $this->hypervisorManager->driverForVm($vm);
@@ -806,5 +809,33 @@ class VmLifecycleService
             'state' => (string) $vm->status,
         ]);
         abort(409, is_string($msg) ? $msg : 'Invalid state transition.');
+    }
+
+    /**
+     * Acquire the renewable VM operation lease with a short bounded wait.
+     *
+     * @template TReturn
+     *
+     * @param  Closure(): TReturn  $callback
+     * @return TReturn
+     */
+    private function withVmLease(VirtualMachine $vm, Closure $callback, int $waitSeconds = 10): mixed
+    {
+        $lease = VmOperationLease::forVm($vm->id);
+        $deadline = microtime(true) + (float) max(0, $waitSeconds);
+
+        while (! $lease->acquire()) {
+            if (microtime(true) >= $deadline) {
+                throw new RuntimeException(sprintf('Could not acquire VM operation lease for VM #%d.', $vm->id));
+            }
+
+            usleep(100_000);
+        }
+
+        try {
+            return $callback();
+        } finally {
+            $lease->release();
+        }
     }
 }
