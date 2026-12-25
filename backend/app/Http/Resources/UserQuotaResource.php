@@ -34,6 +34,8 @@ final class UserQuotaResource extends JsonResource
             'max_cpu_cores' => $quota->max_cpu_cores,
             'max_ram_mb' => $quota->max_ram_mb,
             'max_storage_gb' => $quota->max_storage_gb,
+            'max_volumes' => $quota->max_volumes,
+            'max_volume_storage_gb' => $quota->max_volume_storage_gb,
             'max_ips' => $quota->max_ips,
             'max_snapshots' => $quota->max_snapshots,
             'created_at' => $quota->created_at?->toISOString(),

@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\IpAllocationStatus;
 use App\Models\IpAllocation;
 use App\Models\QuotaGroup;
+use App\Models\StorageVolume;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserQuota;
@@ -173,8 +174,8 @@ final class UserQuotaService
      * @return array{
      *     user: array{id: int, name: string, email: string},
      *     quota: UserQuota,
-     *     usage: array{vms: int, cpu_cores: int, ram_mb: int, disk_gb: int, snapshots: int, ips: int},
-     *     available: array{vms: int, cpu_cores: int, ram_mb: int, disk_gb: int, snapshots: int, ips: int},
+     *     usage: array{vms: int, cpu_cores: int, ram_mb: int, disk_gb: int, volumes: int, volume_storage_gb: int, snapshots: int, ips: int},
+     *     available: array{vms: int, cpu_cores: int, ram_mb: int, disk_gb: int, volumes: int, volume_storage_gb: int, snapshots: int, ips: int},
      *     filters: array{host_id: int|null, status: string|null, search: string|null}
      * }
      */
@@ -251,6 +252,17 @@ final class UserQuotaService
         $cpuUsed = (int) $usage->cpu;
         $ramUsed = (int) $usage->ram;
         $diskUsed = (int) $usage->disk;
+
+        /** @var Builder<StorageVolume> $volumeQuery */
+        $volumeQuery = StorageVolume::query()
+            ->where('user_id', $targetUser->id)
+            ->consumingResources();
+        if (isset($filters['host_id'])) {
+            $volumeQuery->where('host_id', $filters['host_id']);
+        }
+        $volumesUsed = (int) (clone $volumeQuery)->count();
+        $volumeStorageUsed = (int) (clone $volumeQuery)->sum('size_gb');
+
         $ipsUsed = (int) IpAllocation::where('user_id', $targetUser->id)
             ->where('status', IpAllocationStatus::Allocated->value)
             ->count();
@@ -272,6 +284,8 @@ final class UserQuotaService
         $maxCpu = (int) $quota->max_cpu_cores;
         $maxRam = (int) $quota->max_ram_mb;
         $maxStorage = (int) $quota->max_storage_gb;
+        $maxVolumes = (int) $quota->max_volumes;
+        $maxVolumeStorage = (int) $quota->max_volume_storage_gb;
         $maxSnapshots = $quota->max_snapshots;
         $maxIps = (int) $quota->max_ips;
         $effectiveMaxSnapshots = isset($filters['vm_id'])
@@ -293,6 +307,8 @@ final class UserQuotaService
                 'cpu_cores' => $cpuUsed,
                 'ram_mb' => $ramUsed,
                 'disk_gb' => $diskUsed,
+                'volumes' => $volumesUsed,
+                'volume_storage_gb' => $volumeStorageUsed,
                 'snapshots' => $snapshotsUsed,
                 'ips' => $ipsUsed,
             ],
@@ -301,6 +317,8 @@ final class UserQuotaService
                 'cpu_cores' => $maxCpu === -1 ? -1 : max(0, $maxCpu - $cpuUsed),
                 'ram_mb' => $maxRam === -1 ? -1 : max(0, $maxRam - $ramUsed),
                 'disk_gb' => $maxStorage === -1 ? -1 : max(0, $maxStorage - $diskUsed),
+                'volumes' => $maxVolumes === -1 ? -1 : max(0, $maxVolumes - $volumesUsed),
+                'volume_storage_gb' => $maxVolumeStorage === -1 ? -1 : max(0, $maxVolumeStorage - $volumeStorageUsed),
                 'snapshots' => $snapshotsAvailable,
                 'ips' => $maxIps === -1 ? -1 : max(0, $maxIps - $ipsUsed),
             ],

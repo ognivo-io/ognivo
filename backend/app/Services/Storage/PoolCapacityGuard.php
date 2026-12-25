@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services\Storage;
 
+use App\Enums\Storage\VolumeContentType;
 use App\Enums\Vm\InstanceType;
 use App\Models\Host;
 use App\Models\HostStoragePool;
 use App\Models\VirtualMachine;
 use App\Services\Vps\ResourceReservationService;
+use App\States\Host\Ok as HostOk;
+use App\States\StorageVolume\Failed as VolumeFailed;
 use App\Support\Cast;
+use App\Support\Vps\ResourceBounds;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -267,7 +272,87 @@ final class PoolCapacityGuard
         $vmDisk = Cast::int($query->sum('disk_gb'));
         $reservations = $this->reservationService->getPoolReservations($poolIds, $excludeChangeId, $lock);
 
-        return $vmDisk + $reservations['disk'];
+        $volumeQuery = DB::table('storage_volumes')
+            ->whereIn('host_storage_pool_id', $poolIds)
+            ->where(static function (Builder $inner): void {
+                $inner->where('status', '!=', VolumeFailed::$name)
+                    ->orWhere('resources_held', true);
+            });
+
+        if ($lock) {
+            $volumeQuery->lockForUpdate();
+        }
+
+        $volumeDisk = Cast::int($volumeQuery->sum('size_gb'));
+
+        return $vmDisk + $reservations['disk'] + $volumeDisk;
+    }
+
+    /**
+     * Maximum single custom volume size (GiB) that can be provisioned on this host for the content type.
+     */
+    public function getMaxSingleVolumeGb(Host $host, VolumeContentType $contentType): int
+    {
+        if (! $host->is_active || ! ($host->status instanceof HostOk)) {
+            return 0;
+        }
+
+        $pools = $host->relationLoaded('storagePools')
+            ? $host->storagePools
+            : $host->storagePools()->orderBy('id')->get();
+
+        $maxSize = 0;
+
+        foreach ($pools as $pool) {
+            if (! $pool->is_active || ! $pool->status->isHealthy() || ! $pool->allowsVolumes()) {
+                continue;
+            }
+
+            if (! in_array($contentType->value, $pool->driver->supportedVolumeTypes(), true)) {
+                continue;
+            }
+
+            $metrics = $this->getScopeMetrics($pool);
+            if ($metrics['cutoff_tripped']) {
+                continue;
+            }
+
+            $poolBound = $pool->max_volume_size_gb ?? ResourceBounds::VOLUME_SIZE_GB_MAX;
+            $candidate = min(
+                ResourceBounds::VOLUME_SIZE_GB_MAX,
+                $poolBound,
+                $metrics['physical_limit_gb'],
+                $metrics['free_gb'],
+            );
+
+            if ($candidate > $maxSize) {
+                $maxSize = $candidate;
+            }
+        }
+
+        return max(0, $maxSize);
+    }
+
+    /**
+     * Whether the host has at least one active, healthy, volume-capable storage pool.
+     */
+    public function hasEligibleVolumePool(Host $host): bool
+    {
+        if (! $host->is_active || ! ($host->status instanceof HostOk)) {
+            return false;
+        }
+
+        $pools = $host->relationLoaded('storagePools')
+            ? $host->storagePools
+            : $host->storagePools()->orderBy('id')->get();
+
+        foreach ($pools as $pool) {
+            if ($pool->is_active && $pool->status->isHealthy() && $pool->allowsVolumes()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function isRootCandidate(HostStoragePool $pool, ?InstanceType $instanceType = null): bool

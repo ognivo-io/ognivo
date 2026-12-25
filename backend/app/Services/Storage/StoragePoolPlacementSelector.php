@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Storage;
 
+use App\Enums\Storage\StoragePoolUsage;
+use App\Enums\Storage\VolumeContentType;
 use App\Enums\Vm\InstanceType;
 use App\Models\Host;
 use App\Models\HostStoragePool;
+use App\States\Host\Ok as HostOk;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -169,5 +172,88 @@ final class StoragePoolPlacementSelector
         }
 
         return $eligible;
+    }
+
+    /**
+     * Select the highest-ranked eligible pool for a new custom storage volume (D7).
+     *
+     * Ranking order:
+     * 1. Dedicated StoragePoolUsage::Volumes pools ahead of InstancesAndVolumes
+     * 2. Highest relative free space ratio
+     * 3. Lowest pool id (deterministic tie-break)
+     */
+    public function selectForVolume(
+        Host $host,
+        VolumeContentType $contentType,
+        int $sizeGb,
+        bool $lock = false,
+    ): ?HostStoragePool {
+        if (! $host->is_active || ! ($host->status instanceof HostOk)) {
+            return null;
+        }
+
+        $pools = $host->relationLoaded('storagePools') && ! $lock
+            ? $host->storagePools
+            : $host->storagePools()->orderBy('id')->get();
+
+        $candidates = [];
+
+        foreach ($pools as $pool) {
+            if (! $this->isPoolEligibleForVolume($pool, $contentType, $sizeGb, $lock)) {
+                continue;
+            }
+
+            $metrics = $this->capacityGuard->getScopeMetrics($pool, $lock);
+            $candidates[] = [
+                'pool' => $pool,
+                'dedicated' => $pool->usage === StoragePoolUsage::Volumes,
+                'relative_free' => $metrics['relative_free'],
+            ];
+        }
+
+        if ($candidates === []) {
+            return null;
+        }
+
+        usort($candidates, static function (array $a, array $b): int {
+            if ($a['dedicated'] !== $b['dedicated']) {
+                return $a['dedicated'] ? -1 : 1;
+            }
+
+            if (abs($a['relative_free'] - $b['relative_free']) > 0.000001) {
+                return $b['relative_free'] <=> $a['relative_free'];
+            }
+
+            return $a['pool']->id <=> $b['pool']->id;
+        });
+
+        return $candidates[0]['pool'];
+    }
+
+    private function isPoolEligibleForVolume(
+        HostStoragePool $pool,
+        VolumeContentType $contentType,
+        int $sizeGb,
+        bool $lock,
+    ): bool {
+        if (! $pool->is_active || ! $pool->status->isHealthy() || ! $pool->allowsVolumes()) {
+            return false;
+        }
+
+        if (! in_array($contentType->value, $pool->driver->supportedVolumeTypes(), true)) {
+            return false;
+        }
+
+        if ($pool->max_volume_size_gb !== null && $sizeGb > $pool->max_volume_size_gb) {
+            return false;
+        }
+
+        $metrics = $this->capacityGuard->getScopeMetrics($pool, $lock);
+        if ($metrics['cutoff_tripped']) {
+            return false;
+        }
+
+        return $sizeGb <= $metrics['physical_limit_gb']
+            && $metrics['max_allocatable_gb'] >= $metrics['committed_gb'] + $sizeGb;
     }
 }

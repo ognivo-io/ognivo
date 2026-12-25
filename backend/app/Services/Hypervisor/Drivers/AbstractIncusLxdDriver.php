@@ -13,6 +13,7 @@ use App\Exceptions\DriverUnavailableException;
 use App\Exceptions\FingerprintMismatchException;
 use App\Exceptions\NoHypervisorAvailableException;
 use App\Models\Host;
+use App\Models\StorageVolume;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\Access\AccessMaterialProvider;
@@ -20,6 +21,7 @@ use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\HypervisorDeletionClassifier;
 use App\Services\Hypervisor\HypervisorGateway;
 use App\Services\Hypervisor\IncusStorageClient;
+use App\Services\Hypervisor\IncusVolumeClient;
 use App\Services\Hypervisor\InstanceConfigPatchBuilder;
 use App\Services\Hypervisor\InstanceSpecBuilder;
 use App\Services\Hypervisor\OpenMetricsParser;
@@ -37,6 +39,7 @@ use App\ValueObjects\Hypervisor\OperationOutcome;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
 use App\ValueObjects\Hypervisor\ResourceUpdateResult;
+use App\ValueObjects\Hypervisor\StoragePoolResources;
 use DomainException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -1684,5 +1687,134 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         }
 
         return substr($cleaned, 0, 300);
+    }
+
+    #[Override]
+    public function getPoolResources(Host $host, string $poolName): StoragePoolResources
+    {
+        return (new IncusStorageClient)->getPoolResources($this->clientForHost($host), $poolName);
+    }
+
+    #[Override]
+    public function listCustomVolumes(Host $host, string $poolName, string $project): array
+    {
+        return (new IncusVolumeClient)->listCustomVolumes($this->clientForHost($host), $poolName, $project);
+    }
+
+    #[Override]
+    public function createCustomVolume(StorageVolume $volume, string $poolName): bool
+    {
+        $host = $this->host ?? $volume->host;
+        $response = (new IncusVolumeClient)->createCustomVolume(
+            $this->clientForHost($host),
+            $poolName,
+            $volume->incus_project,
+            $volume->incus_name,
+            $volume->content_type,
+            $volume->size_gb,
+        );
+
+        return $this->handleOperationResponse($response, 'create custom volume');
+    }
+
+    #[Override]
+    public function resizeCustomVolume(StorageVolume $volume, string $poolName, int $targetSizeGb): bool
+    {
+        $host = $this->host ?? $volume->host;
+        $response = (new IncusVolumeClient)->resizeCustomVolume(
+            $this->clientForHost($host),
+            $poolName,
+            $volume->incus_project,
+            $volume->incus_name,
+            $targetSizeGb,
+        );
+
+        return $this->handleOperationResponse($response, 'resize custom volume');
+    }
+
+    #[Override]
+    public function deleteCustomVolume(StorageVolume $volume, string $poolName): bool
+    {
+        $host = $this->host ?? $volume->host;
+        $response = (new IncusVolumeClient)->deleteCustomVolume(
+            $this->clientForHost($host),
+            $poolName,
+            $volume->incus_project,
+            $volume->incus_name,
+        );
+
+        if ($response->status() === 404 && (new HypervisorDeletionClassifier)->isNotFoundResponse($response)) {
+            return true;
+        }
+
+        return $this->handleOperationResponse($response, 'delete custom volume');
+    }
+
+    #[Override]
+    public function attachCustomVolume(
+        VirtualMachine $vm,
+        StorageVolume $volume,
+        string $poolName,
+        string $deviceName,
+        ?string $mountPath,
+        bool $readonly,
+    ): bool {
+        $host = $this->host ?? $vm->host;
+        if ($host === null) {
+            throw new RuntimeException('No host assigned to attach custom volume.');
+        }
+
+        $response = (new IncusVolumeClient)->attachVolumeDevice(
+            $this->clientForHost($host),
+            $vm->incus_project,
+            $vm->name,
+            $deviceName,
+            $poolName,
+            $volume->incus_name,
+            $mountPath,
+            $readonly,
+        );
+
+        return $this->handleOperationResponse($response, 'attach custom volume');
+    }
+
+    #[Override]
+    public function detachCustomVolume(VirtualMachine $vm, string $deviceName): bool
+    {
+        $host = $this->host ?? $vm->host;
+        if ($host === null) {
+            throw new RuntimeException('No host assigned to detach custom volume.');
+        }
+
+        $response = (new IncusVolumeClient)->detachVolumeDevice(
+            $this->clientForHost($host),
+            $vm->incus_project,
+            $vm->name,
+            $deviceName,
+        );
+
+        return $this->handleOperationResponse($response, 'detach custom volume');
+    }
+
+    #[Override]
+    public function reconcileInstanceStorageDevices(
+        VirtualMachine $vm,
+        array $desiredVolumeDevices,
+        ?int $rootSizeGb = null,
+    ): bool {
+        $host = $this->host ?? $vm->host;
+        if ($host === null) {
+            throw new RuntimeException('No host assigned to reconcile instance storage devices.');
+        }
+
+        $response = (new IncusVolumeClient)->reconcileInstanceDevices(
+            $this->clientForHost($host),
+            $vm->incus_project,
+            $vm->name,
+            $desiredVolumeDevices,
+            $rootSizeGb,
+        );
+
+        return $this->handleOperationResponse($response, 'reconcile instance storage devices');
     }
 }

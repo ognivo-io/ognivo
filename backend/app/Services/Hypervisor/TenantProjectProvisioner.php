@@ -61,8 +61,8 @@ class TenantProjectProvisioner
             $limits['limits.memory'] = sprintf('%dMiB', $quota->max_ram_mb);
         }
 
-        if ($quota->max_storage_gb !== -1) {
-            $limits['limits.disk'] = sprintf('%dGiB', $quota->max_storage_gb);
+        if ($quota->max_storage_gb !== -1 && $quota->max_volume_storage_gb !== -1) {
+            $limits['limits.disk'] = sprintf('%dGiB', $quota->max_storage_gb + max(0, $quota->max_volume_storage_gb));
         }
 
         return $limits;

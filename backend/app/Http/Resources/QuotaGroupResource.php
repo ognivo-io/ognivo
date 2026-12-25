@@ -35,6 +35,8 @@ final class QuotaGroupResource extends JsonResource
             'max_cpu_cores' => $group->max_cpu_cores,
             'max_ram_mb' => $group->max_ram_mb,
             'max_storage_gb' => $group->max_storage_gb,
+            'max_volumes' => $group->max_volumes,
+            'max_volume_storage_gb' => $group->max_volume_storage_gb,
             'max_ips' => $group->max_ips,
             'max_snapshots' => $group->max_snapshots,
             'users_count' => $this->whenCounted('users'),

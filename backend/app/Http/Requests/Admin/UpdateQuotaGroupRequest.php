@@ -35,6 +35,8 @@ final class UpdateQuotaGroupRequest extends FormRequest
             'max_cpu_cores' => ['required', 'integer', 'min:-1'],
             'max_ram_mb' => ['required', 'integer', 'min:-1'],
             'max_storage_gb' => ['required', 'integer', 'min:-1'],
+            'max_volumes' => ['sometimes', 'nullable', 'integer', 'min:-1'],
+            'max_volume_storage_gb' => ['sometimes', 'nullable', 'integer', 'min:-1'],
             'max_ips' => ['required', 'integer', 'min:-1'],
             'max_snapshots' => ['nullable', 'integer', 'min:-1'],
         ];

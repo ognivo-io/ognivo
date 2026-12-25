@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\DTO\Quota;
 
 use App\Support\Cast;
+use App\Support\Unchanged;
 
 /**
  * Immutable Data Transfer Object for updating an existing Quota Group.
@@ -21,6 +22,8 @@ final readonly class UpdateQuotaGroupDTO
         public ?string $description = null,
         public bool $isDefault = false,
         public ?int $maxSnapshots = null,
+        public int|Unchanged $maxVolumes = Unchanged::Value,
+        public int|Unchanged $maxVolumeStorageGb = Unchanged::Value,
     ) {}
 
     /**
@@ -38,6 +41,12 @@ final readonly class UpdateQuotaGroupDTO
             description: Cast::stringOrNull($data['description'] ?? null),
             isDefault: Cast::bool($data['is_default'] ?? false),
             maxSnapshots: Cast::intOrNull($data['max_snapshots'] ?? null),
+            maxVolumes: array_key_exists('max_volumes', $data) && $data['max_volumes'] !== null
+                ? Cast::int($data['max_volumes'], 0)
+                : Unchanged::Value,
+            maxVolumeStorageGb: array_key_exists('max_volume_storage_gb', $data) && $data['max_volume_storage_gb'] !== null
+                ? Cast::int($data['max_volume_storage_gb'], 0)
+                : Unchanged::Value,
         );
     }
 }

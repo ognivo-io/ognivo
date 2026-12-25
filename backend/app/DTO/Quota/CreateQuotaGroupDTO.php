@@ -21,6 +21,8 @@ final readonly class CreateQuotaGroupDTO
         public ?string $description = null,
         public bool $isDefault = false,
         public int $maxSnapshots = 3,
+        public int $maxVolumes = 0,
+        public int $maxVolumeStorageGb = 0,
     ) {}
 
     /**
@@ -40,6 +42,12 @@ final readonly class CreateQuotaGroupDTO
             maxSnapshots: array_key_exists('max_snapshots', $data) && $data['max_snapshots'] !== null
                 ? Cast::int($data['max_snapshots'], 3)
                 : 3,
+            maxVolumes: array_key_exists('max_volumes', $data) && $data['max_volumes'] !== null
+                ? Cast::int($data['max_volumes'], 0)
+                : 0,
+            maxVolumeStorageGb: array_key_exists('max_volume_storage_gb', $data) && $data['max_volume_storage_gb'] !== null
+                ? Cast::int($data['max_volume_storage_gb'], 0)
+                : 0,
         );
     }
 }
