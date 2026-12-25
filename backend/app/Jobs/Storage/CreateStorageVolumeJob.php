@@ -8,6 +8,7 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Enums\QueueName;
 use App\Events\Storage\VolumeCreated;
 use App\Events\StorageVolumeStatusUpdated;
 use App\Exceptions\DriverUnavailableException;
@@ -44,7 +45,9 @@ final class CreateStorageVolumeJob implements ShouldQueue
     public function __construct(
         public readonly int $volumeId,
         public readonly ?int $attachmentId = null,
-    ) {}
+    ) {
+        $this->onQueue(QueueName::Heavy);
+    }
 
     /**
      * @return list<object>

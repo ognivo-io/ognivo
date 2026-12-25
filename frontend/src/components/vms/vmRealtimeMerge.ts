@@ -5,6 +5,7 @@ import type {
   VmNetworkPrimary,
   VmNetworkStatus,
 } from "../../lib/api/types.ts";
+import { mergePaginatedListUpdate } from "../../lib/realtime/mergePaginatedListUpdate.ts";
 
 export type VmRealtimeUpdate = Partial<VirtualMachine> & {
   id: number;
@@ -224,23 +225,11 @@ export function mergeVmListUpdate(
   updatedVm: VmRealtimeUpdate,
   options: { page: number; perPage: number }
 ): VirtualMachine[] {
-  const index = prev.findIndex((v) => v.id === updatedVm.id);
-  if (index !== -1) {
-    if (updatedVm.status?.toLowerCase() === "deleted") {
-      return prev.filter((v) => v.id !== updatedVm.id);
-    }
-    const next = [...prev];
-    next[index] = mergeVmUpdateRecord(next[index], updatedVm);
-    return next;
-  }
-
-  if (
-    !updatedVm.is_delta &&
-    options.page === 1 &&
-    updatedVm.status?.toLowerCase() !== "deleted"
-  ) {
-    return [updatedVm as VirtualMachine, ...prev.slice(0, options.perPage - 1)];
-  }
-
-  return prev;
+  return mergePaginatedListUpdate(prev, updatedVm, {
+    page: options.page,
+    perPage: options.perPage,
+    isDeleted: (update) => update.status?.toLowerCase() === "deleted",
+    mergeRecord: mergeVmUpdateRecord,
+    canPrepend: (update) => !update.is_delta,
+  });
 }

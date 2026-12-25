@@ -7,6 +7,11 @@ import {
   disconnectEcho,
   onEchoConnectionStateChange,
 } from "@/lib/echo";
+import { clearAllCachedFetchEntries } from "@/lib/hooks/useCachedFetch";
+import {
+  notifyVolumeRealtimeUpdate,
+  type StorageVolumeRealtimeUpdate,
+} from "@/components/storage/volumeRealtimeMerge";
 
 export interface UseDashboardRealtimeParams {
   user: User | null;
@@ -170,7 +175,13 @@ export function useDashboardRealtime({
       }
     };
 
-    const handleVolumeUpdate = () => {
+    const handleVolumeUpdate = (event?: {
+      volume?: StorageVolumeRealtimeUpdate;
+    }) => {
+      clearAllCachedFetchEntries("volumes:");
+      if (event?.volume) {
+        notifyVolumeRealtimeUpdate(event.volume);
+      }
       scheduleDebouncedQuotaRefresh();
     };
 
