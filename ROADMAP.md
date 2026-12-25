@@ -9,11 +9,14 @@ Development priorities may change based on technical requirements, community fee
 
 ## Current Priorities
 
+### Installation & Onboarding
+
+- **One-Command Installer (`install.sh`):** Provide a `curl`-installable deployment script with prerequisite validation, secure secret generation, `.env.production` scaffolding, TLS/domain configuration, initial administrator account creation, and guided Docker Compose startup.
+- **First-Run Setup Wizard:** Introduce a browser-based initial setup wizard on fresh installations to configure core panel settings (SMTP, security defaults), onboard and verify the first Incus compute node, and guide initial image catalog and IP pool setup.
+
 ### Storage & Backups
 
 - **Expanded Backup Targets:** Extend the existing `BackupTargetInterface` with additional backup destinations and storage backends, enabling remote and off-site backups, configurable retention policies, and more flexible backup strategies.
-
-*(Per-node storage pool discovery and placement, attachable custom storage volumes, and snapshot storage safeguards are implemented on the current alpha branch; see `docs/features/storage.md` and `docs/features/snapshots.md`.)*
 
 ### Compute & GPU Management
 
@@ -43,9 +46,9 @@ Expand IPv6 capabilities to support more flexible and modern network configurati
 
 ### Resource Management
 
-- Improve resource capacity tracking and visibility across compute nodes.
-- Enhance resource allocation and scheduling.
-- Improve operational visibility and monitoring for administrators.
+- **Shared-Backing Capacity Deduplication:** Optional capacity grouping for multiple Incus storage pools backed by the same physical filesystem, zpool, or volume group to prevent double-counted free space.
+- **Storage Classes & Advanced Scheduling:** Optional storage pool tiers (`storage_class`) mapped to VPS plans, along with richer cross-node placement and scheduling policies.
+- **Cluster-Wide Operational Visibility:** Aggregated node health summaries and proactive operational alerting for administrators.
 
 ## Under Consideration
 
@@ -54,6 +57,7 @@ The following items are not currently scheduled, but are desirable candidates fo
 - **Instance QoS & I/O Telemetry:** Agentless, Incus-native disk IOPS/bandwidth limits and workload prioritization where supported by the instance type and storage backend, along with corresponding I/O telemetry visibility.
 - **System Notifications:** Built-in system and operational notifications for administrators and tenants (such as host/drift alerts, quota warnings, maintenance notices, and workload events), with optional multi-channel delivery through `NotificationChannelInterface`.
 - **Incus 7.0 LTS Capabilities:** Progressive, per-node adoption of Incus 7.0 LTS features while keeping Incus 6.0 LTS as the baseline supported version—gated through server version and authenticated API-extension detection.
+- **Custom Volume Snapshots & Migration:** Add snapshot, clone, and cross-pool/cross-node migration workflows for attachable custom storage volumes (complementing existing [storage pools, custom volumes](docs/features/storage.md), and [instance snapshot safeguards](docs/features/snapshots.md)).
 
 ## Roadmap Policy
 
