@@ -1,15 +1,56 @@
 'use strict';
 
-const { test, before, after } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
-const { WebSocket } = require('ws');
-const { server, redis, redeemTicket, extractTicket, TICKET_REGEX, normalizeOrigin, parseAllowedOrigins, isOriginAllowed, hasValidSessionExpiry, PinnedHttpsAgent, handleIncusSession, handleFakeSession, touchRedisSession, isFakeDriverAllowed, encryptTicketPayload, decryptTicketPayload } = require('../server.js');
 const https = require('https');
 const crypto = require('crypto');
-const { execSync, spawnSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const { WebSocketServer } = require('ws');
+const net = require('net');
+const EventEmitter = require('events');
+const { execSync, spawnSync } = require('child_process');
+const { WebSocket, WebSocketServer } = require('ws');
+const {
+  server,
+  redis,
+  activeSessions,
+  gracefulShutdown,
+  redeemTicket,
+  extractTicket,
+  TICKET_REGEX,
+  normalizeOrigin,
+  parseAllowedOrigins,
+  isOriginAllowed,
+  hasValidSessionExpiry,
+  PinnedHttpsAgent,
+  handleIncusSession,
+  handleFakeSession,
+  touchRedisSession,
+  isFakeDriverAllowed,
+  decryptTicketPayload,
+} = require('../server.js');
+const { resolveTicketKeys } = require('../src/security.js');
+
+function encryptTicketPayload(payload, ticket) {
+  const keys = resolveTicketKeys();
+  if (keys.length === 0) {
+    throw new Error('APP_KEY is not configured for ticket encryption');
+  }
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', keys[0], iv, { authTagLength: 16 });
+  cipher.setAAD(Buffer.from(String(ticket), 'utf8'));
+  const ct = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return JSON.stringify({
+    v: 1,
+    alg: 'AES-256-GCM',
+    iv: iv.toString('base64'),
+    tag: tag.toString('base64'),
+    ct: ct.toString('base64'),
+  });
+}
 
 test('TICKET_REGEX strictly enforces safe alphanumeric/dash format and prevents glob patterns', () => {
   assert.strictEqual(TICKET_REGEX.test('*'), false);
@@ -129,10 +170,6 @@ test('WebSocket handshake rejected with 403 when ticket does not exist in Redis'
 });
 
 function createTestTlsServer(serverOptions = {}) {
-  const os = require('os');
-  const path = require('path');
-  const fs = require('fs');
-
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-test-'));
   const keyPath = path.join(tmpDir, 'key.pem');
   const certPath = path.join(tmpDir, 'cert.pem');
@@ -278,7 +315,6 @@ test('handleIncusSession does not leak expected or actual pin hashes to client W
     await new Promise((resolve) => fixture.tlsServer.listen(0, '127.0.0.1', resolve));
     const tlsPort = fixture.tlsServer.address().port;
 
-    const EventEmitter = require('events');
     const sentMessages = [];
     const mockClientWs = new EventEmitter();
     mockClientWs.readyState = WebSocket.OPEN;
@@ -313,10 +349,6 @@ test('handleIncusSession does not leak expected or actual pin hashes to client W
 });
 
 test('handleIncusSession presents client_certificate and client_private_key from payload during TLS handshake', async () => {
-  const path = require('path');
-  const fs = require('fs');
-  const EventEmitter = require('events');
-
   const fixture = createTestTlsServer({ requestCert: true, rejectUnauthorized: false });
   try {
     await new Promise((resolve) => fixture.tlsServer.listen(0, '127.0.0.1', resolve));
@@ -365,7 +397,6 @@ test('handleIncusSession presents client_certificate and client_private_key from
 });
 
 test('handleIncusSession connects to control_path, sends initial resize, and forwards client resize commands', async () => {
-  const EventEmitter = require('events');
   const fixture = createTestTlsServer();
   try {
     await new Promise((resolve) => fixture.tlsServer.listen(0, '127.0.0.1', resolve));
@@ -489,7 +520,6 @@ test('handleIncusSession connects to control_path, sends initial resize, and for
 });
 
 test('handleIncusSession buffers client messages until upstream is ready', async () => {
-  const EventEmitter = require('events');
   const fixture = createTestTlsServer();
   try {
     await new Promise((resolve) => fixture.tlsServer.listen(0, '127.0.0.1', resolve));
@@ -538,7 +568,6 @@ test('handleIncusSession buffers client messages until upstream is ready', async
 });
 
 test('handleIncusSession forwards client input to incusWs as binary frames', async () => {
-  const EventEmitter = require('events');
   const fixture = createTestTlsServer();
   try {
     await new Promise((resolve) => fixture.tlsServer.listen(0, '127.0.0.1', resolve));
@@ -675,7 +704,6 @@ test('WebSocket handshake extracts ticket from Sec-WebSocket-Protocol header', a
 });
 
 test('Client disconnect on an exec session sends SIGHUP and SIGTERM, closes upstream sockets, and sends DELETE operation', async () => {
-  const EventEmitter = require('events');
   const fixture = createTestTlsServer();
   try {
     await new Promise((resolve) => fixture.tlsServer.listen(0, '127.0.0.1', resolve));
@@ -788,7 +816,6 @@ test('Client disconnect on an exec session sends SIGHUP and SIGTERM, closes upst
 });
 
 test('Idle timeout closes the session and cleans up upstream connections after inactivity', async () => {
-  const EventEmitter = require('events');
   const fixture = createTestTlsServer();
   try {
     await new Promise((resolve) => fixture.tlsServer.listen(0, '127.0.0.1', resolve));
@@ -895,7 +922,6 @@ test('Idle timeout closes the session and cleans up upstream connections after i
 });
 
 test('Oversized message exceeding max_message_bytes is rejected and closes client connection with 1009', async () => {
-  const EventEmitter = require('events');
   const fixture = createTestTlsServer();
   try {
     await new Promise((resolve) => fixture.tlsServer.listen(0, '127.0.0.1', resolve));
@@ -950,7 +976,6 @@ test('Oversized message exceeding max_message_bytes is rejected and closes clien
 });
 
 test('handleFakeSession differentiates exec shell vs console login prompt', async () => {
-  const EventEmitter = require('events');
 
   // 1. Exec session
   const execClient = new EventEmitter();
@@ -1138,7 +1163,6 @@ test('touchRedisSession falls back to hget/hset/expire when redis.eval fails and
 });
 
 test('handleFakeSession marks session redeemed on open and throttles last_activity_at refreshes', async () => {
-  const EventEmitter = require('events');
   const vmKey = 'console:vm_sessions:91';
   const sid = 'sess-fake-throttle-1';
   const vmHash = new Map([
@@ -1224,7 +1248,6 @@ test('handleFakeSession marks session redeemed on open and throttles last_activi
 });
 
 test('handleIncusSession marks session redeemed on open, throttles activity refreshes, and stops after teardown', async () => {
-  const EventEmitter = require('events');
   const fixture = createTestTlsServer();
   const vmKey = 'console:vm_sessions:92';
   const sid = 'sess-incus-throttle-1';
@@ -2050,7 +2073,6 @@ test('Open fake session connection is closed with code 1008 when session_expires
 });
 
 test('handleIncusSession closes clientWs with 1008, closes upstream sockets, and cleans Redis when session_expires_at is reached', async () => {
-  const EventEmitter = require('events');
   const fixture = createTestTlsServer();
   const hdelCalls = [];
   const restoreRedis = stubRedis({
@@ -2105,6 +2127,187 @@ test('handleIncusSession closes clientWs with 1008, closes upstream sockets, and
   } finally {
     restoreRedis();
     fixture.cleanup();
+  }
+});
+
+test('resolveTicketKeys caches derived keys and invalidates when APP_KEY changes', () => {
+  const prevAppKey = process.env.APP_KEY;
+  const prevPreviousKeys = process.env.APP_PREVIOUS_KEYS;
+  try {
+    process.env.APP_KEY = 'base64:' + crypto.randomBytes(32).toString('base64');
+    process.env.APP_PREVIOUS_KEYS = '';
+    const first = resolveTicketKeys();
+    const second = resolveTicketKeys();
+    assert.strictEqual(first, second, 'Repeated calls with identical env must return cached array');
+
+    process.env.APP_KEY = 'base64:' + crypto.randomBytes(32).toString('base64');
+    const third = resolveTicketKeys();
+    assert.notStrictEqual(first, third, 'Changing APP_KEY must invalidate cached keys');
+  } finally {
+    if (prevAppKey === undefined) delete process.env.APP_KEY;
+    else process.env.APP_KEY = prevAppKey;
+    if (prevPreviousKeys === undefined) delete process.env.APP_PREVIOUS_KEYS;
+    else process.env.APP_PREVIOUS_KEYS = prevPreviousKeys;
+  }
+});
+
+test('handleIncusSession enforces pendingClientMessages cap and closes with 1009', async () => {
+  const stallServer = net.createServer(() => {
+    // Keep socket open without completing WebSocket handshake
+  });
+  await new Promise((resolve) => stallServer.listen(0, '127.0.0.1', resolve));
+  const stallPort = stallServer.address().port;
+
+  try {
+    const mockClientWs = new EventEmitter();
+    mockClientWs.readyState = WebSocket.OPEN;
+    mockClientWs.send = () => {};
+    const closedPromise = new Promise((resolve) => {
+      mockClientWs.close = (code, reason) => {
+        mockClientWs.readyState = WebSocket.CLOSED;
+        mockClientWs.emit('close');
+        resolve({ code, reason });
+      };
+    });
+
+    handleIncusSession(mockClientWs, {
+      host_endpoint: `http://127.0.0.1:${stallPort}`,
+      websocket_path: '/1.0/operations/op-pending/websocket',
+      max_pending_client_messages: 2,
+      max_pending_client_bytes: 100,
+      upstream_handshake_timeout_ms: 2000,
+    });
+
+    mockClientWs.emit('message', 'msg1', false);
+    mockClientWs.emit('message', 'msg2', false);
+    mockClientWs.emit('message', 'msg3', false);
+
+    const closed = await closedPromise;
+    assert.strictEqual(closed.code, 1009);
+    assert.strictEqual(closed.reason, 'Pending message buffer exceeded');
+  } finally {
+    stallServer.close();
+  }
+});
+
+test('handleIncusSession applies downstream backpressure pause/resume and hard cap 4001', async () => {
+  const fixture = createTestTlsServer();
+  try {
+    await new Promise((resolve) => fixture.tlsServer.listen(0, '127.0.0.1', resolve));
+    const tlsPort = fixture.tlsServer.address().port;
+
+    let serverDataWs = null;
+    const upstreamReady = new Promise((resolve) => {
+      fixture.testWss.once('connection', (ws) => {
+        serverDataWs = ws;
+        resolve();
+      });
+    });
+
+    const mockClientWs = new EventEmitter();
+    mockClientWs.readyState = WebSocket.OPEN;
+    mockClientWs.bufferedAmount = 0;
+    mockClientWs.send = () => {};
+    const closedPromise = new Promise((resolve) => {
+      mockClientWs.close = (code, reason) => {
+        mockClientWs.readyState = WebSocket.CLOSED;
+        mockClientWs.emit('close');
+        resolve({ code, reason });
+      };
+    });
+
+    handleIncusSession(mockClientWs, {
+      host_endpoint: `https://127.0.0.1:${tlsPort}`,
+      websocket_path: '/1.0/operations/op-bp/websocket',
+      server_public_key_pin: fixture.validPin,
+      client_buffer_high_water_bytes: 100,
+      client_buffer_max_bytes: 500,
+    });
+
+    await upstreamReady;
+
+    // Trigger hard cap (4001)
+    mockClientWs.bufferedAmount = 600;
+    serverDataWs.send('burst-output');
+
+    const closed = await closedPromise;
+    assert.strictEqual(closed.code, 4001);
+    assert.strictEqual(closed.reason, 'Client output buffer exceeded');
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('handleIncusSession fails closed on upstream handshakeTimeout', async () => {
+  const stallServer = net.createServer(() => {
+    // Never respond to HTTP upgrade
+  });
+  await new Promise((resolve) => stallServer.listen(0, '127.0.0.1', resolve));
+  const stallPort = stallServer.address().port;
+
+  try {
+    const mockClientWs = new EventEmitter();
+    mockClientWs.readyState = WebSocket.OPEN;
+    mockClientWs.send = () => {};
+    const closedPromise = new Promise((resolve) => {
+      mockClientWs.close = (code, reason) => {
+        mockClientWs.readyState = WebSocket.CLOSED;
+        mockClientWs.emit('close');
+        resolve({ code, reason });
+      };
+    });
+
+    handleIncusSession(mockClientWs, {
+      host_endpoint: `http://127.0.0.1:${stallPort}`,
+      websocket_path: '/1.0/operations/op-timeout/websocket',
+      upstream_handshake_timeout_ms: 150,
+    });
+
+    const closed = await closedPromise;
+    assert.strictEqual(closed.code, 1011);
+  } finally {
+    stallServer.close();
+  }
+});
+
+test('gracefulShutdown closes active sessions with 1001 and cleans Redis', async () => {
+  const hdelCalls = [];
+  const restoreRedis = stubRedis({
+    status: 'ready',
+    hdel: async (key, field) => {
+      hdelCalls.push({ key, field });
+      return 1;
+    },
+  });
+
+  try {
+    const mockClientWs = new EventEmitter();
+    mockClientWs.readyState = WebSocket.OPEN;
+    mockClientWs.send = () => {};
+    let closeInfo = null;
+    mockClientWs.close = (code, reason) => {
+      closeInfo = { code, reason };
+      mockClientWs.readyState = WebSocket.CLOSED;
+      mockClientWs.emit('close');
+    };
+
+    handleFakeSession(mockClientWs, {
+      host_driver: 'fake',
+      driver: 'exec',
+      instance_type: 'container',
+      virtual_machine_id: 99,
+      session_id: 'sess-shutdown-1',
+    });
+
+    assert.ok(activeSessions.size >= 1);
+
+    gracefulShutdown('SIGTERM', { exit: false });
+
+    assert.deepStrictEqual(closeInfo, { code: 1001, reason: 'Server shutting down' });
+    assert.strictEqual(activeSessions.size, 0);
+    assert.ok(hdelCalls.some((c) => c.field === 'sess-shutdown-1'));
+  } finally {
+    restoreRedis();
   }
 });
 
