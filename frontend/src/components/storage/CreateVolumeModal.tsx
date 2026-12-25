@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { X, AlertTriangle, HardDrive } from "lucide-react";
+import { X, AlertTriangle, HardDrive, FolderOpen } from "lucide-react";
 import { volumesApi, type TenantHost, type VirtualMachine } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
@@ -153,35 +153,105 @@ export function CreateVolumeModal({ isOpen, onClose, onCreated, hosts, targetVm 
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                {t("storage.volumes.field.type")}
-              </label>
-              <select
-                value={contentType}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+              {t("storage.volumes.field.type")}
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label={t("storage.volumes.field.type")}>
+              {!isContainer && (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={contentType === "block"}
+                  onClick={() => setContentType("block")}
+                  className={`cursor-pointer text-left rounded-xl border p-3 transition ${
+                    contentType === "block"
+                      ? "border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/40"
+                      : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/60 hover:border-gray-300 dark:hover:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800/60"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-gray-900 dark:text-white">
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+                          contentType === "block"
+                            ? "border-blue-600 bg-blue-600"
+                            : "border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900"
+                        }`}
+                      >
+                        {contentType === "block" && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                        )}
+                      </span>
+                      <HardDrive className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                      {t("storage.volumes.type.block")}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
+                      {t("storage.volumes.type.blockBadge")}
+                    </span>
+                  </div>
+                  <p className="pl-6 text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">
+                    {t("storage.volumes.type.blockDesc")}
+                  </p>
+                </button>
+              )}
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={contentType === "filesystem"}
                 disabled={isContainer}
-                onChange={(e) => setContentType(e.target.value as VolumeContentType)}
-                className="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white disabled:opacity-60"
+                onClick={() => setContentType("filesystem")}
+                className={`text-left rounded-xl border p-3 transition ${
+                  isContainer ? "sm:col-span-2 cursor-not-allowed opacity-80" : "cursor-pointer"
+                } ${
+                  contentType === "filesystem"
+                    ? "border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/40"
+                    : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/60 hover:border-gray-300 dark:hover:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800/60"
+                }`}
               >
-                {!isContainer && <option value="block">{t("storage.volumes.type.block")}</option>}
-                <option value="filesystem">{t("storage.volumes.type.filesystem")}</option>
-              </select>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-gray-900 dark:text-white">
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+                        contentType === "filesystem"
+                          ? "border-blue-600 bg-blue-600"
+                          : "border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900"
+                      }`}
+                    >
+                      {contentType === "filesystem" && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                      )}
+                    </span>
+                    <FolderOpen className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
+                    {t("storage.volumes.type.filesystem")}
+                  </span>
+                  <span className="shrink-0 rounded-full bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-700 dark:text-cyan-400">
+                    {t("storage.volumes.type.filesystemBadge")}
+                  </span>
+                </div>
+                <p className="pl-6 text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">
+                  {t("storage.volumes.type.filesystemDesc")}
+                </p>
+              </button>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                {t("storage.volumes.field.size")} {maxSize > 0 ? `(max ${maxSize} GiB)` : ""}
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={maxSize > 0 ? maxSize : 10000}
-                required
-                value={sizeGb}
-                onChange={(e) => setSizeGb(Number(e.target.value))}
-                className="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white"
-              />
-            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+              {t("storage.volumes.field.size")} {maxSize > 0 ? `(max ${maxSize} GiB)` : ""}
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={maxSize > 0 ? maxSize : 10000}
+              required
+              value={sizeGb}
+              onChange={(e) => setSizeGb(Number(e.target.value))}
+              className="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white"
+            />
           </div>
 
           {targetVm && contentType === "filesystem" && (

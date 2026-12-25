@@ -387,7 +387,7 @@ export function VmPlanTab({ vm, onVmUpdated }: VmTabComponentProps) {
                           <div>
                             {change.old_resources.disk_gb} &rarr;{" "}
                             <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                              {change.new_resources.disk_gb} GB
+                              {change.new_resources.disk_gb} GiB
                             </span>
                           </div>
                         </td>

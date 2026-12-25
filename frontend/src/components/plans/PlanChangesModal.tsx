@@ -573,7 +573,7 @@ export function PlanChangesModal({
           Number(diff.from)
         )} → ${formatPlanRam(Number(diff.to))}`;
       case "disk_gb":
-        return `${t("vpsPlanDiskLabel")}: ${diff.from} GB → ${diff.to} GB`;
+        return `${t("vpsPlanDiskLabel")}: ${diff.from} GiB → ${diff.to} GiB`;
       case "instance_type":
         return `${t("vpsPlanFieldInstanceType")}: ${formatInstanceTypeLabel(
           String(diff.from)
@@ -1249,9 +1249,9 @@ export function PlanChangesModal({
                                 </span>
                               </div>
                               <div>
-                                {change.old_resources.disk_gb} GB &rarr;{" "}
+                                {change.old_resources.disk_gb} GiB &rarr;{" "}
                                 <span className="font-semibold text-gray-900 dark:text-gray-100">
-                                  {change.new_resources.disk_gb} GB
+                                  {change.new_resources.disk_gb} GiB
                                 </span>
                               </div>
                             </td>
@@ -1513,11 +1513,11 @@ export function PlanChangesModal({
                 <div className="text-gray-600 dark:text-gray-300">
                   {resolveTarget.old_resources.cpu_cores} vCPU /{" "}
                   {formatPlanRam(resolveTarget.old_resources.ram_mb)} /{" "}
-                  {resolveTarget.old_resources.disk_gb} GB &rarr;{" "}
+                  {resolveTarget.old_resources.disk_gb} GiB &rarr;{" "}
                   <span className="font-semibold text-gray-900 dark:text-gray-100">
                     {resolveTarget.new_resources.cpu_cores} vCPU /{" "}
                     {formatPlanRam(resolveTarget.new_resources.ram_mb)} /{" "}
-                    {resolveTarget.new_resources.disk_gb} GB
+                    {resolveTarget.new_resources.disk_gb} GiB
                   </span>
                 </div>
                 {(resolveTarget.error_message || resolveTarget.error_code) && (

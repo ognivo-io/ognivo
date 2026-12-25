@@ -87,7 +87,7 @@ export function formatHeldVolumeSummary(volume: {
   content_type: string;
   size_gb: number;
 }): string {
-  return `${volume.label} · ${volume.size_gb} GB ${volume.content_type}`;
+  return `${volume.label} · ${volume.size_gb} GiB ${volume.content_type}`;
 }
 
 export function formatHeldResourcesSummary(vm: {
@@ -97,8 +97,8 @@ export function formatHeldResourcesSummary(vm: {
   ipv4_address: string | null;
   ipv6_address: string | null;
 }): string {
-  const ramGb = vm.ram_mb >= 1024 ? `${(vm.ram_mb / 1024).toFixed(vm.ram_mb % 1024 === 0 ? 0 : 1)} GB` : `${vm.ram_mb} MB`;
-  const parts = [`${vm.cpu_cores} vCPU`, `${ramGb} RAM`, `${vm.disk_gb} GB Disk`];
+  const ramGb = vm.ram_mb >= 1024 ? `${(vm.ram_mb / 1024).toFixed(vm.ram_mb % 1024 === 0 ? 0 : 1)} GiB` : `${vm.ram_mb} MiB`;
+  const parts = [`${vm.cpu_cores} vCPU`, `${ramGb} RAM`, `${vm.disk_gb} GiB Disk`];
   if (vm.ipv4_address) parts.push(vm.ipv4_address);
   if (vm.ipv6_address) parts.push(vm.ipv6_address);
   return parts.join(" · ");

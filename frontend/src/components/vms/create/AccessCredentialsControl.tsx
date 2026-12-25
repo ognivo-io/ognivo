@@ -143,32 +143,50 @@ export function AccessCredentialsControl({
         <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
           {t("accessLoginMethodLabel")}
         </label>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div
+          className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+          role="radiogroup"
+          aria-label={t("accessLoginMethodLabel")}
+        >
           <button
             type="button"
+            role="radio"
+            aria-checked={effectiveAccessMethod === "password"}
             data-testid={`${testIdPrefix}-access-method-password`}
-            aria-pressed={effectiveAccessMethod === "password"}
             onClick={() => onSelectAccessMethod("password")}
-            className={`p-3 rounded-xl border text-left transition ${
+            className={`cursor-pointer p-3 rounded-xl border text-left transition ${
               effectiveAccessMethod === "password"
-                ? "bg-blue-50 dark:bg-blue-600/15 border-blue-500 text-gray-900 dark:text-white"
-                : "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-gray-300 dark:hover:border-gray-700"
+                ? "border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/40 text-gray-900 dark:text-white"
+                : "bg-white dark:bg-gray-900/60 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:border-gray-300 dark:hover:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800/60"
             }`}
           >
-            <div className="flex items-center space-x-1.5 text-xs font-semibold">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <span
+                aria-hidden="true"
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+                  effectiveAccessMethod === "password"
+                    ? "border-blue-600 bg-blue-600"
+                    : "border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900"
+                }`}
+              >
+                {effectiveAccessMethod === "password" && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                )}
+              </span>
               <Lock className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
               <span>{t("accessMethodPasswordTitle")}</span>
             </div>
-            <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-snug">
+            <div className="pl-6 text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-snug">
               {t("accessMethodPasswordDesc")}
             </div>
           </button>
 
           <button
             type="button"
+            role="radio"
+            aria-checked={effectiveAccessMethod === "ssh"}
             data-testid={`${testIdPrefix}-access-method-ssh`}
             disabled={isSshServerAbsent}
-            aria-pressed={effectiveAccessMethod === "ssh"}
             title={
               isSshServerAbsent ? t("accessMethodSshDisabledHint") : undefined
             }
@@ -177,15 +195,29 @@ export function AccessCredentialsControl({
               isSshServerAbsent
                 ? "opacity-50 cursor-not-allowed bg-gray-100 dark:bg-gray-900/40 border-gray-200 dark:border-gray-800 text-gray-500 dark:text-gray-500"
                 : effectiveAccessMethod === "ssh"
-                  ? "bg-blue-50 dark:bg-blue-600/15 border-blue-500 text-gray-900 dark:text-white"
-                  : "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-gray-300 dark:hover:border-gray-700"
+                  ? "cursor-pointer border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/40 text-gray-900 dark:text-white"
+                  : "cursor-pointer bg-white dark:bg-gray-900/60 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:border-gray-300 dark:hover:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800/60"
             }`}
           >
-            <div className="flex items-center space-x-1.5 text-xs font-semibold">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <span
+                aria-hidden="true"
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+                  isSshServerAbsent
+                    ? "border-gray-300 dark:border-gray-700 bg-gray-200 dark:bg-gray-800"
+                    : effectiveAccessMethod === "ssh"
+                      ? "border-blue-600 bg-blue-600"
+                      : "border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900"
+                }`}
+              >
+                {!isSshServerAbsent && effectiveAccessMethod === "ssh" && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                )}
+              </span>
               <KeyRound className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
               <span>{t("accessMethodSshTitle")}</span>
             </div>
-            <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-snug">
+            <div className="pl-6 text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-snug">
               {isSshServerAbsent
                 ? t("accessMethodSshDisabledHint")
                 : t("accessMethodSshDesc")}

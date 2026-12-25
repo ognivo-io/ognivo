@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { X } from "lucide-react";
+import { X, Info } from "lucide-react";
 import { volumesApi, type StorageVolume, type VirtualMachine } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
@@ -110,6 +110,16 @@ export function AttachVolumeModal({ volume, vms, onClose, onAttached }: AttachVo
                 onChange={(e) => setMountPath(e.target.value)}
                 className="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white"
               />
+            </div>
+          )}
+
+          {volume.content_type === "block" && (
+            <div className="flex items-start gap-2 rounded-xl border border-blue-500/25 bg-blue-500/10 px-3 py-2.5 text-xs text-blue-900 dark:text-blue-200">
+              <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600 dark:text-blue-400" />
+              <div>
+                <div className="font-semibold mb-0.5">{t("storage.volumes.attach.blockHintTitle")}</div>
+                <p className="text-[11px] leading-relaxed opacity-90">{t("storage.volumes.attach.blockHintBody")}</p>
+              </div>
             </div>
           )}
 

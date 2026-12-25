@@ -238,7 +238,7 @@ describe("CreateVm Helpers, Visibility Rules, Summary Builders & Cloud-Init Gati
           ramMb: 4096,
           passwordMode: "generate",
         }),
-        "debian/13 · 2 vCPU · 4 GB · generated password"
+        "debian/13 · 2 vCPU · 4 GiB · generated password"
       );
       assert.equal(
         buildFooterSummary({
@@ -247,7 +247,7 @@ describe("CreateVm Helpers, Visibility Rules, Summary Builders & Cloud-Init Gati
           ramMb: 512,
           passwordMode: "none",
         }),
-        "alpine/3.20 · 1 vCPU · 512 MB · SSH key only"
+        "alpine/3.20 · 1 vCPU · 512 MiB · SSH key only"
       );
       assert.equal(
         buildFooterSummary({

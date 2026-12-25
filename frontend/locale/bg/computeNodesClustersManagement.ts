@@ -38,7 +38,7 @@ export default {
   diskOvercommit: "Сторидж Overcommit (1.0x – 4.0x)",
   nodeTotalVcpus: "Общо vCPU",
   nodeTotalVcpusHint: "Съответства на логическите нишки на хоста (напр. nproc / Hyper-Threading нишки), а не само на физическите ядра.",
-  nodeTotalRamGb: "RAM (GB)",
+  nodeTotalRamGb: "RAM (GiB)",
   nodeReserveTooltip: ":total общо − :reserved резервирано за host OS",
   wizardStepNode: "Възел",
   wizardStepIpPools: "IP пулове",

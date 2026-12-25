@@ -26,6 +26,19 @@
     --muted: #1f2937;
     --muted-foreground: #9ca3af;
   }
+
+  /* Restore pointer cursor on interactive controls under Tailwind CSS v4 */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="radio"]:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [role="radio"]:disabled {
+    cursor: not-allowed;
+  }
 }
 
 body {

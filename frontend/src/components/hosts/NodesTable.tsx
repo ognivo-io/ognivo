@@ -482,7 +482,7 @@ export function NodesTable({
                           <div>
                             <span className="text-[10px] text-gray-400 block">Storage</span>
                             <span className="font-mono font-semibold text-gray-900 dark:text-white">
-                              {committedDisk} / {host.capacity?.disk?.total ?? 0} GB
+                              {committedDisk} / {host.capacity?.disk?.total ?? 0} GiB
                             </span>
                           </div>
                         </div>

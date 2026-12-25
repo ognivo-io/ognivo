@@ -60,7 +60,7 @@ export function shouldShowAdvancedSection(
 }
 
 /**
- * Returns true if the host has no known max_instance limits or can fit minimum instance requirements (1 vCPU, 1024 MB RAM, 5 GB Disk).
+ * Returns true if the host has no known max_instance limits or can fit minimum instance requirements (1 vCPU, 1024 MiB RAM, 5 GiB Disk).
  */
 export function hostFitsMinimum(host: HostNode): boolean {
   if (host.max_instance === undefined) return true;
@@ -423,13 +423,13 @@ export function buildAdvancedSummary(
 
 function formatRamSummary(ramMb: number): string {
   if (ramMb < 1024) {
-    return `${ramMb} MB`;
+    return `${ramMb} MiB`;
   }
-  const gb = ramMb / 1024;
-  const gbText = Number.isInteger(gb)
-    ? String(gb)
-    : gb.toFixed(2).replace(/\.?0+$/, "");
-  return `${gbText} GB`;
+  const gib = ramMb / 1024;
+  const gibText = Number.isInteger(gib)
+    ? String(gib)
+    : gib.toFixed(2).replace(/\.?0+$/, "");
+  return `${gibText} GiB`;
 }
 
 export interface FooterSummaryLabels {

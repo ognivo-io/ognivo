@@ -640,7 +640,7 @@ export const VmTableRow = React.memo(function VmTableRow({
           </div>
           <div className="flex items-center space-x-1" title="Disk">
             <HardDrive className="w-3.5 h-3.5 text-amber-500" />
-            <span>{vm.disk_gb} GB</span>
+            <span>{vm.disk_gb} GiB</span>
           </div>
         </div>
       </td>
