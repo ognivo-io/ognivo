@@ -24,6 +24,7 @@ export function getDriftSeverity(kind: string): DriftSeverityLevel {
       return "critical";
     case "resource_mismatch":
     case "missing_on_host":
+    case "pool_mismatch":
       return "warning";
     case "state_mismatch":
       return "info";

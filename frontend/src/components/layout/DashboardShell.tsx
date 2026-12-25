@@ -147,6 +147,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           users: adminStats?.total_users ?? usersMeta.total,
           quotaGroups: quotaGroups.length,
           nodes: hosts.length,
+          pendingStoragePools: hosts.reduce(
+            (sum, host) => sum + (host.pending_storage_pools_count ?? 0),
+            0
+          ),
           drifts: driftBadge.count,
           criticalDrifts: driftBadge.critical_count,
         }}

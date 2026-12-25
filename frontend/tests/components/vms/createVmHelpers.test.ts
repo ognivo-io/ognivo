@@ -152,7 +152,6 @@ describe("CreateVm Helpers, Visibility Rules, Summary Builders & Cloud-Init Gati
       is_active: true,
       total_cpu_cores: 8,
       total_ram_mb: 16384,
-      total_storage_gb: 200,
       ip_families_available: [4],
     };
     const dualStackHost: HostNode = {

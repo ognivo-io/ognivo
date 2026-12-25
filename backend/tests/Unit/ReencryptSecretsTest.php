@@ -55,6 +55,7 @@ final class ReencryptSecretsTest extends TestCase
             'token' => $expectedToken,
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($host);
 
         $expectedPrivateKey = "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEI...TEST...KEY\n-----END EC PRIVATE KEY-----";
         $cert = PanelCertificate::create([

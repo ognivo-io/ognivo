@@ -68,6 +68,7 @@ final class QuotaFilterTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->hostA->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->hostA->id),
             'name' => 'vm-prod-web',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -82,6 +83,7 @@ final class QuotaFilterTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->hostB->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->hostB->id),
             'name' => 'vm-dev-db',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',

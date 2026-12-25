@@ -48,6 +48,7 @@ function createMigrationFixtures(): array
     $vmId = DB::table('virtual_machines')->insertGetId([
         'user_id' => $userId,
         'host_id' => $hostId,
+        'host_storage_pool_id' => ensureDefaultPoolId($hostId),
         'name' => 'mig-vm-'.uniqid('', true),
         'incus_project' => 'default',
         'instance_type' => 'virtual-machine',

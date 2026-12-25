@@ -103,6 +103,7 @@ export interface HostMetricsHealth {
 
 export interface HostNode extends TenantHost {
   endpoint_url?: string;
+  server_version?: string | null;
   server_fingerprint?: string | null;
   status?: HostState;
   needs_retrust?: boolean;
@@ -112,10 +113,10 @@ export interface HostNode extends TenantHost {
   token?: string | null;
   total_cpu_cores: number;
   total_ram_mb: number;
-  total_storage_gb: number;
   cpu_overcommit?: number;
   ram_overcommit?: number;
-  disk_overcommit?: number;
+  storage_pools_count?: number;
+  pending_storage_pools_count?: number;
   capacity_source?: "discovered" | "manual" | "unknown" | string;
   capacity_synced_at?: string | null;
   capacity?: HostCapacityDetails;

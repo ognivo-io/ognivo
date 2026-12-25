@@ -47,7 +47,7 @@ final class ProvisioningLifecycleTest extends TestCase
         $this->driver = new FakeHypervisorDriver;
         HypervisorManager::fake($this->driver);
 
-        $this->host = Host::create([
+        $this->host = Host::factory()->create([
             'name' => 'compute-test-node',
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'fake',
@@ -55,7 +55,6 @@ final class ProvisioningLifecycleTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);

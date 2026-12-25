@@ -49,10 +49,10 @@ test('provisioning acquires user quota lock and executes FOR UPDATE locks in can
         'is_active' => true,
         'total_cpu_cores' => 16,
         'total_ram_mb' => 32768,
-        'total_storage_gb' => 500,
         'capacity_source' => CapacitySource::Discovered,
         'capacity_synced_at' => now(),
     ]);
+    ensureDefaultPoolId($host);
 
     IpPool::create([
         'host_id' => $host->id,

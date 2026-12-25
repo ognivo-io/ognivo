@@ -10,6 +10,8 @@ use App\Enums\Hypervisor\OperationState;
 use App\Enums\Hypervisor\ResourceKind;
 use App\Enums\Hypervisor\ResourceUpdateStatus;
 use App\Enums\Hypervisor\ResourceUpdateVerdict;
+use App\Enums\Storage\StorageDriver;
+use App\Enums\Storage\StoragePoolStatus;
 use App\Exceptions\DriverUnavailableException;
 use App\Models\Host;
 use App\Models\VirtualMachine;
@@ -17,10 +19,12 @@ use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\Services\Hypervisor\OpenMetricsParser;
 use App\Services\Hypervisor\ResourceCapabilityMatrix;
+use App\ValueObjects\Hypervisor\DiscoveredStoragePool;
 use App\ValueObjects\Hypervisor\ExecResult;
 use App\ValueObjects\Hypervisor\GuestFile;
 use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
+use App\ValueObjects\Hypervisor\InstanceStorageLayout;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
 use App\ValueObjects\Hypervisor\ResourceUpdateResult;
@@ -48,6 +52,16 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
     public array $actionCallbacks = [];
 
     public ?HostResourcesDTO $hostResources = null;
+
+    /**
+     * @var array<string, InstanceStorageLayout>
+     */
+    public array $instanceStorageLayouts = [];
+
+    /**
+     * @var list<DiscoveredStoragePool>|null
+     */
+    public ?array $simulatedPools = null;
 
     /**
      * @var array<int, array<string, RawInstanceMetricsDTO>|string>
@@ -892,11 +906,35 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
             return $this->hostResources;
         }
 
+        $pools = $this->simulatedPools ?? [
+            new DiscoveredStoragePool(
+                name: 'default',
+                driver: StorageDriver::Zfs,
+                status: StoragePoolStatus::Created,
+                driverConfig: [
+                    'zfs.pool_name' => 'tank/incus',
+                    'volume.zfs.use_refquota' => 'true',
+                ],
+                totalGb: 4000,
+                usedGb: 200,
+            ),
+            new DiscoveredStoragePool(
+                name: 'lvm-fast',
+                driver: StorageDriver::Lvm,
+                status: StoragePoolStatus::Created,
+                driverConfig: [
+                    'lvm.vg_name' => 'vg-fast',
+                ],
+                totalGb: 2000,
+                usedGb: 100,
+            ),
+        ];
+
         return new HostResourcesDTO(
             cpuCores: $host->total_cpu_cores > 0 ? $host->total_cpu_cores : 32,
             ramMb: $host->total_ram_mb > 0 ? $host->total_ram_mb : 65536,
-            storageGb: $host->total_storage_gb > 0 ? $host->total_storage_gb : 2000,
-            storagePool: 'default',
+            serverVersion: '6.0.3-mock',
+            pools: $pools,
         );
     }
 
@@ -1206,6 +1244,39 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
         }
 
         return $this->resolveObservedSpec($vm);
+    }
+
+    #[Override]
+    public function getInstanceStorageLayout(VirtualMachine $vm): InstanceStorageLayout
+    {
+        if (isset($this->actionCallbacks['getInstanceStorageLayout'])) {
+            /** @var InstanceStorageLayout $layout */
+            $layout = ($this->actionCallbacks['getInstanceStorageLayout'])($vm);
+
+            return $layout;
+        }
+
+        if ($this->isHostUnreachableFor($vm) || $this->shouldFail('getInstanceStorageLayout')) {
+            throw new DriverUnavailableException(sprintf('Fake hypervisor host is unreachable for instance %s.', $vm->name));
+        }
+
+        $key = $this->instanceKey($vm);
+        if (isset($this->instanceStorageLayouts[$key])) {
+            return $this->instanceStorageLayouts[$key];
+        }
+
+        if (isset($this->instanceStorageLayouts[$vm->name])) {
+            return $this->instanceStorageLayouts[$vm->name];
+        }
+
+        $vm->loadMissing('storagePool');
+        $storagePool = $vm->storagePool;
+
+        return new InstanceStorageLayout(
+            rootPool: $storagePool?->name,
+            rootSizeGb: $vm->disk_gb,
+            attachedVolumes: [],
+        );
     }
 
     #[Override]

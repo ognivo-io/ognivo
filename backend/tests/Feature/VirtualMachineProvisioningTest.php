@@ -84,10 +84,10 @@ final class VirtualMachineProvisioningTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 64,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 4000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($this->host->id);
 
         $this->pool = IpPool::create([
             'name' => 'Test Pool',
@@ -172,7 +172,7 @@ final class VirtualMachineProvisioningTest extends TestCase
 
         /** @var VirtualMachine $vm */
         $vm = VirtualMachine::where('name', 'web-server-01')->firstOrFail();
-        $spec = app(InstanceSpecBuilder::class)->build($vm);
+        $spec = app(InstanceSpecBuilder::class)->build($vm, null, 'default');
         $this->assertSame('500Mbit', $spec['devices']['eth0']['limits.ingress'] ?? null);
         $this->assertSame('250Mbit', $spec['devices']['eth0']['limits.egress'] ?? null);
     }
@@ -217,6 +217,7 @@ final class VirtualMachineProvisioningTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'action-vm',
             'incus_project' => 'user-1',
             'instance_type' => 'virtual-machine',
@@ -252,6 +253,7 @@ final class VirtualMachineProvisioningTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'suspendable-vm',
             'incus_project' => 'user-1',
             'instance_type' => 'virtual-machine',
@@ -319,6 +321,7 @@ final class VirtualMachineProvisioningTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'console-vm',
             'incus_project' => 'user-1',
             'status' => Running::class,
@@ -346,6 +349,7 @@ final class VirtualMachineProvisioningTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'unique-test-vm',
             'incus_project' => 'proj-test',
             'status' => Running::class,
@@ -385,10 +389,10 @@ final class VirtualMachineProvisioningTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 64,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 4000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($host2);
 
         IpPool::create([
             'name' => 'Test Pool 2',
@@ -400,6 +404,7 @@ final class VirtualMachineProvisioningTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $host1->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host1->id),
             'name' => 'shared-name-vm',
             'incus_project' => 'proj-test',
             'status' => Running::class,
@@ -427,6 +432,7 @@ final class VirtualMachineProvisioningTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'to-delete-vm',
             'incus_project' => 'user-1',
             'instance_type' => 'virtual-machine',
@@ -469,6 +475,7 @@ final class VirtualMachineProvisioningTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'failed-vm-force-delete',
             'incus_project' => 'user-1',
             'instance_type' => 'virtual-machine',
@@ -509,6 +516,7 @@ final class VirtualMachineProvisioningTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'secret-vm',
             'incus_project' => 'user-1',
             'instance_type' => 'virtual-machine',
@@ -546,6 +554,7 @@ final class VirtualMachineProvisioningTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'reusable-vm',
             'incus_project' => 'proj-test',
             'status' => Deleted::class,
@@ -577,6 +586,7 @@ final class VirtualMachineProvisioningTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'auto-host-dup',
             'incus_project' => 'proj-test',
             'status' => Running::class,

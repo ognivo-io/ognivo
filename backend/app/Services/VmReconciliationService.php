@@ -326,12 +326,12 @@ class VmReconciliationService
                     ]);
                     $detected++;
                 } else {
-                    // State matches and instance is present: resolve previous open non-resource drifts if any
+                    // State matches and instance is present: resolve previous open non-resource/non-pool drifts if any
                     $updated = DriftReport::query()
                         ->where('host_id', $host->id)
                         ->where('instance_name', $vm->name)
                         ->where('incus_project', $vm->incus_project)
-                        ->where('kind', '!=', 'resource_mismatch')
+                        ->whereNotIn('kind', ['resource_mismatch', 'pool_mismatch'])
                         ->whereNull('resolved_at')
                         ->update(['resolved_at' => now()]);
 
@@ -340,11 +340,15 @@ class VmReconciliationService
                     }
                 }
 
-                // 6. Verify observed hypervisor resource specification against DB columns for active VMs
+                // 6. Verify observed hypervisor resource specification and root pool against DB columns for active VMs
                 if ($vm->status->equals(VmRunning::class) || $vm->status->equals(VmStopped::class)) {
                     $resourceStats = $this->reconcileVmResources($host, $vm, $driver);
                     $detected += $resourceStats['detected'];
                     $resolved += $resourceStats['resolved'];
+
+                    $poolStats = $this->reconcileVmRootPool($host, $vm, $driver);
+                    $detected += $poolStats['detected'];
+                    $resolved += $poolStats['resolved'];
                 }
             }
         }
@@ -353,6 +357,60 @@ class VmReconciliationService
             'drifts_detected' => $detected,
             'drifts_resolved' => $resolved,
         ];
+    }
+
+    /**
+     * Compare observed hypervisor root pool against virtual_machines.host_storage_pool_id.
+     *
+     * @return array{detected: int, resolved: int}
+     */
+    private function reconcileVmRootPool(Host $host, VirtualMachine $vm, HypervisorDriverInterface $driver): array
+    {
+        try {
+            $layout = $driver->getInstanceStorageLayout($vm);
+        } catch (\Throwable) {
+            return ['detected' => 0, 'resolved' => 0];
+        }
+
+        if ($layout->rootPool === null || $layout->rootPool === '') {
+            return ['detected' => 0, 'resolved' => 0];
+        }
+
+        $vm->loadMissing('storagePool');
+        $storagePool = $vm->storagePool;
+        if ($storagePool === null) {
+            return ['detected' => 0, 'resolved' => 0];
+        }
+        $expectedPool = $storagePool->name;
+
+        if ($layout->rootPool !== $expectedPool) {
+            DriftReport::updateOrCreate([
+                'host_id' => $host->id,
+                'virtual_machine_id' => $vm->id,
+                'instance_name' => $vm->name,
+                'incus_project' => $vm->incus_project,
+                'kind' => 'pool_mismatch',
+                'resolved_at' => null,
+            ], [
+                'expected_state' => $expectedPool,
+                'actual_state' => $layout->rootPool,
+                'details' => [
+                    'detected_by' => 'reconcile',
+                    'severity' => 'warning',
+                ],
+            ]);
+
+            return ['detected' => 1, 'resolved' => 0];
+        }
+
+        $resolved = DriftReport::query()
+            ->where('host_id', $host->id)
+            ->where('virtual_machine_id', $vm->id)
+            ->where('kind', 'pool_mismatch')
+            ->whereNull('resolved_at')
+            ->update(['resolved_at' => now()]);
+
+        return ['detected' => 0, 'resolved' => $resolved];
     }
 
     /**

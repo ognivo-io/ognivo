@@ -15,6 +15,7 @@ import { api, HostNode, PanelCertificateInfo } from "@/lib/api";
 import { extractPaginationMeta } from "@/lib/api/client";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { NodesTable } from "./NodesTable";
+import { HostStoragePoolsDrawer } from "./HostStoragePoolsDrawer";
 
 export interface NodesTabProps {
   initialHosts?: HostNode[];
@@ -55,6 +56,7 @@ export function NodesTab({
 
   const [verifyingHostId, setVerifyingHostId] = useState<number | null>(null);
   const [retrustLoadingId, setRetrustLoadingId] = useState<number | null>(null);
+  const [poolsDrawerHost, setPoolsDrawerHost] = useState<HostNode | null>(null);
   const [syncingHostId, setSyncingHostId] = useState<number | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
@@ -593,6 +595,7 @@ export function NodesTab({
         onRetrustHost={handleRetrustHost}
         retrustLoadingId={retrustLoadingId}
         onEditNode={onEditNode}
+        onManageStoragePools={(targetHost) => setPoolsDrawerHost(targetHost)}
         onDeleteNode={onDeleteNode}
         onAddNode={onAddNode}
         hasActiveFilters={hasActiveFilters}
@@ -609,6 +612,16 @@ export function NodesTab({
           },
         }}
       />
+
+      {poolsDrawerHost && (
+        <HostStoragePoolsDrawer
+          host={poolsDrawerHost}
+          onClose={() => setPoolsDrawerHost(null)}
+          onChanged={() => {
+            void fetchHostsPage();
+          }}
+        />
+      )}
     </div>
   );
 }

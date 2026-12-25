@@ -35,10 +35,9 @@ use Spatie\ModelStates\HasStates;
  * @property bool $is_active
  * @property int $total_cpu_cores
  * @property int $total_ram_mb
- * @property int $total_storage_gb
  * @property float $cpu_overcommit
  * @property float $ram_overcommit
- * @property float $disk_overcommit
+ * @property string|null $server_version
  * @property CapacitySource $capacity_source
  * @property Carbon|null $capacity_synced_at
  * @property Carbon|null $metrics_last_success_at
@@ -74,10 +73,9 @@ final class Host extends Model
         'is_active',
         'total_cpu_cores',
         'total_ram_mb',
-        'total_storage_gb',
         'cpu_overcommit',
         'ram_overcommit',
-        'disk_overcommit',
+        'server_version',
         'capacity_source',
         'capacity_synced_at',
         'settings',
@@ -97,7 +95,6 @@ final class Host extends Model
         'is_active' => true,
         'cpu_overcommit' => 1.0,
         'ram_overcommit' => 1.0,
-        'disk_overcommit' => 1.0,
         'capacity_source' => 'unknown',
         'auto_attach_images' => true,
         'metrics_consecutive_failures' => 0,
@@ -123,10 +120,9 @@ final class Host extends Model
         'is_active',
         'total_cpu_cores',
         'total_ram_mb',
-        'total_storage_gb',
         'cpu_overcommit',
         'ram_overcommit',
-        'disk_overcommit',
+        'server_version',
         'capacity_source',
         'capacity_synced_at',
         'metrics_last_success_at',
@@ -166,10 +162,9 @@ final class Host extends Model
             'last_checked_at' => 'datetime',
             'total_cpu_cores' => 'integer',
             'total_ram_mb' => 'integer',
-            'total_storage_gb' => 'integer',
             'cpu_overcommit' => 'float',
             'ram_overcommit' => 'float',
-            'disk_overcommit' => 'float',
+            'server_version' => 'string',
             'capacity_source' => TolerantCapacitySourceCast::class,
             'capacity_synced_at' => 'datetime',
             'metrics_last_success_at' => 'datetime',
@@ -192,32 +187,37 @@ final class Host extends Model
         self::creating(function (Host $host): void {
             $rawSource = $host->getAttributes()['capacity_source'] ?? null;
 
-            if ($rawSource === null || $rawSource === '') {
-                if (empty($host->total_cpu_cores) && empty($host->total_ram_mb) && empty($host->total_storage_gb)) {
-                    if ($host->driver === 'fake' || (bool) app()->environment('local', 'testing')) {
-                        $host->total_cpu_cores = 64;
-                        $host->total_ram_mb = 131072;
-                        $host->total_storage_gb = 4000;
-                        $host->capacity_source = CapacitySource::Discovered;
-                        $host->capacity_synced_at = Carbon::now();
+            if ($rawSource !== null && $rawSource !== '') {
+                return;
+            }
 
-                        return;
-                    }
-                }
-
-                $isPlaceholder = $host->total_cpu_cores === 32
-                    && $host->total_ram_mb === 65536
-                    && $host->total_storage_gb === 2000;
-
-                if ($isPlaceholder) {
-                    $host->capacity_source = CapacitySource::Unknown;
-                } elseif ($host->total_cpu_cores > 0 || $host->total_ram_mb > 0 || $host->total_storage_gb > 0) {
+            if (empty($host->total_cpu_cores) && empty($host->total_ram_mb)) {
+                if ($host->driver === 'fake' || (bool) app()->environment('local', 'testing')) {
+                    $host->total_cpu_cores = 64;
+                    $host->total_ram_mb = 131072;
                     $host->capacity_source = CapacitySource::Discovered;
-                    $host->capacity_synced_at ??= Carbon::now();
-                } else {
-                    $host->capacity_source = CapacitySource::Unknown;
+                    $host->capacity_synced_at = Carbon::now();
+
+                    return;
                 }
             }
+
+            $isPlaceholder = $host->total_cpu_cores === 32 && $host->total_ram_mb === 65536;
+
+            if ($isPlaceholder) {
+                $host->capacity_source = CapacitySource::Unknown;
+
+                return;
+            }
+
+            if ($host->total_cpu_cores > 0 || $host->total_ram_mb > 0) {
+                $host->capacity_source = CapacitySource::Discovered;
+                $host->capacity_synced_at ??= Carbon::now();
+
+                return;
+            }
+
+            $host->capacity_source = CapacitySource::Unknown;
         });
 
         self::created(function (Host $host): void {
@@ -230,6 +230,16 @@ final class Host extends Model
                 // Silently ignore during migrations
             }
         });
+    }
+
+    /**
+     * Storage pools discovered on this host node.
+     *
+     * @return HasMany<HostStoragePool, $this>
+     */
+    public function storagePools(): HasMany
+    {
+        return $this->hasMany(HostStoragePool::class);
     }
 
     /**

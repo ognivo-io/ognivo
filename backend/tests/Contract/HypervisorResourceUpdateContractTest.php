@@ -8,6 +8,7 @@ use App\Enums\Hypervisor\ResourceUpdateStatus;
 use App\Enums\Hypervisor\ResourceUpdateVerdict;
 use App\Exceptions\DriverUnavailableException;
 use App\Models\Host;
+use App\Models\HostStoragePool;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
@@ -102,9 +103,14 @@ beforeEach(function (): void {
         'is_active' => true,
     ]);
 
+    $this->pool = HostStoragePool::factory()->defaultPool()->create([
+        'host_id' => $this->host->id,
+    ]);
+
     $this->vm = VirtualMachine::create([
         'user_id' => $this->user->id,
         'host_id' => $this->host->id,
+        'host_storage_pool_id' => $this->pool->id,
         'name' => 'ct-contract-01',
         'incus_project' => 'tenant-contract-proj',
         'instance_type' => 'container',
@@ -219,6 +225,7 @@ it('assesses online, requires-stop, and unsupported resource updates consistentl
     $runningVm = VirtualMachine::create([
         'user_id' => $this->user->id,
         'host_id' => $this->host->id,
+        'host_storage_pool_id' => $this->pool->id,
         'name' => 'vm-contract-01',
         'incus_project' => 'tenant-contract-proj',
         'instance_type' => 'virtual-machine',

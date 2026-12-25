@@ -69,7 +69,7 @@ final class Phase1SecretLeakFoundationTest extends TestCase
             'max_ips' => 5,
         ]);
 
-        $this->host = Host::create([
+        $this->host = Host::factory()->create([
             'name' => 'phase1-fake-host',
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'fake',
@@ -77,7 +77,6 @@ final class Phase1SecretLeakFoundationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
             'auto_attach_images' => false,

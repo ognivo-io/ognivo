@@ -60,10 +60,10 @@ test('dual-stack provisioning on MySQL 8.4 allocates 4-byte IPv4 and 16-byte IPv
         'is_active' => true,
         'total_cpu_cores' => 64,
         'total_ram_mb' => 131072,
-        'total_storage_gb' => 4000,
         'capacity_source' => 'discovered',
         'capacity_synced_at' => now(),
     ]);
+    ensureDefaultPoolId($host);
     $host->images()->syncWithoutDetaching([$image->id]);
 
     $v4Pool = IpPool::create([
@@ -184,6 +184,7 @@ test('uk_ip_alloc_vm_family allows cooling NULL rows and dual-stack pair while r
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
 
     $v4Pool = IpPool::create([
         'host_id' => $host->id,
@@ -217,6 +218,7 @@ test('uk_ip_alloc_vm_family allows cooling NULL rows and dual-stack pair while r
     $vm = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'name' => 'uk-family-vm-'.$suffix,
         'incus_project' => 'default',
         'instance_type' => 'virtual-machine',
@@ -338,6 +340,7 @@ test('VARBINARY(16) packed-byte ordering and lookup work with mixed 4-byte IPv4 
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
 
     $v4Pool = IpPool::create([
         'host_id' => $host->id,

@@ -33,11 +33,13 @@ final class VirtualMachineBroadcastingTest extends TestCase
             'driver' => 'fake',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($host);
 
         // 1. Create VM
         $vm = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'ws-test-vm',
             'incus_project' => 'proj-ws-1',
             'instance_type' => 'virtual-machine',

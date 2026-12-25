@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Enums\Hypervisor\CapacitySource;
 use App\Models\Host;
 use App\Services\HostNodeService;
+use App\Services\Storage\PoolCapacityGuard;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -52,13 +53,15 @@ final class SyncHostResourcesCommand extends Command
             }
 
             try {
-                $hostNodeService->syncHostResources($host);
+                $synced = $hostNodeService->syncHostResources($host);
+                $diskTotal = app(PoolCapacityGuard::class)->getHostDiskAggregate($synced)['total_gb'];
                 $this->info(sprintf(
-                    'Host [%s] resources synced: %d cores, %d MB RAM, %d GB storage.',
-                    $host->name,
-                    $host->total_cpu_cores,
-                    $host->total_ram_mb,
-                    $host->total_storage_gb
+                    'Host [%s] resources synced: %d cores, %d MB RAM, %d GB storage (%d pools).',
+                    $synced->name,
+                    $synced->total_cpu_cores,
+                    $synced->total_ram_mb,
+                    $diskTotal,
+                    $synced->storagePools()->count(),
                 ));
 
                 return self::SUCCESS;

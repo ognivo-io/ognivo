@@ -14,10 +14,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Vm\CreateVmRequest;
 use App\Http\Requests\Vm\VmActionRequest;
 use App\Http\Resources\VirtualMachineResource;
+use App\Models\Host;
 use App\Models\User;
 use App\Models\VirtualMachine;
+use App\Queries\Host\EnrichHostsForResourceQuery;
 use App\Services\ConsoleTicketService;
-use App\Services\HostCapacityGuard;
 use App\Services\HostSelector;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\VmLifecycleService;
@@ -143,18 +144,14 @@ final class VirtualMachineController extends Controller
                 ->all();
 
             if ($hostIds !== []) {
-                $guard = app(HostCapacityGuard::class);
-                $usages = $guard->getCommittedUsageForHostIds($hostIds);
-
+                /** @var list<Host> $loadedHosts */
+                $loadedHosts = [];
                 foreach ($vms->getCollection() as $vm) {
-                    if ($vm->relationLoaded('host') && $vm->host !== null) {
-                        $hostId = Cast::int($vm->host->id);
-                        $vm->host->setAttribute(
-                            'precomputed_committed_usage',
-                            $usages[$hostId] ?? ['cpu' => 0, 'ram' => 0, 'disk' => 0]
-                        );
+                    if ($vm->relationLoaded('host') && $vm->host instanceof Host) {
+                        $loadedHosts[] = $vm->host;
                     }
                 }
+                app(EnrichHostsForResourceQuery::class)->handle($loadedHosts);
             }
         }
 

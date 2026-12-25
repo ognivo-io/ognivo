@@ -54,6 +54,7 @@ function createVmFixture(User $owner, Host $host, string $statusClass = Stopped:
     $vm = VirtualMachine::create([
         'user_id' => $owner->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'name' => $name,
         'incus_project' => 'default',
         'instance_type' => 'virtual-machine',
@@ -98,9 +99,9 @@ function createCustomerAndHostFixture(): array
         'is_active' => true,
         'total_cpu_cores' => 32,
         'total_ram_mb' => 65536,
-        'total_storage_gb' => 2000,
         'capacity_source' => 'discovered',
     ]);
+    ensureDefaultPoolId($host);
 
     IpPool::create([
         'host_id' => $host->id,

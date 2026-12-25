@@ -234,10 +234,10 @@ test('concurrent VpsPlanVersionService::publishDraft calls serialize via VpsPlan
         'is_active' => true,
         'total_cpu_cores' => 16,
         'total_ram_mb' => 32768,
-        'total_storage_gb' => 500,
         'capacity_source' => 'discovered',
         'capacity_synced_at' => now(),
     ]);
+    ensureDefaultPoolId($host);
 
     $plan = VpsPlan::create([
         'name' => 'Concurrency Plan '.$suffix,
@@ -355,10 +355,10 @@ test('two concurrent plan-change requests for the same user do not exceed UserQu
         'is_active' => true,
         'total_cpu_cores' => 16,
         'total_ram_mb' => 32768,
-        'total_storage_gb' => 500,
         'capacity_source' => 'discovered',
         'capacity_synced_at' => now(),
     ]);
+    ensureDefaultPoolId($host);
 
     $plan = VpsPlan::create([
         'name' => 'Quota Plan '.$suffix,
@@ -401,6 +401,7 @@ test('two concurrent plan-change requests for the same user do not exceed UserQu
     $vmA = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'vps_plan_version_id' => $v1->id,
         'name' => 'quota-vm-a-'.$suffix,
         'incus_project' => 'default',
@@ -415,6 +416,7 @@ test('two concurrent plan-change requests for the same user do not exceed UserQu
     $vmB = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'vps_plan_version_id' => $v1->id,
         'name' => 'quota-vm-b-'.$suffix,
         'incus_project' => 'default',
@@ -538,10 +540,10 @@ test('two concurrent plan-change requests on the same host do not exceed HostCap
         'is_active' => true,
         'total_cpu_cores' => 4,
         'total_ram_mb' => 8192,
-        'total_storage_gb' => 200,
         'capacity_source' => 'discovered',
         'capacity_synced_at' => now(),
     ]);
+    ensureDefaultPoolId($host);
 
     $plan = VpsPlan::create([
         'name' => 'Host Capacity Plan '.$suffix,
@@ -584,6 +586,7 @@ test('two concurrent plan-change requests on the same host do not exceed HostCap
     $vmA = VirtualMachine::create([
         'user_id' => $userA->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'vps_plan_version_id' => $v1->id,
         'name' => 'host-cap-vm-a-'.$suffix,
         'incus_project' => 'default',
@@ -598,6 +601,7 @@ test('two concurrent plan-change requests on the same host do not exceed HostCap
     $vmB = VirtualMachine::create([
         'user_id' => $userB->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'vps_plan_version_id' => $v1->id,
         'name' => 'host-cap-vm-b-'.$suffix,
         'incus_project' => 'default',
@@ -700,10 +704,10 @@ test('MySQL active_vm_id unique constraint rejects a second active plan change w
         'is_active' => true,
         'total_cpu_cores' => 8,
         'total_ram_mb' => 16384,
-        'total_storage_gb' => 200,
         'capacity_source' => 'discovered',
         'capacity_synced_at' => now(),
     ]);
+    ensureDefaultPoolId($host);
 
     $plan = VpsPlan::create([
         'name' => 'Unique Active VM Plan '.$suffix,
@@ -732,6 +736,7 @@ test('MySQL active_vm_id unique constraint rejects a second active plan change w
     $vm = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'name' => 'unique-active-vm-'.$suffix,
         'incus_project' => 'default',
         'instance_type' => 'container',
@@ -840,10 +845,10 @@ test('compare-and-set race between cancel() and startApplying() lets exactly one
         'is_active' => true,
         'total_cpu_cores' => 8,
         'total_ram_mb' => 16384,
-        'total_storage_gb' => 200,
         'capacity_source' => 'discovered',
         'capacity_synced_at' => now(),
     ]);
+    ensureDefaultPoolId($host);
 
     $plan = VpsPlan::create([
         'name' => 'CAS Race Plan '.$suffix,
@@ -886,6 +891,7 @@ test('compare-and-set race between cancel() and startApplying() lets exactly one
     $vm = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'vps_plan_version_id' => $v1->id,
         'name' => 'cas-race-vm-'.$suffix,
         'incus_project' => 'default',

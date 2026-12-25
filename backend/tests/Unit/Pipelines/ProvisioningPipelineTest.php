@@ -142,7 +142,6 @@ final class ProvisioningPipelineTest extends TestCase
             'status' => 'ok',
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
         ]);
         IpPool::factory()->create([
             'host_id' => $host->id,

@@ -18,6 +18,7 @@ import { vpsPlansApi } from "./vpsPlans";
 import { sshKeysApi } from "./sshKeys";
 import { integrationsApi } from "./integrations";
 import { driftApi } from "./drift";
+import { storagePoolsApi } from "./storagePools";
 
 export * from "./types";
 export * from "./client";
@@ -34,6 +35,7 @@ export * from "./vpsPlans";
 export * from "./sshKeys";
 export * from "./integrations";
 export * from "./drift";
+export * from "./storagePools";
 
 /**
  * Global API Client object maintaining complete backward compatibility.
@@ -52,4 +54,5 @@ export const api = {
   ...sshKeysApi,
   ...integrationsApi,
   ...driftApi,
+  ...storagePoolsApi,
 };

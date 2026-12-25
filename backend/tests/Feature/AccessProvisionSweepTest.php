@@ -172,6 +172,7 @@ final class AccessProvisionSweepTest extends TestCase
             'is_active' => true,
             'status' => 'ok',
         ]);
+        ensureDefaultPoolId($secondHost);
 
         $vmHostOne = $this->createVm([
             'host_id' => $this->host->id,
@@ -232,6 +233,7 @@ final class AccessProvisionSweepTest extends TestCase
         return VirtualMachine::create(array_merge([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'sweep-vm-'.uniqid(),
             'incus_project' => 'tenant-sweep-1',
             'instance_type' => 'virtual-machine',

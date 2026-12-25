@@ -42,6 +42,7 @@ interface SidebarProps {
     users: number;
     quotaGroups: number;
     nodes?: number;
+    pendingStoragePools?: number;
     drifts?: number;
     criticalDrifts?: number;
   };
@@ -335,17 +336,27 @@ export function Sidebar({
                     <Server className={`w-4 h-4 ${activeTab === "nodes" ? "text-white" : "text-purple-400"}`} />
                     <span>{t("menuNodes")}</span>
                   </div>
-                  {counts.nodes !== undefined && (
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
-                        activeTab === "nodes"
-                          ? "bg-white/20 text-white font-bold"
-                          : "bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
-                      }`}
-                    >
-                      {counts.nodes}
-                    </span>
-                  )}
+                  <div className="flex items-center space-x-2">
+                    {(counts.pendingStoragePools ?? 0) > 0 && (
+                      <span
+                        data-testid="sidebar-pending-pools-badge"
+                        className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white"
+                      >
+                        {counts.pendingStoragePools}
+                      </span>
+                    )}
+                    {counts.nodes !== undefined && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
+                          activeTab === "nodes"
+                            ? "bg-white/20 text-white font-bold"
+                            : "bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                        }`}
+                      >
+                        {counts.nodes}
+                      </span>
+                    )}
+                  </div>
                 </Link>
 
                 {/* Drift Reconciliation Tab */}

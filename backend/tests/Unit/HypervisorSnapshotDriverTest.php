@@ -67,6 +67,7 @@ final class HypervisorSnapshotDriverTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->incusHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->incusHost->id),
             'name' => 'vm-snap-01',
             'incus_project' => 'tenant-snap-proj',
             'instance_type' => 'virtual-machine',
@@ -147,6 +148,7 @@ final class HypervisorSnapshotDriverTest extends TestCase
         $vmTenantA = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->incusHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->incusHost->id),
             'name' => 'shared-vm-name',
             'incus_project' => 'tenant-snap-proj',
             'instance_type' => 'virtual-machine',
@@ -160,6 +162,7 @@ final class HypervisorSnapshotDriverTest extends TestCase
         $vmTenantB = VirtualMachine::create([
             'user_id' => $otherUser->id,
             'host_id' => $this->incusHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->incusHost->id),
             'name' => 'shared-vm-name',
             'incus_project' => 'tenant-other-proj',
             'instance_type' => 'virtual-machine',

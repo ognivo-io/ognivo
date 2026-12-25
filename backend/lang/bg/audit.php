@@ -58,6 +58,9 @@ $actions = [
     'host.deleted' => 'Премахнат изчислителен възел (host)',
     'host.retrusted' => 'Подновено доверие към възел (host)',
     'host.resources.synced' => 'Синхронизирани изчислителни ресурси на хост',
+    'host.storage_pool.discovered' => 'Открит е нов пул за съхранение на хост',
+    'host.storage_pool.updated' => 'Обновена политика на пул за съхранение',
+    'host.storage_pool.default_changed' => 'Сменен пул за съхранение по подразбиране',
 
     'image.created' => 'Добавено OS изображение в каталога',
     'image.updated' => 'Обновено OS изображение',

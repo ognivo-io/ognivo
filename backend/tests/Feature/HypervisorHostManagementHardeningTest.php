@@ -123,6 +123,7 @@ final class HypervisorHostManagementHardeningTest extends TestCase
             'driver' => 'fake',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($host);
 
         $manager = new HypervisorManager;
 
@@ -143,6 +144,7 @@ final class HypervisorHostManagementHardeningTest extends TestCase
             'driver' => 'fake',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($host);
 
         $manager = new HypervisorManager;
         $driver = $manager->driverForHost($host);
@@ -177,6 +179,7 @@ final class HypervisorHostManagementHardeningTest extends TestCase
             'driver' => 'incus',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($host);
 
         $response = $this->actingAs($this->admin)->putJson("/api/v1/admin/hosts/{$host->id}", [
             'name' => 'prod-incus-node',
@@ -199,6 +202,7 @@ final class HypervisorHostManagementHardeningTest extends TestCase
             'driver' => 'fake',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($orphanFakeHost);
 
         $usedFakeHost = Host::create([
             'name' => 'used-fake-host',
@@ -206,10 +210,12 @@ final class HypervisorHostManagementHardeningTest extends TestCase
             'driver' => 'fake',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($usedFakeHost);
 
         VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $usedFakeHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($usedFakeHost->id),
             'name' => 'vm-on-fake-host',
             'incus_project' => 'tenant-project',
             'instance_type' => 'virtual-machine',
@@ -226,6 +232,7 @@ final class HypervisorHostManagementHardeningTest extends TestCase
             'driver' => 'incus',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($incusHost);
 
         $migrationFile = database_path('migrations/2026_10_31_040000_delete_orphan_fake_hosts_in_production.php');
         if (file_exists($migrationFile)) {

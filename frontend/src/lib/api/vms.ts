@@ -113,6 +113,7 @@ export interface CreateVmCustomPayload {
   ram_mb: number;
   disk_gb: number;
   host_id?: number | null;
+  host_storage_pool_id?: number | null;
   ssh_key_ids?: number[];
   password_mode?: VmPasswordMode;
   password?: string | null;

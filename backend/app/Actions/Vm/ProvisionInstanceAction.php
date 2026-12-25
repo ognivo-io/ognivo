@@ -11,6 +11,7 @@ use App\Pipelines\Instances\Provisioning\EnsureUserIsActiveStage;
 use App\Pipelines\Instances\Provisioning\ProvisioningContext;
 use App\Pipelines\Instances\Provisioning\ResolvePlanOrCustomSpecStage;
 use App\Pipelines\Instances\Provisioning\SelectOrValidateHostStage;
+use App\Pipelines\Instances\Provisioning\SelectOrValidatePoolStage;
 use App\Pipelines\Instances\Provisioning\ValidateImageAndAccessPlanStage;
 use App\Pipelines\Instances\Provisioning\ValidateIpFamiliesStage;
 use App\ValueObjects\Vm\ProvisionedInstance;
@@ -38,6 +39,7 @@ final readonly class ProvisionInstanceAction
                 ResolvePlanOrCustomSpecStage::class,
                 ValidateImageAndAccessPlanStage::class,
                 SelectOrValidateHostStage::class,
+                SelectOrValidatePoolStage::class,
                 AuthorizePlanProvisioningStage::class,
             ])
             ->thenReturn();

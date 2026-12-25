@@ -50,6 +50,7 @@ final class VmActionRateLimitTest extends TestCase
             'driver' => 'fake',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($host);
 
         $pool = IpPool::create([
             'name' => 'Rate Limit IP Pool',
@@ -61,6 +62,7 @@ final class VmActionRateLimitTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'rate-limit-vm',
             'incus_project' => 'user-'.$this->customer->id,
             'instance_type' => 'virtual-machine',
@@ -148,6 +150,7 @@ final class VmActionRateLimitTest extends TestCase
         $otherVm = VirtualMachine::create([
             'user_id' => $this->otherCustomer->id,
             'host_id' => $this->vm->host_id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->vm->host_id),
             'name' => 'customer-b-vm',
             'incus_project' => 'user-'.$this->otherCustomer->id,
             'instance_type' => 'virtual-machine',

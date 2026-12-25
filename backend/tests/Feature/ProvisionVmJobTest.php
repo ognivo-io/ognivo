@@ -68,7 +68,6 @@ final class ProvisionVmJobTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
         ]);
 
         $this->user = User::factory()->create(['status' => 'active']);
@@ -100,6 +99,7 @@ final class ProvisionVmJobTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => $name.'-'.uniqid(),
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -360,6 +360,7 @@ final class ProvisionVmJobTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-bad-spec-'.uniqid(),
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -374,7 +375,7 @@ final class ProvisionVmJobTest extends TestCase
 
         $this->driver->setInstanceStatus($vm, 'Unknown');
         $this->driver->setActionCallback('createInstance', function (VirtualMachine $targetVm): bool {
-            app(InstanceSpecBuilder::class)->build($targetVm);
+            app(InstanceSpecBuilder::class)->build($targetVm, storagePool: 'default');
 
             return true;
         });
@@ -584,7 +585,7 @@ final class ProvisionVmJobTest extends TestCase
 
         $capturedSpec = null;
         $this->driver->setActionCallback('createInstance', function (VirtualMachine $targetVm) use ($allocation, &$capturedSpec): bool {
-            $capturedSpec = app(InstanceSpecBuilder::class)->build($targetVm, $allocation);
+            $capturedSpec = app(InstanceSpecBuilder::class)->build($targetVm, $allocation, 'default');
             $this->driver->setInstanceStatus($targetVm, 'Stopped');
 
             return true;

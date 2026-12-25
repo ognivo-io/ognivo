@@ -5,6 +5,7 @@ import { X, Server, AlertCircle, Loader2 } from "lucide-react";
 import {
   ApiError,
   HostNode,
+  HostStoragePool,
   ImageItem,
   QuotaResponse,
   SshKeyItem,
@@ -16,6 +17,7 @@ import {
 import { extractPaginationMeta } from "@/lib/api/client";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { filterEligibleRootPoolsForCustomDeploy } from "@/lib/storage/poolHelpers";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 import { useSshKeys } from "../ssh-keys/useSshKeys";
 import type { PasswordRevealData } from "./PasswordRevealModal";
@@ -143,6 +145,8 @@ export function CreateVmModal({
   const [diskGb, setDiskGb] = useState(20);
   const [hosts, setHosts] = useState<HostNode[]>(initialHosts ?? []);
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
+  const [selectedStoragePoolId, setSelectedStoragePoolId] = useState<number | null>(null);
+  const [hostStoragePools, setHostStoragePools] = useState<HostStoragePool[]>([]);
   const [assignIpv6, setAssignIpv6] = useState(false);
   const [hostHasFreeMap, setHostHasFreeMap] = useState<Record<number, boolean>>({});
   const [hostManualOnlyMap, setHostManualOnlyMap] = useState<Record<number, boolean>>({});
@@ -461,6 +465,34 @@ export function CreateVmModal({
     }
   }, [isOpen, selectedHostId, effectiveInstanceType]);
 
+  useEffect(() => {
+    if (!isOpen || !isAdmin || !isCustomMode || selectedHostId === null) {
+      setHostStoragePools([]);
+      setSelectedStoragePoolId(null);
+      return;
+    }
+
+    let cancelled = false;
+    setSelectedStoragePoolId(null);
+
+    api
+      .adminGetHostStoragePools(selectedHostId)
+      .then((res) => {
+        if (!cancelled) {
+          setHostStoragePools(res.data ?? []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setHostStoragePools([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isAdmin, isCustomMode, selectedHostId]);
+
   const available = quotaData?.available;
   const canAssignIpv6 = shouldShowNetworkSection(selectedHostId, hosts);
   const effectiveAssignIpv6 = canAssignIpv6 && assignIpv6;
@@ -746,6 +778,7 @@ export function CreateVmModal({
         osImage,
         selectedPlanId: effectiveSelectedPlanId,
         selectedHostId,
+        selectedStoragePoolId,
         instanceType,
         cpuCores,
         ramGb,
@@ -950,6 +983,13 @@ export function CreateVmModal({
               nodeMaxRamGb={nodeMaxRamGb}
               nodeMaxDiskGb={nodeMaxDiskGb}
               available={available}
+              customStoragePools={
+                isAdmin && isCustomMode && selectedHostId !== null
+                  ? filterEligibleRootPoolsForCustomDeploy(hostStoragePools, effectiveInstanceType)
+                  : []
+              }
+              selectedStoragePoolId={selectedStoragePoolId}
+              onSelectStoragePoolId={setSelectedStoragePoolId}
             />
 
             {/* 4. Access & Credentials (collapsible) */}

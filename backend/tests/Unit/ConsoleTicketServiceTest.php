@@ -80,6 +80,7 @@ final class ConsoleTicketServiceTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $this->owner->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'console-test-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -93,6 +94,7 @@ final class ConsoleTicketServiceTest extends TestCase
         $this->container = VirtualMachine::create([
             'user_id' => $this->owner->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'console-test-ct',
             'incus_project' => 'default',
             'instance_type' => 'container',

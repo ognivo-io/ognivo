@@ -93,7 +93,7 @@ final class InstanceAccessProvisioningTest extends TestCase
             'max_ips' => 10,
         ]);
 
-        $this->host = Host::create([
+        $this->host = Host::factory()->create([
             'name' => 'p56-routed-host',
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'fake',
@@ -101,7 +101,6 @@ final class InstanceAccessProvisioningTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
             'auto_attach_images' => false,

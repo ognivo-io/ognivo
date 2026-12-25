@@ -52,6 +52,7 @@ final class AuditConsoleCoverageTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $this->owner->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'console-vm-'.uniqid(),
             'incus_project' => 'user-'.$this->owner->id,
             'instance_type' => 'virtual-machine',

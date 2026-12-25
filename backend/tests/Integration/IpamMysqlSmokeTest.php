@@ -29,6 +29,7 @@ test('IPAM ordering by (pool_id, address) is numeric and allocateIp updateOrCrea
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
 
     $pool1 = IpPool::create([
         'host_id' => $host->id,
@@ -60,6 +61,7 @@ test('IPAM ordering by (pool_id, address) is numeric and allocateIp updateOrCrea
     $vm1 = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'name' => 'ipam-reuse-vm1-'.$suffix,
         'incus_project' => 'default',
         'instance_type' => 'virtual-machine',
@@ -72,6 +74,7 @@ test('IPAM ordering by (pool_id, address) is numeric and allocateIp updateOrCrea
     $vm2 = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'name' => 'ipam-reuse-vm2-'.$suffix,
         'incus_project' => 'default',
         'instance_type' => 'virtual-machine',
@@ -157,6 +160,7 @@ test('IPAM pruneExpiredCoolingAllocations deletes expired rows with cutoff bindi
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
 
     $shortPool = IpPool::create([
         'host_id' => $host->id,
@@ -266,6 +270,7 @@ test('IPAM attachUtilizationToPools aggregates allocated and cooling counts accu
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
 
     $pool1 = IpPool::create([
         'host_id' => $host->id,
@@ -394,6 +399,7 @@ test('IPAM allocation search prefix LIKE and wildcard escaping work on MySQL', f
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
 
     $poolMain = IpPool::create([
         'host_id' => $host->id,
@@ -422,6 +428,7 @@ test('IPAM allocation search prefix LIKE and wildcard escaping work on MySQL', f
     $vmLiteral = VirtualMachine::create([
         'user_id' => $literalUser->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'name' => 'vm\\back-'.$suffix,
         'incus_project' => 'default',
         'instance_type' => 'virtual-machine',

@@ -163,6 +163,9 @@ function loadCreateVmModalModule(options: {
           useModalEscape: () => {},
         };
       }
+      if (specifier === "@/lib/storage/poolHelpers") {
+        return loadModule(resolveTsFile(filePath, "../../lib/storage/poolHelpers"));
+      }
       if (specifier === "../plans/VpsPlanCard" || specifier === "../../plans/VpsPlanCard") {
         return {
           formatPlanRam: (ramMb: number) => {
@@ -476,8 +479,8 @@ describe("CreateVmModal & Plan-based Provisioning Tests", () => {
       assert.equal(manualMap[3], true);
 
       const hosts: HostNode[] = [
-        { id: 1, name: "node-1", driver: "incus", is_active: true, total_cpu_cores: 8, total_ram_mb: 16384, total_storage_gb: 200 },
-        { id: 2, name: "node-2", driver: "incus", is_active: true, total_cpu_cores: 8, total_ram_mb: 16384, total_storage_gb: 200 },
+        { id: 1, name: "node-1", driver: "incus", is_active: true, total_cpu_cores: 8, total_ram_mb: 16384 },
+        { id: 2, name: "node-2", driver: "incus", is_active: true, total_cpu_cores: 8, total_ram_mb: 16384 },
       ];
 
       assert.equal(modalHelpers.isHostSelectionManualOnly(1, hosts, { 1: true, 2: true }, manualMap), true);
@@ -586,7 +589,6 @@ describe("CreateVmModal & Plan-based Provisioning Tests", () => {
         is_active: true,
         total_cpu_cores: 8,
         total_ram_mb: 16384,
-        total_storage_gb: 200,
         ip_families_available: [4],
       };
       const dualStackHost: HostNode = {

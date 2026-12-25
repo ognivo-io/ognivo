@@ -44,7 +44,6 @@ final class InstanceSpecBuilderNetworkModesTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
         ]);
 
         $this->user = User::factory()->create();
@@ -90,6 +89,7 @@ final class InstanceSpecBuilderNetworkModesTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-'.uniqid(),
             'incus_project' => 'default',
             'instance_type' => $instanceType,
@@ -680,7 +680,7 @@ YAML), Yaml::parse($rhelYaml));
             );
 
             try {
-                $this->builder->build($vm, $allocation);
+                $this->builder->build($vm, $allocation, 'default');
                 $this->fail(sprintf('Expected DomainException for empty parent_interface in %s mode.', $mode));
             } catch (DomainException $e) {
                 $this->assertStringContainsString('parent_interface', $e->getMessage());

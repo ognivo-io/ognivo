@@ -38,6 +38,7 @@ const DRIFT_KINDS = [
   "resource_mismatch",
   "missing_on_host",
   "state_mismatch",
+  "pool_mismatch",
 ] as const;
 
 export function AdminDriftView() {

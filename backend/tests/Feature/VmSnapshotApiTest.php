@@ -125,6 +125,7 @@ final class VmSnapshotApiTest extends TestCase
         $this->vmA = VirtualMachine::create([
             'user_id' => $this->customerA->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'alpha-web-vm',
             'incus_project' => 'tenant-alpha',
             'instance_type' => 'virtual-machine',
@@ -138,6 +139,7 @@ final class VmSnapshotApiTest extends TestCase
         $this->vmB = VirtualMachine::create([
             'user_id' => $this->customerB->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'bravo-db-vm',
             'incus_project' => 'tenant-bravo',
             'instance_type' => 'virtual-machine',
@@ -383,6 +385,7 @@ final class VmSnapshotApiTest extends TestCase
         $vmA2 = VirtualMachine::create([
             'user_id' => $this->customerA->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'alpha-second-vm',
             'incus_project' => 'tenant-alpha',
             'instance_type' => 'virtual-machine',

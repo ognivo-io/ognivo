@@ -6,6 +6,7 @@ namespace App\Events;
 
 use App\Http\Resources\HostNodeResource;
 use App\Http\Resources\VirtualMachineResource;
+use App\Models\Host;
 use App\Models\VirtualMachine;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
@@ -42,6 +43,12 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
                 ? $virtualMachine->metadata['failure_reason']
                 : null;
 
+            $deltaHost = null;
+            if ($virtualMachine->host instanceof Host) {
+                $deltaHost = clone $virtualMachine->host;
+                $deltaHost->setAttribute('lightweight_resource', true);
+            }
+
             $this->vm = [
                 'id' => $virtualMachine->id,
                 'status' => (string) $virtualMachine->status,
@@ -52,7 +59,7 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
                 'ipv6' => $virtualMachine->ipv6_address,
                 'ipv6_address' => $virtualMachine->ipv6_address,
                 'ipv6_network_status' => $virtualMachine->ipv6_network_status?->value,
-                'host' => $virtualMachine->host ? new HostNodeResource($virtualMachine->host)->resolve() : null,
+                'host' => $deltaHost !== null ? new HostNodeResource($deltaHost)->resolve() : null,
                 'updated_at' => $virtualMachine->updated_at?->toISOString() ?? now()->toISOString(),
                 'is_delta' => true,
             ];

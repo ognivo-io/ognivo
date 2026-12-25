@@ -47,10 +47,8 @@ export function CreateHostModal({ onClose, onSuccess }: CreateHostModalProps) {
   const [capacity, setCapacity] = useState<HostCapacityValues>({
     totalCpuCores: HOST_DEFAULTS.cpuCores,
     totalRamGb: HOST_DEFAULTS.ramGb,
-    totalStorageGb: HOST_DEFAULTS.storageGb,
     cpuOvercommit: HOST_DEFAULTS.overcommit,
     ramOvercommit: HOST_DEFAULTS.overcommit,
-    diskOvercommit: HOST_DEFAULTS.overcommit,
   });
 
   // Token Mode

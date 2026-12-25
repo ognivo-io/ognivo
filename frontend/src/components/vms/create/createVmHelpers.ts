@@ -240,6 +240,7 @@ export function buildCreateVmPayload(input: {
   osImage: string;
   selectedPlanId: number | null;
   selectedHostId: number | null;
+  selectedStoragePoolId?: number | null;
   instanceType: "virtual-machine" | "container";
   cpuCores: number;
   ramGb: number;
@@ -290,6 +291,9 @@ export function buildCreateVmPayload(input: {
     };
     if (input.selectedHostId !== null) {
       payload.host_id = input.selectedHostId;
+      if (input.selectedStoragePoolId !== null && input.selectedStoragePoolId !== undefined) {
+        payload.host_storage_pool_id = input.selectedStoragePoolId;
+      }
     }
     if (input.assignIpv6) {
       payload.ip_families = [4, 6];

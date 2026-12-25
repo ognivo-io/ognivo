@@ -47,7 +47,6 @@ final class AuditHostCertCoverageTest extends TestCase
             isActive: true,
             totalCpuCores: 16,
             totalRamMb: 32768,
-            totalStorageGb: 500,
             serverFingerprint: 'fp-initial-1234',
         ));
 

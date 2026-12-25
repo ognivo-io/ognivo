@@ -82,7 +82,12 @@ final class HostResourceDiscoveryTest extends TestCase
             'status' => 'Success',
             'status_code' => 200,
             'metadata' => [
-                '/1.0/storage-pools/default',
+                [
+                    'name' => 'default',
+                    'driver' => 'zfs',
+                    'status' => 'Created',
+                    'config' => [],
+                ],
             ],
         ];
 
@@ -100,7 +105,7 @@ final class HostResourceDiscoveryTest extends TestCase
 
         Http::fake([
             'https://192.168.10.50:8443/1.0/resources' => Http::response($mockResourcesJson, 200),
-            'https://192.168.10.50:8443/1.0/storage-pools' => Http::response($mockStoragePoolsJson, 200),
+            'https://192.168.10.50:8443/1.0/storage-pools?recursion=1' => Http::response($mockStoragePoolsJson, 200),
             'https://192.168.10.50:8443/1.0/storage-pools/default/resources' => Http::response($mockStorageResourcesJson, 200),
         ]);
 
@@ -110,7 +115,7 @@ final class HostResourceDiscoveryTest extends TestCase
 
         $this->assertSame(16, $updatedHost->total_cpu_cores);
         $this->assertSame(32768, $updatedHost->total_ram_mb);
-        $this->assertSame(1000, $updatedHost->total_storage_gb);
+        $this->assertSame(1000, $updatedHost->storagePools()->where('name', 'default')->firstOrFail()->total_gb);
         $this->assertSame(CapacitySource::Discovered, $updatedHost->capacity_source);
         $this->assertNotNull($updatedHost->capacity_synced_at);
     }
@@ -127,7 +132,6 @@ final class HostResourceDiscoveryTest extends TestCase
             'driver' => 'fake',
             'total_cpu_cores' => 0,
             'total_ram_mb' => 0,
-            'total_storage_gb' => 0,
             'capacity_source' => 'unknown',
         ]);
 
@@ -138,7 +142,6 @@ final class HostResourceDiscoveryTest extends TestCase
         $host->refresh();
         $this->assertSame(0, $host->total_cpu_cores);
         $this->assertSame(0, $host->total_ram_mb);
-        $this->assertSame(0, $host->total_storage_gb);
         $this->assertSame(CapacitySource::Unknown, $host->capacity_source);
         $this->assertNull($host->capacity_synced_at);
     }
@@ -154,7 +157,6 @@ final class HostResourceDiscoveryTest extends TestCase
             'driver' => 'fake',
             'total_cpu_cores' => 128,
             'total_ram_mb' => 524288,
-            'total_storage_gb' => 10000,
             'capacity_source' => 'manual',
         ]);
 
@@ -165,7 +167,6 @@ final class HostResourceDiscoveryTest extends TestCase
         $host->refresh();
         $this->assertSame(128, $host->total_cpu_cores);
         $this->assertSame(524288, $host->total_ram_mb);
-        $this->assertSame(10000, $host->total_storage_gb);
         $this->assertSame(CapacitySource::Manual, $host->capacity_source);
     }
 
@@ -177,7 +178,6 @@ final class HostResourceDiscoveryTest extends TestCase
             'driver' => 'fake',
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
             'capacity_source' => 'discovered',
         ]);
 
@@ -197,7 +197,7 @@ final class HostResourceDiscoveryTest extends TestCase
     public function test_manual_capacity_exceeding_physical_hardware_is_rejected_with_validation_error(): void
     {
         $fakeDriver = new FakeHypervisorDriver;
-        $fakeDriver->hostResources = new HostResourcesDTO(16, 32768, 500, 'default');
+        $fakeDriver->hostResources = new HostResourcesDTO(16, 32768, '6.0.3');
         HypervisorManager::fake($fakeDriver);
 
         $host = Host::create([
@@ -206,7 +206,6 @@ final class HostResourceDiscoveryTest extends TestCase
             'driver' => 'fake',
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
             'capacity_source' => 'discovered',
         ]);
 
@@ -236,7 +235,6 @@ final class HostResourceDiscoveryTest extends TestCase
             'driver' => 'fake',
             'total_cpu_cores' => 0,
             'total_ram_mb' => 0,
-            'total_storage_gb' => 0,
             'capacity_source' => 'unknown',
             'is_active' => true,
         ]);
@@ -248,7 +246,8 @@ final class HostResourceDiscoveryTest extends TestCase
             ->assertJsonPath('host.capacity.source', 'discovered')
             ->assertJsonPath('host.total_cpu_cores', 32)
             ->assertJsonPath('host.total_ram_mb', 65536)
-            ->assertJsonPath('host.total_storage_gb', 2000);
+            ->assertJsonPath('host.capacity.disk.total', 6000)
+            ->assertJsonPath('newly_discovered_pools_count', 2);
 
         $host->refresh();
         $this->assertSame(CapacitySource::Discovered, $host->capacity_source);

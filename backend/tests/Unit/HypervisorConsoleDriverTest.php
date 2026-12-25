@@ -53,6 +53,7 @@ final class HypervisorConsoleDriverTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->incusHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->incusHost->id),
             'name' => 'vm-console-01',
             'incus_project' => 'tenant-console-proj',
             'instance_type' => 'virtual-machine',
@@ -66,6 +67,7 @@ final class HypervisorConsoleDriverTest extends TestCase
         $this->container = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->incusHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->incusHost->id),
             'name' => 'ct-console-01',
             'incus_project' => 'tenant-console-proj',
             'instance_type' => 'container',

@@ -60,7 +60,7 @@ final class AuditVmCoverageTest extends TestCase
         $this->admin = User::factory()->create(['status' => 'active']);
         $this->admin->assignRole('admin');
 
-        $this->host = Host::create([
+        $this->host = Host::factory()->create([
             'name' => 'vm-test-host-'.uniqid(),
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'fake',
@@ -68,7 +68,6 @@ final class AuditVmCoverageTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
@@ -142,6 +141,7 @@ final class AuditVmCoverageTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'running-vm-'.uniqid(),
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',
@@ -173,6 +173,7 @@ final class AuditVmCoverageTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'policy-vm-'.uniqid(),
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',
@@ -229,6 +230,7 @@ final class AuditVmCoverageTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'force-delete-vm-'.uniqid(),
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',
@@ -260,6 +262,7 @@ final class AuditVmCoverageTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'state-vm-'.uniqid(),
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',

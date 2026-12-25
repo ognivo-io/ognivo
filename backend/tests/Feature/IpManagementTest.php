@@ -68,7 +68,6 @@ final class IpManagementTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 2000,
         ]);
 
         $this->pool = IpPool::create([
@@ -264,6 +263,7 @@ final class IpManagementTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'tenant-vm-app',
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',
@@ -315,6 +315,7 @@ final class IpManagementTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'emergency-vm',
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',
@@ -451,6 +452,7 @@ final class IpManagementTest extends TestCase
             'driver' => 'fake',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($host2);
 
         // Host 1 has public pool 192.168.50.0/24
         $res = $this->postJson('/api/v1/admin/ip-pools', [
@@ -514,6 +516,7 @@ final class IpManagementTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'manual-test-vm',
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',
@@ -538,7 +541,7 @@ final class IpManagementTest extends TestCase
 
         // 1. InstanceSpecBuilder produces no eth0 and no cloud-init network-config
         $builder = new InstanceSpecBuilder;
-        $spec = $builder->build($vm, $alloc);
+        $spec = $builder->build($vm, $alloc, 'default');
         $this->assertArrayNotHasKey('eth0', $spec['devices']);
         $this->assertArrayNotHasKey('cloud-init.network-config', $spec['config']);
 
@@ -593,6 +596,7 @@ final class IpManagementTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'alloc-check-vm',
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',

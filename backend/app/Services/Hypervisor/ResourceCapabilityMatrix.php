@@ -6,6 +6,7 @@ namespace App\Services\Hypervisor;
 
 use App\Enums\Hypervisor\ResourceKind;
 use App\Enums\Hypervisor\ResourceUpdateVerdict;
+use App\Enums\Storage\StorageDriver;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
 
@@ -15,19 +16,6 @@ use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
  */
 final class ResourceCapabilityMatrix
 {
-    /**
-     * Storage pool drivers confirmed to enforce container root disk quotas.
-     *
-     * @var list<string>
-     */
-    private const array QUOTA_STORAGE_DRIVERS = [
-        'zfs',
-        'btrfs',
-        'lvm',
-        'lvmcluster',
-        'ceph',
-    ];
-
     /**
      * Incus/LXD NIC device `nictype` values confirmed to support live ingress/egress rate limits.
      *
@@ -116,7 +104,7 @@ final class ResourceCapabilityMatrix
                     continue;
                 }
 
-                if ($instanceType === 'container' && ! in_array($normalizedStorage, self::QUOTA_STORAGE_DRIVERS, true)) {
+                if ($instanceType === 'container' && ! StorageDriver::fromTolerant($normalizedStorage)->enforcesContainerDiskQuota()) {
                     $verdicts[$kind->value] = ResourceUpdateVerdict::Unsupported;
                     $reasons[$kind->value] = 'STORAGE_QUOTA_UNSUPPORTED';
 

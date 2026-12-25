@@ -75,6 +75,17 @@ return [
         'reserve_exceeds_capacity' => 'The compute node has no allocatable capacity because host OS reserves exceed or equal its physical resources.',
         'capacity_exceeds_physical' => 'Manual capacity (:resource) cannot exceed the physical hardware capacity of the compute node (:max). Use per-node overcommit multipliers instead.',
     ],
+    'storage' => [
+        'pool_driver_no_root' => 'This storage driver does not support instance root disks. Usage must be set to volumes only.',
+        'pool_driver_unsupported' => 'This storage driver cannot be activated because it supports neither root disks nor custom volumes.',
+        'default_pool_must_be_instance_eligible' => 'The default storage pool must remain active, healthy, root-capable, and allow instances. Promote another eligible pool to default first.',
+        'pool_not_found' => 'Storage pool not found on this compute node.',
+        'pool_unavailable' => 'The target storage pool is missing or unhealthy.',
+        'pool_synced' => 'Storage pools synchronized successfully.',
+        'pool_updated' => 'Storage pool policy updated successfully.',
+        'pool_default_updated' => 'Default storage pool updated successfully.',
+        'manual_total_exceeds_physical' => 'Manual capacity cap cannot exceed discovered physical pool capacity (:max GiB).',
+    ],
     'ip' => [
         'reassigned' => 'IP address reassigned successfully.',
         'detached' => 'IP address detached successfully.',

@@ -233,11 +233,12 @@ final class HostNodeController extends Controller
     public function syncResources(Host $host): JsonResponse
     {
         try {
-            $syncedHost = $this->hostNodeService->syncHostResources($host, force: true);
+            $result = $this->hostNodeService->syncHostResourcesWithCount($host, force: true);
 
             return response()->json([
                 'message' => 'Compute node capacity synchronized successfully from hypervisor.',
-                'host' => new HostNodeResource($syncedHost),
+                'newly_discovered_pools_count' => $result['newly_discovered_pools_count'],
+                'host' => new HostNodeResource($result['host']),
             ]);
         } catch (Throwable $e) {
             return response()->json([

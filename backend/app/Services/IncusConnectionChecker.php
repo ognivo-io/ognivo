@@ -61,6 +61,7 @@ final class IncusConnectionChecker
             );
 
             $host->last_checked_at = Carbon::now();
+            $host->server_version = $result->serverVersion;
 
             $activeCert = $this->certService->getActiveCertificate();
             if ($activeCert !== null && ! $activeCert->isExpired()) {
@@ -286,6 +287,9 @@ final class IncusConnectionChecker
 
         if ($host->exists) {
             $host->last_checked_at = Carbon::now();
+            if ($result->serverVersion !== null && $result->serverVersion !== '' && $result->serverVersion !== 'unknown') {
+                $host->server_version = $result->serverVersion;
+            }
 
             $activeCert = $this->certService->getActiveCertificate();
             $isUsingActive = $activeCert !== null

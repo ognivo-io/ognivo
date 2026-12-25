@@ -13,6 +13,7 @@ use App\ValueObjects\Hypervisor\ExecResult;
 use App\ValueObjects\Hypervisor\GuestFile;
 use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
+use App\ValueObjects\Hypervisor\InstanceStorageLayout;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
 use App\ValueObjects\Hypervisor\ResourceUpdateResult;
@@ -172,6 +173,13 @@ interface HypervisorDriverInterface
      * @throws DriverUnavailableException When the hypervisor host is unreachable or fails to respond.
      */
     public function getInstanceResourceSpec(VirtualMachine $vm): InstanceResourceSpec;
+
+    /**
+     * Retrieve the live root pool, root size, and attached custom disk volumes of an instance.
+     *
+     * @throws DriverUnavailableException When the hypervisor host is unreachable or fails to respond.
+     */
+    public function getInstanceStorageLayout(VirtualMachine $vm): InstanceStorageLayout;
 
     /**
      * Assess whether a target resource specification can be applied online, requires stop, or is unsupported.

@@ -41,19 +41,16 @@ final class AdminUserAndPoolManagementTest extends TestCase
         Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
         Role::firstOrCreate(['name' => 'customer', 'guard_name' => 'web']);
 
-        $this->host = Host::firstOrCreate(
-            ['name' => 'admin-test-node'],
-            [
-                'endpoint_url' => 'https://127.0.0.1:8443',
-                'driver' => 'fake',
-                'is_active' => true,
-                'total_cpu_cores' => 64,
-                'total_ram_mb' => 131072,
-                'total_storage_gb' => 4000,
-                'capacity_source' => 'discovered',
-                'capacity_synced_at' => now(),
-            ]
-        );
+        $this->host = Host::factory()->create([
+            'name' => 'admin-test-node',
+            'endpoint_url' => 'https://127.0.0.1:8443',
+            'driver' => 'fake',
+            'is_active' => true,
+            'total_cpu_cores' => 64,
+            'total_ram_mb' => 131072,
+            'capacity_source' => 'discovered',
+            'capacity_synced_at' => now(),
+        ]);
 
         $this->admin = User::factory()->create(['name' => 'Admin User', 'email' => 'admin@test.local']);
         $this->admin->assignRole('admin');
@@ -429,6 +426,7 @@ final class AdminUserAndPoolManagementTest extends TestCase
         $vmRunning = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'cust-vm-running',
             'incus_project' => 'user-'.$this->customer->id,
             'instance_type' => 'virtual-machine',
@@ -443,6 +441,7 @@ final class AdminUserAndPoolManagementTest extends TestCase
         $vmStopped = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'cust-vm-stopped',
             'incus_project' => 'user-'.$this->customer->id,
             'instance_type' => 'container',
@@ -492,10 +491,10 @@ final class AdminUserAndPoolManagementTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 64,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 2000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($host);
 
         $suspendedUser = User::factory()->create([
             'name' => 'Suspended Tenant',
@@ -507,6 +506,7 @@ final class AdminUserAndPoolManagementTest extends TestCase
         VirtualMachine::create([
             'user_id' => $suspendedUser->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'susp-vm-1',
             'incus_project' => 'user-'.$suspendedUser->id,
             'instance_type' => 'virtual-machine',
@@ -576,6 +576,8 @@ final class AdminUserAndPoolManagementTest extends TestCase
         for ($i = 1; $i <= 3; $i++) {
             VirtualMachine::create([
                 'user_id' => $this->customer->id,
+                'host_id' => $this->host->id,
+                'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
                 'name' => 'page-vm-'.$i,
                 'incus_project' => 'user-'.$this->customer->id,
                 'instance_type' => 'container',
@@ -714,6 +716,7 @@ final class AdminUserAndPoolManagementTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'active-vm',
             'incus_project' => 'user-'.$this->customer->id,
             'instance_type' => 'virtual-machine',
@@ -727,6 +730,7 @@ final class AdminUserAndPoolManagementTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'deleted-vm',
             'incus_project' => 'user-'.$this->customer->id,
             'instance_type' => 'virtual-machine',

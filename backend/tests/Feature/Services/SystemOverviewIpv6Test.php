@@ -44,7 +44,6 @@ final class SystemOverviewIpv6Test extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 64,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 4000,
         ]);
 
         $this->tenant = User::factory()->create([
@@ -86,6 +85,7 @@ final class SystemOverviewIpv6Test extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'dual-vm-01',
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',
@@ -174,6 +174,7 @@ final class SystemOverviewIpv6Test extends TestCase
         $vm1 = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'alpha-node',
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',
@@ -191,6 +192,7 @@ final class SystemOverviewIpv6Test extends TestCase
         VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'beta-node',
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',

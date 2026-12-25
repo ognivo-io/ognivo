@@ -100,6 +100,7 @@ final class VmSnapshotServiceAndJobsTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-snap-flow',
             'incus_project' => 'tenant-snap-svc',
             'instance_type' => 'virtual-machine',
@@ -262,6 +263,7 @@ final class VmSnapshotServiceAndJobsTest extends TestCase
             $vmInBadState = VirtualMachine::create([
                 'user_id' => $this->customer->id,
                 'host_id' => $this->host->id,
+                'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
                 'name' => 'vm-bad-'.strtolower(class_basename($invalidVmState)),
                 'incus_project' => 'tenant-snap-svc',
                 'instance_type' => 'virtual-machine',

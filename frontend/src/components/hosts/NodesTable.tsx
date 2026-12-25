@@ -7,6 +7,7 @@ import {
   Globe,
   Plus,
   Edit2,
+  HardDrive,
   Trash2,
   Layers,
   Network,
@@ -40,6 +41,7 @@ export interface NodesTableProps {
   onRetrustHost: (hostId: number, token: string) => Promise<void>;
   retrustLoadingId: number | null;
   onEditNode: (host: HostNode) => void;
+  onManageStoragePools?: (host: HostNode) => void;
   onDeleteNode: (hostId: number, hostName: string) => void;
   onAddNode: () => void;
   hasActiveFilters?: boolean;
@@ -64,6 +66,7 @@ export function NodesTable({
   onRetrustHost,
   retrustLoadingId,
   onEditNode,
+  onManageStoragePools,
   onDeleteNode,
   onAddNode,
   hasActiveFilters = false,
@@ -248,6 +251,18 @@ export function NodesTable({
                     tone: "neutral",
                     onSelect: () => onEditNode(host),
                   },
+                  ...(onManageStoragePools
+                    ? [
+                        {
+                          id: "storage-pools",
+                          icon: HardDrive,
+                          label: t("storage.pools.manage"),
+                          severity: "safe" as const,
+                          tone: "neutral" as const,
+                          onSelect: () => onManageStoragePools(host),
+                        },
+                      ]
+                    : []),
                   {
                     id: "verify",
                     icon: Activity,
@@ -440,12 +455,18 @@ export function NodesTable({
                           <div>
                             <span className="text-[10px] text-gray-400 block">Storage</span>
                             <span className="font-mono font-semibold text-gray-900 dark:text-white">
-                              {committedDisk} / {host.total_storage_gb} GB
+                              {committedDisk} / {host.capacity?.disk?.total ?? 0} GB
                             </span>
-                            {(host.disk_overcommit ?? 1) > 1 && (
-                              <span className="ml-1 text-[10px] text-indigo-500 font-mono">
-                                ({host.disk_overcommit}x)
-                              </span>
+                            {(host.pending_storage_pools_count ?? 0) > 0 && onManageStoragePools && (
+                              <button
+                                type="button"
+                                onClick={() => onManageStoragePools(host)}
+                                className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 hover:bg-amber-200 dark:hover:bg-amber-900/60 transition-colors"
+                              >
+                                {t("storage.pools.pendingChip", {
+                                  count: String(host.pending_storage_pools_count),
+                                })}
+                              </button>
                             )}
                           </div>
                         </div>

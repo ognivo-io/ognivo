@@ -92,6 +92,7 @@ final readonly class DriftManagementService
             'missing_on_host' => $this->recheckMissingOnHost($drift, $probe, $admin),
             'state_mismatch' => $this->recheckStateMismatch($drift, $probe, $admin),
             'resource_mismatch' => $this->recheckResourceMismatch($drift, $driver, $admin),
+            'pool_mismatch' => (new PoolMismatchRecheck)->handle($drift, $driver, $admin, fn (string $state) => $this->markResolved($drift, 'recheck_resolved', $admin, $state)),
             default => ['outcome' => 'unchanged', 'message' => 'Drift kind does not support automated re-check resolution.'],
         };
 

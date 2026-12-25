@@ -36,6 +36,7 @@ use Spatie\ModelStates\HasStates;
  * @property int $id
  * @property int $user_id
  * @property int|null $host_id
+ * @property int|null $host_storage_pool_id
  * @property int|null $vps_plan_version_id
  * @property string $name
  * @property string $incus_project
@@ -87,6 +88,7 @@ final class VirtualMachine extends Model
     protected $fillable = [
         'user_id',
         'host_id',
+        'host_storage_pool_id',
         'name',
         'incus_project',
         'instance_type',
@@ -127,6 +129,7 @@ final class VirtualMachine extends Model
         return [
             'user_id' => 'integer',
             'host_id' => 'integer',
+            'host_storage_pool_id' => 'integer',
             'vps_plan_version_id' => 'integer',
             'instance_type' => InstanceType::class,
             'cpu_cores' => 'integer',
@@ -173,6 +176,16 @@ final class VirtualMachine extends Model
     public function host(): BelongsTo
     {
         return $this->belongsTo(Host::class);
+    }
+
+    /**
+     * The storage pool holding this virtual machine's root disk.
+     *
+     * @return BelongsTo<HostStoragePool, $this>
+     */
+    public function storagePool(): BelongsTo
+    {
+        return $this->belongsTo(HostStoragePool::class, 'host_storage_pool_id');
     }
 
     /**
@@ -401,7 +414,7 @@ final class VirtualMachine extends Model
     {
         self::saving(function (self $vm): void {
             $runtimeKeys = ['status', 'resources_held', 'ipv4_address', 'ipv6_address', 'network_status', 'ipv6_network_status', 'metadata'];
-            $structuralKeys = ['name', 'host_id', 'cpu_cores', 'ram_mb', 'disk_gb', 'os_image', 'incus_project', 'instance_type'];
+            $structuralKeys = ['name', 'host_id', 'host_storage_pool_id', 'cpu_cores', 'ram_mb', 'disk_gb', 'os_image', 'incus_project', 'instance_type'];
 
             if (! $vm->exists || $vm->isDirty($structuralKeys)) {
                 $vm->wsBroadcastType = 'full';

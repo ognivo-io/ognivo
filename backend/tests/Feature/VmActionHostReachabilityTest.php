@@ -80,6 +80,7 @@ final class VmActionHostReachabilityTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->unreachableHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->unreachableHost->id),
             'name' => 'unreachable-test-vm-stopped',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -109,6 +110,7 @@ final class VmActionHostReachabilityTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->unreachableHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->unreachableHost->id),
             'name' => 'unreachable-test-vm-running',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -138,6 +140,7 @@ final class VmActionHostReachabilityTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->unreachableHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->unreachableHost->id),
             'name' => 'unreachable-test-vm-console',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -174,6 +177,7 @@ final class VmActionHostReachabilityTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->unreachableHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->unreachableHost->id),
             'name' => 'unreachable-test-vm-delete',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -198,6 +202,7 @@ final class VmActionHostReachabilityTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->unreachableHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->unreachableHost->id),
             'name' => 'unreachable-test-vm-tenant-del',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -228,6 +233,7 @@ final class VmActionHostReachabilityTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->unreachableHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->unreachableHost->id),
             'name' => 'unreachable-test-vm-snap-create',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -257,6 +263,7 @@ final class VmActionHostReachabilityTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->unreachableHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->unreachableHost->id),
             'name' => 'unreachable-test-vm-snap-restore',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',

@@ -57,6 +57,7 @@ final class IncusExecAndFilesDriverTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $this->incusHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->incusHost->id),
             'name' => 'ognivo-spike-b1-s3',
             'incus_project' => 'tenant-exec-proj',
             'instance_type' => 'virtual-machine',
@@ -70,6 +71,7 @@ final class IncusExecAndFilesDriverTest extends TestCase
         $this->container = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $this->incusHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->incusHost->id),
             'name' => 'ct-exec-01',
             'incus_project' => 'tenant-exec-proj',
             'instance_type' => 'container',

@@ -40,7 +40,6 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
         ]);
 
         $this->user = User::factory()->create();
@@ -102,6 +101,7 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-ds-'.uniqid(),
             'incus_project' => 'default',
             'instance_type' => $instanceType,
@@ -153,7 +153,7 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
             v6Dns: ['9.9.9.9', '2606:4700:4700::1111'],
         );
 
-        $spec = $this->builder->build($vm, [4 => $v4, 6 => $v6]);
+        $spec = $this->builder->build($vm, [4 => $v4, 6 => $v6], 'default');
 
         $this->assertArrayHasKey('eth0', $spec['devices']);
         $this->assertCount(3, $spec['devices']); // root, agent, eth0 (only ONE NIC)
@@ -247,7 +247,7 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
             osImage: 'alpine/3.21',
         );
 
-        $spec = $this->builder->build($vm, [4 => $v4, 6 => $v6]);
+        $spec = $this->builder->build($vm, [4 => $v4, 6 => $v6], 'default');
 
         $this->assertArrayHasKey('cloud-init.vendor-data', $spec['config']);
         $vendorData = (string) $spec['config']['cloud-init.vendor-data'];
@@ -269,7 +269,7 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('network_mode');
 
-        $this->builder->build($vm, [4 => $v4, 6 => $v6]);
+        $this->builder->build($vm, [4 => $v4, 6 => $v6], 'default');
     }
 
     public function test_throws_on_mismatched_parent_interface(): void
@@ -285,7 +285,7 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('parent_interface');
 
-        $this->builder->build($vm, [4 => $v4, 6 => $v6]);
+        $this->builder->build($vm, [4 => $v4, 6 => $v6], 'default');
     }
 
     public function test_throws_on_missing_or_mismatched_mac_address_without_fallback(): void
@@ -299,7 +299,7 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
         $v6->update(['mac_address' => null]);
 
         try {
-            $this->builder->build($vm, [4 => $v4, 6 => $v6]);
+            $this->builder->build($vm, [4 => $v4, 6 => $v6], 'default');
             $this->fail('Expected InvalidArgumentException when mac_address is missing.');
         } catch (InvalidArgumentException $e) {
             $this->assertStringContainsString('mac_address', $e->getMessage());
@@ -311,7 +311,7 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('mac_address');
 
-        $this->builder->build($vm, [4 => $v4, 6 => $v6]);
+        $this->builder->build($vm, [4 => $v4, 6 => $v6], 'default');
     }
 
     public function test_manual_mode_dual_stack_emits_no_nic_and_no_network_config(): void
@@ -321,7 +321,7 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
             parent: '',
         );
 
-        $spec = $this->builder->build($vm, [4 => $v4, 6 => $v6]);
+        $spec = $this->builder->build($vm, [4 => $v4, 6 => $v6], 'default');
 
         $this->assertArrayNotHasKey('eth0', $spec['devices']);
         $this->assertArrayNotHasKey('cloud-init.network-config', $spec['config']);
@@ -351,7 +351,7 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
             osImage: 'freebsd/15.1',
         );
 
-        $spec = $this->builder->build($vm, [4 => $v4, 6 => $v6]);
+        $spec = $this->builder->build($vm, [4 => $v4, 6 => $v6], 'default');
 
         $this->assertSame('2001:db8:100::20', $spec['devices']['eth0']['ipv6.address']);
         $this->assertArrayHasKey('cloud-init.user-data', $spec['config']);

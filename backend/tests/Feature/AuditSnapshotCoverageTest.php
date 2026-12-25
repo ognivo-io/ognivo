@@ -83,6 +83,7 @@ final class AuditSnapshotCoverageTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-snap-test-'.uniqid(),
             'incus_project' => 'user-'.$this->customer->id,
             'instance_type' => 'virtual-machine',

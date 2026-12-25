@@ -18,6 +18,7 @@ use App\Exceptions\Ipv6PoolUnavailableException;
 use App\Jobs\ProvisionVmJob;
 use App\Models\AccessProvision;
 use App\Models\Host;
+use App\Models\HostStoragePool;
 use App\Models\Image;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
@@ -30,6 +31,7 @@ use App\Services\Access\InitialAccessPlan;
 use App\Services\HostCapacityGuard;
 use App\Services\ImageProfileValidator;
 use App\Services\Network\ProvisioningPoolSelector;
+use App\Services\Storage\StoragePoolPlacementSelector;
 use App\Services\Vps\ResourceReservationService;
 use App\States\Host\Ok as HostOk;
 use App\States\Vm\Provisioning;
@@ -51,8 +53,9 @@ use LogicException;
  * 1. Distributed cache lock: user_quota_lock:{id}
  * 2. UserQuota row (lockForUpdate)
  * 3. Host row (lockForUpdate)
- * 4. VirtualMachine duplicate active name check (lockForUpdate)
- * 5. IpPool / IpAllocation via AllocateIpAction
+ * 4. HostStoragePool row (lockForUpdate)
+ * 5. VirtualMachine duplicate active name check (lockForUpdate)
+ * 6. IpPool / IpAllocation via AllocateIpAction
  */
 final readonly class ReserveAndPersistInstanceAction
 {
@@ -64,6 +67,7 @@ final readonly class ReserveAndPersistInstanceAction
         private ImageProfileValidator $profileValidator,
         private ProvisioningPoolSelector $poolSelector,
         private AuditLogger $auditLogger,
+        private StoragePoolPlacementSelector $storagePoolSelector = new StoragePoolPlacementSelector,
     ) {}
 
     public function handle(ProvisioningContext $context): ProvisionedInstance
@@ -98,15 +102,17 @@ final readonly class ReserveAndPersistInstanceAction
         $accessPlan = $context->accessPlan ?? throw new LogicException('Access plan must be resolved before persistence.');
 
         $this->lockAndEnforceUserQuota($user, $context);
-        $this->lockAndValidateHost($user, $hostId, $context);
+        $lockedHost = $this->lockAndValidateHost($hostId);
+        $selectedStoragePool = $this->lockAndValidateStoragePool($lockedHost, $context);
+        $this->assertHostNameAndCapacity($user, $lockedHost, $context);
         $selectedPools = $this->selectAndValidatePools($context, $hostId, $allowedImage);
 
-        $vm = $this->createVirtualMachine($user, $hostId, $context, $accessPlan);
+        $vm = $this->createVirtualMachine($user, $hostId, $selectedStoragePool->id, $context, $accessPlan);
         $this->persistAccessArtifacts($vm, $accessPlan);
-        $this->recordAuditEntry($vm, $hostId, $context);
+        $this->recordAuditEntry($vm, $hostId, $selectedStoragePool->id, $context);
         $this->allocateIpsAndDispatchJob($selectedPools, $vm, $user);
 
-        return $vm->fresh(['ipv4Allocation.pool', 'ipv6Allocation.pool', 'primaryAllocation.pool', 'host', 'vpsPlanVersion.vpsPlan', 'sshKeys']) ?? $vm;
+        return $vm->fresh(['ipv4Allocation.pool', 'ipv6Allocation.pool', 'primaryAllocation.pool', 'host', 'storagePool', 'vpsPlanVersion.vpsPlan', 'sshKeys']) ?? $vm;
     }
 
     private function lockAndEnforceUserQuota(User $user, ProvisioningContext $context): void
@@ -175,7 +181,7 @@ final readonly class ReserveAndPersistInstanceAction
         }
     }
 
-    private function lockAndValidateHost(User $user, int $hostId, ProvisioningContext $context): void
+    private function lockAndValidateHost(int $hostId): Host
     {
         /** @var Host $lockedHost */
         $lockedHost = Host::where('id', $hostId)->lockForUpdate()->firstOrFail();
@@ -186,8 +192,40 @@ final readonly class ReserveAndPersistInstanceAction
             ]);
         }
 
+        return $lockedHost;
+    }
+
+    private function lockAndValidateStoragePool(Host $lockedHost, ProvisioningContext $context): HostStoragePool
+    {
+        $poolId = $context->hostStoragePoolId ?? throw new LogicException('Storage pool ID must be resolved before persistence.');
+
+        /** @var HostStoragePool|null $lockedPool */
+        $lockedPool = HostStoragePool::query()
+            ->where('id', $poolId)
+            ->where('host_id', $lockedHost->id)
+            ->lockForUpdate()
+            ->first();
+
+        if (! $lockedPool instanceof HostStoragePool) {
+            throw ValidationException::withMessages([
+                'host_storage_pool_id' => ['The selected storage pool does not belong to the chosen compute node.'],
+            ]);
+        }
+
+        $this->storagePoolSelector->assertPoolEligibleForRoot(
+            pool: $lockedPool,
+            instanceType: $context->instanceType,
+            diskGb: $context->diskGb,
+            lock: true,
+        );
+
+        return $lockedPool;
+    }
+
+    private function assertHostNameAndCapacity(User $user, Host $lockedHost, ProvisioningContext $context): void
+    {
         $duplicateActiveName = VirtualMachine::where('user_id', $user->id)
-            ->where('host_id', $hostId)
+            ->where('host_id', $lockedHost->id)
             ->where('name', $context->dto->name)
             ->where('status', '!=', 'deleted')
             ->lockForUpdate()
@@ -199,7 +237,7 @@ final readonly class ReserveAndPersistInstanceAction
             ]);
         }
 
-        $this->capacityGuard->check($lockedHost, $context->cpuCores, $context->ramMb, $context->diskGb);
+        $this->capacityGuard->check($lockedHost, $context->cpuCores, $context->ramMb, $context->diskGb, lock: true, instanceType: $context->instanceType);
     }
 
     /**
@@ -242,12 +280,14 @@ final readonly class ReserveAndPersistInstanceAction
     private function createVirtualMachine(
         User $user,
         int $hostId,
+        int $hostStoragePoolId,
         ProvisioningContext $context,
         InitialAccessPlan $accessPlan,
     ): VirtualMachine {
         $vm = new VirtualMachine([
             'user_id' => $user->id,
             'host_id' => $hostId,
+            'host_storage_pool_id' => $hostStoragePoolId,
             'name' => $context->dto->name,
             'incus_project' => $user->ensureProjectName(),
             'instance_type' => $context->instanceType,
@@ -293,7 +333,7 @@ final readonly class ReserveAndPersistInstanceAction
         ]);
     }
 
-    private function recordAuditEntry(VirtualMachine $vm, int $hostId, ProvisioningContext $context): void
+    private function recordAuditEntry(VirtualMachine $vm, int $hostId, int $hostStoragePoolId, ProvisioningContext $context): void
     {
         $spec = [
             'name' => $context->dto->name,
@@ -303,6 +343,7 @@ final readonly class ReserveAndPersistInstanceAction
             'disk_gb' => $context->diskGb,
             'os_image' => $context->dto->osImage,
             'host_id' => $hostId,
+            'host_storage_pool_id' => $hostStoragePoolId,
             'vps_plan_version_id' => $context->vpsPlanVersionId,
             'net_download_mbps' => $context->netDownloadMbps,
             'net_upload_mbps' => $context->netUploadMbps,

@@ -19,6 +19,7 @@ use App\Services\Access\AccessMaterialProvider;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\HypervisorDeletionClassifier;
 use App\Services\Hypervisor\HypervisorGateway;
+use App\Services\Hypervisor\IncusStorageClient;
 use App\Services\Hypervisor\InstanceConfigPatchBuilder;
 use App\Services\Hypervisor\InstanceSpecBuilder;
 use App\Services\Hypervisor\OpenMetricsParser;
@@ -31,6 +32,7 @@ use App\ValueObjects\Hypervisor\ExecResult;
 use App\ValueObjects\Hypervisor\GuestFile;
 use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
+use App\ValueObjects\Hypervisor\InstanceStorageLayout;
 use App\ValueObjects\Hypervisor\OperationOutcome;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
@@ -138,31 +140,25 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $memBytes = Cast::int($memData['total'] ?? 0);
         $ramMb = intdiv($memBytes, ResourceBounds::BYTES_PER_MIB);
 
-        $configuredPool = Cast::string(config('provisioning.storage_pool', ''));
-        if ($configuredPool !== '') {
-            $poolName = $configuredPool;
-        } else {
-            $provisioner = $this->projectProvisioner ?? app(TenantProjectProvisioner::class);
-            $poolName = $provisioner->discoverStoragePool($client);
+        $serverVersion = null;
+        try {
+            /** @var Response $rootRes */
+            $rootRes = (clone $client)->get('/1.0');
+            if ($rootRes->successful()) {
+                $rawVersion = Cast::stringOrNull($rootRes->json('metadata.environment.server_version'));
+                $serverVersion = ($rawVersion !== null && trim($rawVersion) !== '') ? trim($rawVersion) : null;
+            }
+        } catch (Throwable) {
+            // Non-fatal: server_version remains null when /1.0 metadata cannot be read.
         }
 
-        /** @var Response $poolRes */
-        $poolRes = (clone $client)->get(sprintf('/1.0/storage-pools/%s/resources', urlencode($poolName)));
-        if (! $poolRes->successful()) {
-            throw new RuntimeException(sprintf('Failed to retrieve storage pool resources for pool [%s] from %s: %s', $poolName, $host->endpoint_url, $poolRes->body()));
-        }
-
-        /** @var array<string, mixed> $poolData */
-        $poolData = $poolRes->json('metadata') ?? [];
-        $spaceData = Cast::arrayOrNull($poolData['space'] ?? null) ?? [];
-        $spaceBytes = Cast::int($spaceData['total'] ?? 0);
-        $storageGb = intdiv($spaceBytes, ResourceBounds::BYTES_PER_GIB);
+        $pools = app(IncusStorageClient::class)->discoverPools($client);
 
         return new HostResourcesDTO(
             cpuCores: $cpuTotal,
             ramMb: $ramMb,
-            storageGb: $storageGb,
-            storagePool: $poolName,
+            serverVersion: $serverVersion,
+            pools: $pools,
         );
     }
 
@@ -422,7 +418,21 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $provisioner = $this->projectProvisioner ?? app(TenantProjectProvisioner::class);
         $client = $this->client();
 
-        $storagePool = $provisioner->discoverStoragePool($client);
+        $vm->loadMissing('storagePool');
+        $storagePoolModel = $vm->storagePool;
+        $storagePool = $storagePoolModel !== null ? trim($storagePoolModel->name) : '';
+        if ($storagePool === '') {
+            throw new RuntimeException(sprintf('Instance "%s" is missing an assigned storage pool.', $vm->name));
+        }
+
+        if (! app(IncusStorageClient::class)->poolExists($client, $storagePool)) {
+            throw new RuntimeException(sprintf(
+                'Storage pool "%s" does not exist or is not healthy on host "%s". Refusing to substitute another pool.',
+                $storagePool,
+                $this->host !== null ? $this->host->name : 'unknown',
+            ));
+        }
+
         $availableNetworks = $provisioner->listNetworkNames($client);
 
         $builder = $this->instanceSpecBuilder ?? app(InstanceSpecBuilder::class);
@@ -1303,6 +1313,14 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $fetched = $this->fetchInstanceWithEtag($vm);
 
         return $this->patchBuilderService()->parseSpec($fetched['data']);
+    }
+
+    #[Override]
+    public function getInstanceStorageLayout(VirtualMachine $vm): InstanceStorageLayout
+    {
+        $fetched = $this->fetchInstanceWithEtag($vm);
+
+        return IncusStorageClient::parseInstanceStorageLayout($fetched['data']);
     }
 
     #[Override]

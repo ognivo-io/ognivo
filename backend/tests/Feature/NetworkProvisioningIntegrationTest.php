@@ -67,14 +67,13 @@ final class NetworkProvisioningIntegrationTest extends TestCase
             'max_ips' => 10,
         ]);
 
-        $this->host = Host::create([
+        $this->host = Host::factory()->create([
             'name' => 'sofia-edge-node',
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'fake',
             'is_active' => true,
             'total_cpu_cores' => 64,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 4000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
@@ -148,7 +147,7 @@ final class NetworkProvisioningIntegrationTest extends TestCase
         // 3. Verify Incus Instance Spec Builder output
         /** @var InstanceSpecBuilder $builder */
         $builder = app(InstanceSpecBuilder::class);
-        $spec = $builder->build($vms[0]);
+        $spec = $builder->build($vms[0], storagePool: 'default');
 
         $this->assertEquals('virtual-machine', $spec['type']);
         $this->assertArrayHasKey('devices', $spec);

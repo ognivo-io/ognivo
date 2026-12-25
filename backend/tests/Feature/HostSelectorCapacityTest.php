@@ -44,7 +44,7 @@ final class HostSelectorCapacityTest extends TestCase
 
     private function createHost(string $name, int $cpu = 4, int $ram = 4096, int $disk = 100, string $source = 'discovered'): Host
     {
-        $host = Host::create([
+        $host = Host::factory()->create([
             'name' => $name,
             'endpoint_url' => 'https://10.0.0.'.rand(10, 200).':8443',
             'driver' => 'fake',
@@ -52,10 +52,11 @@ final class HostSelectorCapacityTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => $cpu,
             'total_ram_mb' => $ram,
-            'total_storage_gb' => $disk,
             'capacity_source' => $source,
             'capacity_synced_at' => now(),
         ]);
+
+        $host->storagePools()->update(['total_gb' => $disk]);
 
         $host->images()->syncWithoutDetaching([$this->image->id]);
 
@@ -84,6 +85,7 @@ final class HostSelectorCapacityTest extends TestCase
         VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'filler-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -117,6 +119,7 @@ final class HostSelectorCapacityTest extends TestCase
         VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $hostA->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($hostA->id),
             'name' => 'filler-vm-a',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -177,6 +180,7 @@ final class HostSelectorCapacityTest extends TestCase
         VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $hostA->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($hostA->id),
             'name' => 'existing-overcommit-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',

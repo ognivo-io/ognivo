@@ -102,6 +102,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'lifecycle-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -141,6 +142,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $anotherVm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'another-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -160,6 +162,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-404-delete',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -199,6 +202,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-500-delete',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -249,6 +253,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-force-delete',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -353,6 +358,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
             $vm = VirtualMachine::create([
                 'user_id' => $this->tenant->id,
                 'host_id' => $this->host->id,
+                'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
                 'name' => 'vm-unconfirmed-'.$label,
                 'incus_project' => 'default',
                 'instance_type' => 'virtual-machine',
@@ -395,6 +401,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-html-404',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -452,6 +459,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-held-reconcile',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -490,6 +498,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-failed-state-delete',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -527,6 +536,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'force-auth-test-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -567,6 +577,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'restart-test-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -593,6 +604,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $runningVm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'idempotent-running-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -609,6 +621,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $stoppedVm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'idempotent-stopped-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -625,6 +638,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $suspendedVm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'idempotent-suspended-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -659,6 +673,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'sync-reinstall-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -724,6 +739,7 @@ final class VmDeletionAndLifecycleUnificationTest extends TestCase
             $vm = VirtualMachine::create([
                 'user_id' => $this->tenant->id,
                 'host_id' => $this->host->id,
+                'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
                 'name' => 'elig-'.$action.'-'.strtolower(class_basename($stateClass)).'-'.uniqid(),
                 'incus_project' => 'default',
                 'instance_type' => 'virtual-machine',

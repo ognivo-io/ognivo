@@ -101,7 +101,7 @@ final class TenantCloudInitSettingTest extends TestCase
             'max_ips' => 10,
         ]);
 
-        $this->host = Host::create([
+        $this->host = Host::factory()->create([
             'name' => 'ci-setting-host',
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'fake',
@@ -109,7 +109,6 @@ final class TenantCloudInitSettingTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
             'auto_attach_images' => false,
@@ -536,6 +535,7 @@ final class TenantCloudInitSettingTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $owner->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-'.uniqid(),
             'incus_project' => $owner->project_name,
             'instance_type' => 'virtual-machine',

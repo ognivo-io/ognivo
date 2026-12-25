@@ -39,7 +39,7 @@ function makeVpsPlanCustomer(): User
     return $user;
 }
 
-function makePublishableHost(array $hostOverrides = [], string $poolMode = 'routed'): Host
+function makePublishableHost(array $hostOverrides = [], string $poolMode = 'routed', int $diskGb = 500): Host
 {
     $host = Host::factory()->create(array_merge([
         'is_active' => true,
@@ -47,8 +47,9 @@ function makePublishableHost(array $hostOverrides = [], string $poolMode = 'rout
         'capacity_source' => 'discovered',
         'total_cpu_cores' => 16,
         'total_ram_mb' => 16384,
-        'total_storage_gb' => 500,
     ], $hostOverrides));
+
+    $host->storagePools()->update(['total_gb' => $diskGb]);
 
     IpPool::factory()->create([
         'host_id' => $host->id,
@@ -364,8 +365,7 @@ it('returns 409 on invalid plan state transitions and 422 when publish eligibili
     makePublishableHost([
         'total_cpu_cores' => 4,
         'total_ram_mb' => 4096,
-        'total_storage_gb' => 100,
-    ], 'manual');
+    ], 'manual', 100);
 
     $tooBigPlan = VpsPlan::factory()->create(['status' => PlanDraft::class]);
     VpsPlanVersion::factory()->create([

@@ -47,6 +47,7 @@ test('parallel IP allocation under concurrent processes', function (): void {
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
 
     $pool = IpPool::create([
         'host_id' => $host->id,
@@ -68,6 +69,7 @@ test('parallel IP allocation under concurrent processes', function (): void {
         $vms[] = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => sprintf('par-vm-%s-%d', uniqid(), $i),
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -237,6 +239,7 @@ test('delete VM with allocation through a real queue worker', function (): void 
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
 
     $pool = IpPool::create([
         'host_id' => $host->id,
@@ -256,6 +259,7 @@ test('delete VM with allocation through a real queue worker', function (): void 
     $vm = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'name' => 'worker-vm-'.uniqid(),
         'incus_project' => 'default',
         'instance_type' => 'virtual-machine',
@@ -303,6 +307,7 @@ test('delete VM with allocation through a real queue worker', function (): void 
         $anotherVm = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'another-vm-'.uniqid(),
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -324,6 +329,9 @@ test('delete VM with allocation through a real queue worker', function (): void 
         expect($newAllocation->status)->toBe(IpAllocationStatus::Allocated);
         expect($anotherVm->fresh()->ipv4_address)->toBe('10.88.0.50');
     } finally {
+        putenv('PROVISION_NETWORK_WAIT_SECONDS');
+        putenv('PROVISION_POLL_INTERVAL_SECONDS');
+        unset($_ENV['PROVISION_NETWORK_WAIT_SECONDS'], $_ENV['PROVISION_POLL_INTERVAL_SECONDS']);
         IpAllocation::where('pool_id', $pool->id)->delete();
         $vm->delete();
         if ($anotherVm !== null) {
@@ -344,6 +352,7 @@ test('provisioning with empty network state through a real queue worker', functi
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
 
     $pool = IpPool::create([
         'host_id' => $host->id,
@@ -362,6 +371,7 @@ test('provisioning with empty network state through a real queue worker', functi
     $vm = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'name' => 'worker-prov-vm-'.uniqid(),
         'incus_project' => 'default',
         'instance_type' => 'virtual-machine',
@@ -406,6 +416,9 @@ test('provisioning with empty network state through a real queue worker', functi
         expect($freshVm->status->equals(Running::class))->toBeTrue();
         expect($freshVm->network_status)->toBe(NetworkStatus::Unverified);
     } finally {
+        putenv('PROVISION_NETWORK_WAIT_SECONDS');
+        putenv('PROVISION_POLL_INTERVAL_SECONDS');
+        unset($_ENV['PROVISION_NETWORK_WAIT_SECONDS'], $_ENV['PROVISION_POLL_INTERVAL_SECONDS']);
         IpAllocation::where('pool_id', $pool->id)->delete();
         $vm->delete();
         $pool->delete();
@@ -423,12 +436,14 @@ test('snapshot create, restore and delete flow through a real queue worker', fun
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
 
     $user = User::factory()->create();
 
     $vm = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'name' => 'snap-worker-vm-'.uniqid(),
         'incus_project' => 'default',
         'instance_type' => 'virtual-machine',
@@ -530,6 +545,7 @@ test('live container resize, spec discovery, assessment, and network limits on I
     $vm = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($host->id),
         'name' => 'int-resize-ct-'.uniqid(),
         'incus_project' => 'default',
         'instance_type' => 'container',

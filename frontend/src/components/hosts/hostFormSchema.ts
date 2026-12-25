@@ -6,23 +6,18 @@
 export const HOST_DEFAULTS = {
   cpuCores: 64,
   ramGb: 256,
-  storageGb: 4000,
   ramMbFallback: 262144,
   overcommit: 1.0,
 };
 
 export const CPU_OVERCOMMIT_MAX = 16;
 export const RAM_OVERCOMMIT_MAX = 4;
-export const DISK_OVERCOMMIT_MAX = 4;
-export const MIN_STORAGE_GB = 10;
 
 export interface HostCapacityInput {
   cpuCores: number;
   ramGb: number;
-  storageGb: number;
   cpuOvercommit: number;
   ramOvercommit: number;
-  diskOvercommit: number;
 }
 
 export interface HostCapacityValidationOptions {
@@ -57,24 +52,19 @@ export function isCapacityValid(
   {
     cpuCores,
     ramGb,
-    storageGb,
     cpuOvercommit,
     ramOvercommit,
-    diskOvercommit,
   }: HostCapacityInput,
   options: HostCapacityValidationOptions = {}
 ): boolean {
   const totalsValid =
-    Boolean(options.skipTotals) ||
-    (cpuCores >= 1 && ramGb >= 1 && storageGb >= MIN_STORAGE_GB);
+    Boolean(options.skipTotals) || (cpuCores >= 1 && ramGb >= 1);
 
   const overcommitValid =
     cpuOvercommit >= 1 &&
     cpuOvercommit <= CPU_OVERCOMMIT_MAX &&
     ramOvercommit >= 1 &&
-    ramOvercommit <= RAM_OVERCOMMIT_MAX &&
-    diskOvercommit >= 1 &&
-    diskOvercommit <= DISK_OVERCOMMIT_MAX;
+    ramOvercommit <= RAM_OVERCOMMIT_MAX;
 
   return totalsValid && overcommitValid;
 }
@@ -99,10 +89,8 @@ export type HostDriver = "incus" | "lxd" | "fake";
 export interface HostFormCapacityValues {
   totalCpuCores: number;
   totalRamGb: number;
-  totalStorageGb: number;
   cpuOvercommit: number;
   ramOvercommit: number;
-  diskOvercommit: number;
 }
 
 export interface HostFormCommonValues<TImages = undefined> {
@@ -157,7 +145,6 @@ export type HostFormValidationValues =
 export interface ExistingHostCapacitySnapshot {
   total_cpu_cores?: number | null;
   total_ram_mb?: number | null;
-  total_storage_gb?: number | null;
 }
 
 export interface SharedHostPayloadFields {
@@ -167,7 +154,6 @@ export interface SharedHostPayloadFields {
   is_active: boolean;
   cpu_overcommit: number;
   ram_overcommit: number;
-  disk_overcommit: number;
   auto_attach_images: boolean;
 }
 
@@ -175,7 +161,6 @@ export interface CreateHostBasePayload<TImages = undefined>
   extends SharedHostPayloadFields {
   total_cpu_cores?: number;
   total_ram_mb?: number;
-  total_storage_gb?: number;
   images?: TImages;
 }
 
@@ -195,7 +180,6 @@ export interface UpdateHostPayload<TImages = undefined>
   endpoint_url: string;
   total_cpu_cores?: number;
   total_ram_mb?: number;
-  total_storage_gb?: number;
   token?: string | null;
   images?: TImages;
 }
@@ -223,10 +207,8 @@ function isFormCapacityValid(
     {
       cpuCores: capacity.totalCpuCores,
       ramGb: capacity.totalRamGb,
-      storageGb: capacity.totalStorageGb,
       cpuOvercommit: capacity.cpuOvercommit,
       ramOvercommit: capacity.ramOvercommit,
-      diskOvercommit: capacity.diskOvercommit,
     },
     { skipTotals }
   );
@@ -271,7 +253,6 @@ function buildSharedHostPayload<TImages>(
     is_active: values.isActive,
     cpu_overcommit: values.capacity.cpuOvercommit,
     ram_overcommit: values.capacity.ramOvercommit,
-    disk_overcommit: values.capacity.diskOvercommit,
     auto_attach_images: values.autoAttachImages,
   };
 }
@@ -286,7 +267,6 @@ function buildCreateHostBasePayload<TImages>(
       : {
           total_cpu_cores: values.capacity.totalCpuCores,
           total_ram_mb: values.capacity.totalRamGb * 1024,
-          total_storage_gb: values.capacity.totalStorageGb,
         }),
     ...(values.images !== undefined ? { images: values.images } : {}),
   };
@@ -334,12 +314,6 @@ export function buildUpdateHostPayload<TImages = undefined>(
   }
   if (values.capacity.totalRamGb !== hostRamMbToGb(existingHost.total_ram_mb)) {
     payload.total_ram_mb = values.capacity.totalRamGb * 1024;
-  }
-  if (
-    values.capacity.totalStorageGb !==
-    (existingHost.total_storage_gb || HOST_DEFAULTS.storageGb)
-  ) {
-    payload.total_storage_gb = values.capacity.totalStorageGb;
   }
 
   if (values.tokenModified) {

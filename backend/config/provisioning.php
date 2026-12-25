@@ -22,17 +22,6 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Default Storage Pool
-    |--------------------------------------------------------------------------
-    |
-    | Default Incus/LXD storage pool for provisioning instances and calculating
-    | host disk capacity.
-    |
-    */
-    'storage_pool' => env('PROVISION_STORAGE_POOL', 'default'),
-
-    /*
-    |--------------------------------------------------------------------------
     | Ephemeral Guest Access Material
     |--------------------------------------------------------------------------
     |

@@ -52,6 +52,7 @@ beforeEach(function (): void {
     $this->vm = VirtualMachine::create([
         'user_id' => $this->tenant->id,
         'host_id' => $this->host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
         'name' => 'addr-vm-01',
         'incus_project' => 'user-'.$this->tenant->id,
         'instance_type' => 'virtual-machine',

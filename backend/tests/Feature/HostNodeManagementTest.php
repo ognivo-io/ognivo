@@ -63,7 +63,6 @@ final class HostNodeManagementTest extends TestCase
                 'is_active' => true,
                 'total_cpu_cores' => 64,
                 'total_ram_mb' => 262144,
-                'total_storage_gb' => 8000,
                 'capacity_source' => 'discovered',
                 'capacity_synced_at' => now(),
             ]
@@ -78,7 +77,6 @@ final class HostNodeManagementTest extends TestCase
                 'is_active' => true,
                 'total_cpu_cores' => 64,
                 'total_ram_mb' => 262144,
-                'total_storage_gb' => 8000,
                 'capacity_source' => 'discovered',
                 'capacity_synced_at' => now(),
             ]
@@ -93,11 +91,12 @@ final class HostNodeManagementTest extends TestCase
                 'is_active' => true,
                 'total_cpu_cores' => 32,
                 'total_ram_mb' => 131072,
-                'total_storage_gb' => 4000,
                 'capacity_source' => 'discovered',
                 'capacity_synced_at' => now(),
             ]
         );
+        ensureDefaultPoolId($this->frankfurtHost, 8000);
+        ensureDefaultPoolId($this->sofiaHost, 4000);
 
         // Ensure active panel certificate exists for mTLS connection tests
         app(PanelCertificateService::class)->generate();
@@ -178,6 +177,7 @@ final class HostNodeManagementTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->frankfurtHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->frankfurtHost->id),
             'name' => 'prod-api-01',
             'incus_project' => 'default',
             'os_image' => 'ubuntu:24.04',
@@ -208,6 +208,7 @@ final class HostNodeManagementTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->frankfurtHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->frankfurtHost->id),
             'name' => 'historic-vm-01',
             'incus_project' => 'default',
             'os_image' => 'ubuntu:24.04',
@@ -373,6 +374,7 @@ final class HostNodeManagementTest extends TestCase
         $frankfurtVm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->frankfurtHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->frankfurtHost->id),
             'name' => 'vm-frankfurt-01',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -386,6 +388,7 @@ final class HostNodeManagementTest extends TestCase
         $sofiaVm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->sofiaHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->sofiaHost->id),
             'name' => 'vm-sofia-01',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -595,7 +598,6 @@ final class HostNodeManagementTest extends TestCase
             'server_fingerprint' => 'abcdef1234567890',
             'total_cpu_cores' => 32,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 2000,
         ]);
 
         // Search by region

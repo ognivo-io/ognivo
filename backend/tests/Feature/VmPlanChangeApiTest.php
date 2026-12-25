@@ -110,7 +110,6 @@ function setupPlanChangeApiFixture(): array
         'capacity_source' => 'discovered',
         'total_cpu_cores' => 64,
         'total_ram_mb' => 131072,
-        'total_storage_gb' => 2000,
     ]);
 
     $pool = IpPool::factory()->create([

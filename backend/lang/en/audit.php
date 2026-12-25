@@ -58,6 +58,9 @@ $actions = [
     'host.deleted' => 'Compute host removed',
     'host.retrusted' => 'Compute host trust re-established',
     'host.resources.synced' => 'Compute host resources synchronized',
+    'host.storage_pool.discovered' => 'Compute host storage pool discovered',
+    'host.storage_pool.updated' => 'Compute host storage pool policy updated',
+    'host.storage_pool.default_changed' => 'Compute host default storage pool changed',
 
     'image.created' => 'OS image added to catalog',
     'image.updated' => 'OS image updated',

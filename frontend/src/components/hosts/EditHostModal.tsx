@@ -43,10 +43,8 @@ function getInitialCapacity(host: HostNode): HostCapacityValues {
   return {
     totalCpuCores: host.total_cpu_cores || HOST_DEFAULTS.cpuCores,
     totalRamGb: hostRamMbToGb(host.total_ram_mb),
-    totalStorageGb: host.total_storage_gb || HOST_DEFAULTS.storageGb,
     cpuOvercommit: host.cpu_overcommit ?? HOST_DEFAULTS.overcommit,
     ramOvercommit: host.ram_overcommit ?? HOST_DEFAULTS.overcommit,
-    diskOvercommit: host.disk_overcommit ?? HOST_DEFAULTS.overcommit,
   };
 }
 

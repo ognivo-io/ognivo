@@ -355,6 +355,7 @@ final class OperationOutcomeTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $owner->id,
             'host_id' => $this->incusHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->incusHost->id),
             'name' => 'vm-policy-01',
             'incus_project' => 'proj-owner',
             'instance_type' => 'virtual-machine',
