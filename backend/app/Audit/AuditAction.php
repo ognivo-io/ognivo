@@ -70,6 +70,13 @@ enum AuditAction: string
     case HostStoragePoolUpdated = 'host.storage_pool.updated';
     case HostStoragePoolDefaultChanged = 'host.storage_pool.default_changed';
 
+    // Storage Volumes
+    case StorageVolumeCreated = 'storage.volume.created';
+    case StorageVolumeAttached = 'storage.volume.attached';
+    case StorageVolumeDetached = 'storage.volume.detached';
+    case StorageVolumeResized = 'storage.volume.resized';
+    case StorageVolumeDeleted = 'storage.volume.deleted';
+
     // Image
     case ImageCreated = 'image.created';
     case ImageUpdated = 'image.updated';
