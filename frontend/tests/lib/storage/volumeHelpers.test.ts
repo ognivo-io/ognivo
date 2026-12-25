@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildRestoreConfirmMessage,
+  getNewerSnapshotsToDiscard,
   isExperimentalLxdHost,
   isValidMountPath,
   isValidVolumeLabel,
@@ -55,4 +57,21 @@ test("isExperimentalLxdHost detects lxd driver", () => {
   assert.equal(isExperimentalLxdHost("lxd"), true);
   assert.equal(isExperimentalLxdHost("LXD"), true);
   assert.equal(isExperimentalLxdHost("incus"), false);
+});
+
+test("getNewerSnapshotsToDiscard returns newer snapshot names only when discard flag is true", () => {
+  assert.deepEqual(getNewerSnapshotsToDiscard(null), []);
+  assert.deepEqual(
+    getNewerSnapshotsToDiscard({ will_discard_newer_snapshots: false, newer_snapshots_to_discard: ["snap-2"] }),
+    []
+  );
+  assert.deepEqual(
+    getNewerSnapshotsToDiscard({ will_discard_newer_snapshots: true, newer_snapshots_to_discard: ["snap-3", "snap-2"] }),
+    ["snap-3", "snap-2"]
+  );
+});
+
+test("buildRestoreConfirmMessage appends discard notice when present", () => {
+  assert.equal(buildRestoreConfirmMessage("Base.", null), "Base.");
+  assert.equal(buildRestoreConfirmMessage("Base.", "Will delete: snap-2."), "Base. Will delete: snap-2.");
 });

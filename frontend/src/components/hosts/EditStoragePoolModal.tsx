@@ -200,6 +200,20 @@ export function EditStoragePoolModal({
             </label>
           </div>
 
+          {pool.driver === "dir" && (
+            <div className="flex items-start space-x-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>{t("storage.pools.warning.dirNonCowSnapshots")}</span>
+            </div>
+          )}
+
+          {pool.zfs_refquota_advisory && (
+            <div className="flex items-start space-x-2 p-2.5 rounded-lg bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 text-[11px] text-sky-800 dark:text-sky-300">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>{t("storage.pools.warning.zfsRefquota")}</span>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">

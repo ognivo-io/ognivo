@@ -424,6 +424,8 @@ export interface VmSnapshot {
   source: "manual" | "scheduled" | string;
   status: VmSnapshotStatus | string;
   size_bytes: number | null;
+  will_discard_newer_snapshots?: boolean;
+  newer_snapshots_to_discard?: string[];
   error?: string | null;
   created_at?: string;
   updated_at?: string;

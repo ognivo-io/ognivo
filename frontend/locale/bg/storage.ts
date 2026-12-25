@@ -33,6 +33,7 @@ export default {
   "storage.pools.warning.lxdExperimental": "Драйверът LXD е експериментален. Откриването на пулове и операциите с обеми работят best-effort без живи LXD CI гаранции.",
   "storage.pools.warning.unsupportedDriver": "Този драйвер не поддържа нито root дискове, нито потребителски обеми и не може да бъде активиран.",
   "storage.pools.warning.zfsRefquota": "ZFS пулът не отчита volume.zfs.use_refquota=true. Дисковите квоти може да включват снапшоти, освен ако не е активирано на хоста.",
+  "storage.pools.warning.dirNonCowSnapshots": "Директорийните (dir) пулове не поддържат copy-on-write снапшоти. Всеки снапшот прави пълно копие (изисква свободно място >= размера на диска) и може да достигне 120s timeout при големи дискове.",
   "storage.pools.pendingChip": "+{count} нов(и) пул(а)",
   "storage.pools.edit.title": "Редактирай политика на пул",
   "storage.pools.edit.usageLabel": "Роля на пула",

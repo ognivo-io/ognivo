@@ -51,3 +51,22 @@ export function requiresStopToResize(contentType: VolumeContentType, attachedVmS
   }
   return attachedVmStatus.toLowerCase() !== "stopped";
 }
+
+export interface SnapshotDiscardMetadata {
+  will_discard_newer_snapshots?: boolean;
+  newer_snapshots_to_discard?: string[];
+}
+
+export function getNewerSnapshotsToDiscard(snapshot: SnapshotDiscardMetadata | null | undefined): string[] {
+  if (!snapshot?.will_discard_newer_snapshots || !Array.isArray(snapshot.newer_snapshots_to_discard)) {
+    return [];
+  }
+  return snapshot.newer_snapshots_to_discard.filter((name) => typeof name === "string" && name.trim() !== "");
+}
+
+export function buildRestoreConfirmMessage(baseMessage: string, discardNotice: string | null): string {
+  if (!discardNotice || discardNotice.trim() === "") {
+    return baseMessage;
+  }
+  return `${baseMessage} ${discardNotice}`;
+}

@@ -33,6 +33,7 @@ export default {
   "storage.pools.warning.lxdExperimental": "LXD driver is experimental. Storage pool discovery and volume operations run best-effort without live LXD CI guarantees.",
   "storage.pools.warning.unsupportedDriver": "This driver supports neither instance root disks nor custom volumes and cannot be activated.",
   "storage.pools.warning.zfsRefquota": "ZFS pool does not report volume.zfs.use_refquota=true. Disk quotas may include snapshots unless enabled on the host.",
+  "storage.pools.warning.dirNonCowSnapshots": "Directory (dir) pools do not support copy-on-write snapshots. Each snapshot performs a full copy (requires free space >= VM disk size) and may hit the 120s timeout on large disks.",
   "storage.pools.pendingChip": "+{count} new pool(s)",
   "storage.pools.edit.title": "Edit Storage Pool Policy",
   "storage.pools.edit.usageLabel": "Pool usage",

@@ -293,6 +293,13 @@ export function HostStoragePoolsDrawer({
                     </div>
                   )}
 
+                  {pool.driver === "dir" && (
+                    <div className="flex items-start space-x-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{t("storage.pools.warning.dirNonCowSnapshots")}</span>
+                    </div>
+                  )}
+
                   {pool.supported_volume_types.length === 0 && (
                     <div className="flex items-start space-x-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
