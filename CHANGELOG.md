@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Snapshot Storage Safeguards:**
+  - Enforced per-pool physical fill cutoffs (`max_physical_usage_percent`) and `allow_snapshots` policy toggles on snapshot creation via `SnapshotStorageGuard`.
+  - Added fresh physical free-space verification (`>= vm.disk_gb`) before creating snapshots on non-CoW `dir` storage pools, plus a non-CoW snapshot warning in the Storage Pools drawer and edit modal.
+  - Enforced ZFS `volume.zfs.remove_snapshots` rules on snapshot restore: non-latest restores are rejected with a translated error when disabled (default), and when enabled the API annotates `will_discard_newer_snapshots` / `newer_snapshots_to_discard` (without leaking pool names or drivers), the restore `ConfirmModal` lists affected snapshots, and `RestoreSnapshotJob` runs `syncFromHypervisor()` immediately after restore.
+  - Surfaced the existing `zfs_refquota_advisory` warning inside `EditStoragePoolModal` alongside `HostStoragePoolsDrawer`.
+  - Extracted `SnapshotHypervisorSyncer` to keep `VmSnapshotService` within the 400-line collaborator limit.
 - **External Volume API & Service Token Scopes**: Added `volumes:read` and `volumes:write` `TokenAbility` scopes and `/api/v1/external/volumes*` endpoints (`GET`, `POST` with `Idempotency-Key`, `attach`, `detach`, `resize`, `DELETE`) with zero storage-pool internals exposed.
 - **Volume Drift Reconciliation**: Added `drift_reports.storage_volume_id`, hourly `volumes:sync` reconciliation command (detecting `orphan_volume`, `volume_missing_on_host`, `volume_missing_in_db`, and `volume_attachment_mismatch` without false positives on unreachable hosts), and `VolumeDriftRecheck` collaborator.
 - **Admin Volume Deletion Confirmation**: Added `POST /api/v1/admin/volumes/{volume}/confirm-deletion` (blocked during tenant impersonation, requires `confirm_volume_absent` and `reason` 5–500 chars), `storage.volume.admin_confirmed_deletion` audit action, and `/admin/drift` remediation UI (`ConfirmVolumeDeletionModal`, EN/BG checklists, and `/integrations` scope group).

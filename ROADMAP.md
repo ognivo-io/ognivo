@@ -11,9 +11,9 @@ Development priorities may change based on technical requirements, community fee
 
 ### Storage & Backups
 
-- **Storage Pool Selection:** Allow administrators to select and configure the Incus storage pool used for VM and container provisioning, with support for node-specific storage configuration, storage driver metadata awareness (enabling storage-aware QoS checks), and capacity awareness.
-- **User-Attachable Storage Volumes:** Allow tenants to create, resize, attach, detach, and manage persistent Incus custom storage volumes (`block` for KVM VMs and `filesystem` for containers and VMs) within their isolated projects, integrated with node storage pools, quotas, and existing `storage.volume_*` domain events.
 - **Expanded Backup Targets:** Extend the existing `BackupTargetInterface` with additional backup destinations and storage backends, enabling remote and off-site backups, configurable retention policies, and more flexible backup strategies.
+
+*(Per-node storage pool discovery and placement, attachable custom storage volumes, and snapshot storage safeguards are implemented on the current alpha branch; see `docs/features/storage.md` and `docs/features/snapshots.md`.)*
 
 ### Compute & GPU Management
 

@@ -44,7 +44,7 @@ It is an open-source alternative to hosting panels such as SolusVM and Virtualiz
 
 ## Features
 
-- **Self-service instances:** KVM VMs and LXC containers with [SSH keys & one-time passwords](docs/features/instance-access.md), [web terminal](docs/features/console.md), [snapshots](docs/features/snapshots.md), and [metrics](docs/features/metrics.md)
+- **Self-service instances:** KVM VMs and LXC containers with [SSH keys & one-time passwords](docs/features/instance-access.md), [web terminal](docs/features/console.md), [snapshots](docs/features/snapshots.md) (with per-pool storage safeguards), [storage volumes](docs/features/storage.md), and [metrics](docs/features/metrics.md)
 - **Compute nodes & images:** [mTLS host onboarding](docs/features/host-onboarding.md) with certificate pinning, drift detection and reconciliation UI, and a curated [image catalog](docs/features/images.md)
 - **Networking:** [IPv4 and dual-stack IPAM](docs/features/networking.md) across routed, bridged, macvlan, and manual modes
 - **Plans & quotas:** [versioned VPS plans](docs/features/plans.md) with online upgrades/downgrades and race-free quota tiers

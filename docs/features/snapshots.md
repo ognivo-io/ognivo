@@ -40,6 +40,11 @@ stateDiagram-v2
 3. **Single Active Operation per VM:** Concurrent mutations on the same VM (lifecycle, snapshots, reinstall, and VPS plan changes) are serialized in the queue worker via shared `WithoutOverlapping("vm:{$id}")->shared()->releaseAfter(15)->expireAfter(360)` and the owner-safe, renewable Redis lease `VmOperationLease` (`vm-op:{$id}`, default TTL `PROVISION_VM_OPERATION_LEASE_TTL_SECONDS=300`). HTTP snapshot creation guards concurrent duplicates with a short DB `lockForUpdate()` transaction.
 4. **Quota Calculation:** Active quota usage counts snapshots in `creating`, `ready`, `restoring`, and `deleting` states. Snapshots in `failed` status do not consume quota headroom.
 5. **Compute Node Reachability Required:** Snapshots can only be created or restored when the VM's host compute node is reachable. If `host->status === 'unreachable'`, the API rejects the request immediately with HTTP `422 Unprocessable Entity` (`Host Unreachable`).
+6. **Storage Pool Safeguards:**
+   - **Per-pool physical fill cutoff:** Snapshot creation evaluates `(used_gb / total_gb) * 100 < max_physical_usage_percent` strictly on the VM's backing storage pool and rejects creation with `409 Conflict` when the cutoff is tripped.
+   - **Per-pool snapshot toggle (`allow_snapshots`):** Administrators can disable new snapshots on specific storage pools (recommended for non-CoW `dir` pools). Requests against disabled pools return `409 Conflict`.
+   - **Directory (`dir`) free-space guard:** Before creating a snapshot on a `dir` pool with `allow_snapshots` enabled, Ognivo fetches fresh physical pool space and requires free space `>= vm.disk_gb` to accommodate the full copy.
+   - **ZFS non-latest restore (`volume.zfs.remove_snapshots`):** When `volume.zfs.remove_snapshots` is not `"true"` (default), restoring a non-latest snapshot on a ZFS pool is rejected with `409 Conflict` instructing the user to delete newer snapshots first. When `"true"`, the API exposes `will_discard_newer_snapshots` and `newer_snapshots_to_discard` (without leaking pool names or drivers), the confirmation modal lists the snapshots that will be permanently deleted, and `RestoreSnapshotJob` immediately runs `VmSnapshotService::syncFromHypervisor()` after restore completes to prune removed snapshots from the database.
 
 ---
 

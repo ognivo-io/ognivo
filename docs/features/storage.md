@@ -32,9 +32,14 @@ Ognivo automatically discovers storage pools from each connected Incus (or exper
 
 ## Driver Config Allowlist & Physical Fill Cutoff
 
-- Ognivo allowlists only non-secret pool config keys (`zfs.pool_name`, `lvm.vg_name`, `source`, `volume.zfs.remove_snapshots`, `volume.zfs.use_refquota`). Secrets such as `truenas.api_key` are never stored.
-- Capacity, overcommit headroom, and physical fill cutoffs (`max_physical_usage_percent`, default `85%`) are evaluated independently per pool.
-- When physical usage reaches or exceeds `max_physical_usage_percent`, new placements and disk scale-ups are blocked regardless of overcommit headroom.
+- **Driver Config Allowlist & Advisories:**
+  - Ognivo allowlists only non-secret pool config keys (`zfs.pool_name`, `lvm.vg_name`, `source`, `volume.zfs.remove_snapshots`, `volume.zfs.use_refquota`). Secrets such as `truenas.api_key` are never stored.
+  - ZFS pools without `volume.zfs.use_refquota = "true"` display a non-blocking advisory (`zfs_refquota_advisory`) in the admin Storage Pools drawer and edit modal.
+  - Directory (`dir`) pools display a non-CoW snapshot warning alongside the `allow_snapshots` toggle highlighting the full-copy space requirement (`>= vm.disk_gb`) and 120s timeout risk.
+- **Physical Fill Cutoff & Snapshot Safeguards:**
+  - Capacity, overcommit headroom, and physical fill cutoffs (`max_physical_usage_percent`, default `85%`) are evaluated independently per pool.
+  - When physical usage reaches or exceeds `max_physical_usage_percent`, new placements, disk scale-ups, and new snapshots are blocked regardless of overcommit headroom.
+  - Snapshot creation respects `allow_snapshots` and checks fresh free space (`>= vm.disk_gb`) on `dir` pools. On ZFS pools, restoring a non-latest snapshot is blocked unless `volume.zfs.remove_snapshots = "true"`, in which case affected newer snapshots are surfaced in the restore confirmation dialog and pruned via `syncFromHypervisor()` after restore.
 
 ## Placement & Plan Eligibility
 
