@@ -123,6 +123,8 @@ Namespace: `App\Events\Storage\`
 | `storage.volume_created` | `VolumeCreated` | `volume_id` (`int`), `name` (`string`), `size_gb` (`int`), `pool` (`string`) |
 | `storage.volume_attached` | `VolumeAttached` | `volume_id` (`int`), `instance_id` (`int`), `device_path` (`string`) |
 | `storage.volume_detached` | `VolumeDetached` | `volume_id` (`int`), `instance_id` (`int`) |
+| `storage.volume_resized` | `VolumeResized` *(experimental)* | `volume_id` (`int`), `old_size_gb` (`int`), `new_size_gb` (`int`) |
+| `storage.volume_deleted` | `VolumeDeleted` *(experimental)* | `volume_id` (`int`), `name` (`string`), `pool` (`string`) |
 | `storage.snapshot_created` | `SnapshotCreated` | `snapshot_id` (`int`), `instance_id` (`int`), `name` (`string`) |
 
 ### Access & System Events (4)

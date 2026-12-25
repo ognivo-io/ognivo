@@ -54,7 +54,19 @@ Ognivo automatically discovers storage pools from each connected Incus (or exper
 
 1. Back up the database and note any compute nodes whose instances do not reside on a pool named `default`.
 2. Remove `PROVISION_STORAGE_POOL` from `.env` (no longer read).
-3. Run `php artisan migrate --force` (creates `host_storage_pools`, backfills one `default` pool per host migrating `disk_overcommit`/manual cap, sets `virtual_machines.host_storage_pool_id` to `NOT NULL`, drops `hosts.total_storage_gb` and `hosts.disk_overcommit`).
+3. Run `php artisan migrate --force` (creates `host_storage_pools`, backfills one `default` pool per host migrating `disk_overcommit`/manual cap, adds `virtual_machines.host_storage_pool_id` as `nullable` with `nullOnDelete` matching `host_id` so historical deleted VMs do not block host deletion, backfills existing VMs to each host's `default` pool, and drops `hosts.total_storage_gb` and `hosts.disk_overcommit`).
 4. Run `php artisan hosts:sync-resources` to discover real pools, drivers, `server_version`, and capacities.
 5. Open `/nodes` and click the `+N new pool(s)` chip on any node to enable or dismiss newly discovered non-default pools.
 6. Run `php artisan vm:reconcile` and inspect `/admin/drift` for any `pool_mismatch` entries.
+
+## Custom Storage Volumes
+
+Ognivo supports tenant-managed persistent `block` (virtual machine only) and `filesystem` (virtual machine and container) custom storage volumes inside each tenant's isolated `proj-{uuid}` project.
+
+- **Automated pool selection:** Tenants never choose a storage pool or tier. The backend ranks eligible volume-capable pools by: (1) dedicated `volumes`-only ahead of `instances_and_volumes`, (2) highest relative free space ratio, and (3) lowest `id`.
+- **Separated quotas & `limits.disk` sync:** `max_volumes` and `max_volume_storage_gb` default to `0` (disabled) independently of `max_storage_gb` (instance root disks). Incus `limits.disk` sums both buckets and is omitted when either is `-1` (unlimited).
+- **Optimistic-concurrency attach/detach:** Both attach and detach use `GET` → mutate `devices` → `PUT` with `If-Match: <ETag>` (retrying HTTP `412` up to 3 times). `PATCH` is never used to detach because Incus merges omitted device keys.
+- **Hotplug & resize policy:** `filesystem` volumes permit hotplug into running VMs with actionable errors when `9p`, missing `virtiofsd`, or unshared memory prevents hotplug. Attached `block` volume resize always requires the VM to be stopped (`409 VOLUME_RESIZE_REQUIRES_STOP`). After resizing a `block` volume, expand the guest filesystem inside the VM (`growpart` + `resize2fs` or `xfs_growfs`).
+- **Lifecycle safety:** Deleting a VM detaches custom volumes without deleting their data. Reinstalling a VM preserves its backing pool and reattaches custom volumes (tenants are reminded to re-mount / restore `/etc/fstab` for `block` volumes). Deleting a user removes all custom volumes before deleting the Incus project. Host deletion returns `409` while custom volumes exist. Instance snapshots cover only the root disk, not attached storage volumes.
+- **Experimental LXD note:** Custom volume operations run best-effort on the `lxd` driver with non-blocking UI warnings and without live LXD CI guarantees.
+- **Limits:** Maximum custom volumes per instance is controlled by `STORAGE_MAX_VOLUMES_PER_INSTANCE` (default `8`, clamped `1–32`). Volume size bounds are `1–10000` GiB.

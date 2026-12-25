@@ -136,7 +136,7 @@ The development example (`.env.development.example`) differs from the production
 | `RUN_SEEDERS` | `true` when `APP_ENV` is not `production`, otherwise never | `false` | `true` | Seeders run only when `APP_ENV` is not `production`, so an unset value seeds demo data in development. Must be `false` in production (enforced on boot) |
 
 ### Provisioning & Capacity
-Read by `HostSelector` (placement) and `HostCapacityGuard` (hard capacity limits). Overcommit multipliers (`cpu_overcommit`, `ram_overcommit`, `disk_overcommit`, default `1.0x`) are configured **per compute node** in the Compute Nodes UI or API rather than via global environment variables. A node accepts a new instance only if both `committed + requested <= (total * overcommit) - reserve` and `requested <= total - reserve` (single-instance physical hardware cap) hold for CPU, RAM, and disk. Committed usage sums all VMs whose status is not `deleted`, excluding `failed` VMs only when `resources_held = false` (so `failed` VMs with unconfirmed deletion and `resources_held = true` remain counted alongside provisioning and active VMs).
+Read by `HostSelector` (placement), `HostCapacityGuard`, and `PoolCapacityGuard` (hard capacity limits). `cpu_overcommit` and `ram_overcommit` (default `1.0x`) are configured **per compute node**, while `disk_overcommit`, `manual_total_gb`, and `max_physical_usage_percent` are configured **per storage pool** (`host_storage_pools`) in the Compute Nodes UI or API rather than via global environment variables. A node accepts a new instance only if both `committed + requested <= (total * overcommit) - reserve` and `requested <= total - reserve` (single-instance physical hardware cap) hold for CPU, RAM, and the selected storage pool. Committed usage sums all VMs whose status is not `deleted`, excluding `failed` VMs only when `resources_held = false` (so `failed` VMs with unconfirmed deletion and `resources_held = true` remain counted alongside provisioning and active VMs).
 
 | Variable | Code default | In `.env.production.example` | Description |
 | :--- | :--- | :--- | :--- |
@@ -147,6 +147,7 @@ Read by `HostSelector` (placement) and `HostCapacityGuard` (hard capacity limits
 | `PROVISION_POLL_INTERVAL_SECONDS` | `10` | `10` | Polling interval of the provisioning job |
 | `PROVISION_JOB_DEADLINE_SECONDS` | `900` | `900` | Overall provisioning job deadline |
 | `PROVISION_VM_OPERATION_LEASE_TTL_SECONDS` | `300` | `300` | Default Redis TTL in seconds for `VmOperationLease` guarding concurrent VM/volume mutations (safely above the 120 s hypervisor operation wait) |
+| `STORAGE_MAX_VOLUMES_PER_INSTANCE` | `8` | `8` | Maximum custom storage volumes attachable per instance (clamped to `1–32`) |
 | `ACCESS_MATERIAL_TTL_MINUTES` | `30` | `30` | Lifetime in minutes for ephemeral encrypted guest password hashes stored in `access_provisions` before expiration and purge |
 | `PASSWORD_HASH_ROUNDS` | `100000` | `100000` | SHA-512 crypt (`$6$rounds=...`) cost used by `GuestPasswordHasher` (clamped to `1000`–`999999999`) |
 | `ACCESS_PROVISION_SWEEP_SECONDS` | `120` | `120` | Age threshold in seconds after which stale `pending` guest access provisions are re-dispatched by `VmReconciliationService` |
