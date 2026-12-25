@@ -131,6 +131,7 @@ $actions = [
     'storage.volume.detached' => 'Custom storage volume detached from instance',
     'storage.volume.resized' => 'Custom storage volume resized',
     'storage.volume.deleted' => 'Custom storage volume deleted',
+    'storage.volume.admin_confirmed_deletion' => 'Storage volume deletion confirmed by admin',
 ];
 
 $nested = [];

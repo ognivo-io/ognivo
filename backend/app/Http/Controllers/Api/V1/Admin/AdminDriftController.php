@@ -42,6 +42,7 @@ final class AdminDriftController extends Controller
             ->with([
                 'host:id,name,endpoint_url,status',
                 'virtualMachine:id,name,status,user_id,resources_held,cpu_cores,ram_mb,disk_gb,ipv4_address,ipv6_address',
+                'storageVolume:id,label,incus_name,incus_project,content_type,size_gb,status,user_id,host_storage_pool_id,resources_held,error',
             ]);
 
         if ($request->filled('host_id')) {
@@ -73,7 +74,7 @@ final class AdminDriftController extends Controller
         $criticalKinds = DriftSeverity::kindsForSeverity(DriftSeverity::Critical);
 
         $query->orderByRaw(
-            "CASE WHEN kind IN ('orphan_instance', 'cleanup_failed', 'missing_in_db') THEN 0 WHEN kind IN ('resource_mismatch', 'missing_on_host') THEN 1 ELSE 2 END ASC",
+            "CASE WHEN kind IN ('orphan_instance', 'cleanup_failed', 'missing_in_db', 'orphan_volume', 'volume_missing_on_host') THEN 0 WHEN kind IN ('resource_mismatch', 'missing_on_host', 'pool_mismatch', 'volume_missing_in_db', 'volume_attachment_mismatch') THEN 1 ELSE 2 END ASC",
         )->orderByDesc('id');
 
         $perPage = min(max($request->integer('per_page', 25), 1), 100);

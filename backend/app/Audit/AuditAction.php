@@ -76,6 +76,7 @@ enum AuditAction: string
     case StorageVolumeDetached = 'storage.volume.detached';
     case StorageVolumeResized = 'storage.volume.resized';
     case StorageVolumeDeleted = 'storage.volume.deleted';
+    case StorageVolumeDeletionConfirmed = 'storage.volume.admin_confirmed_deletion';
 
     // Image
     case ImageCreated = 'image.created';

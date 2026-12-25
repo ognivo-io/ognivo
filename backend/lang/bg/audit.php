@@ -131,6 +131,7 @@ $actions = [
     'storage.volume.detached' => 'Откачен потребителски обем от инстанция',
     'storage.volume.resized' => 'Променен размер на потребителски обем',
     'storage.volume.deleted' => 'Изтрит потребителски обем за съхранение',
+    'storage.volume.admin_confirmed_deletion' => 'Потвърдено изтриване на обем за съхранение от администратор',
 ];
 
 $nested = [];

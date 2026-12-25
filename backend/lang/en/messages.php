@@ -116,6 +116,8 @@ return [
         'volume_detach_busy' => 'The instance or volume is currently busy with another operation.',
         'volume_detach_failed' => 'Failed to detach the storage volume on the hypervisor.',
         'volume_resize_failed' => 'Failed to resize the storage volume on the hypervisor. Size remains unchanged.',
+        'volume_confirm_deletion_invalid_state' => 'Deletion confirmation is only allowed for failed or deleting volumes with held resources.',
+        'volume_deletion_confirmed' => 'Volume deletion confirmed and held resources released.',
         'volume_delete_unconfirmed' => 'Volume deletion could not be confirmed. Resources remain reserved pending administrator verification.',
     ],
     'ip' => [

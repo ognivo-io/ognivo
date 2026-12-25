@@ -28,10 +28,15 @@ final class DriftReportResource extends JsonResource
     {
         $drift = $this->resource;
         $vm = $drift->relationLoaded('virtualMachine') ? $drift->virtualMachine : null;
+        $volume = $drift->relationLoaded('storageVolume') ? $drift->storageVolume : null;
         $host = $drift->relationLoaded('host') ? $drift->host : null;
         $resourcesHeld = $vm !== null && (bool) $vm->resources_held;
+        $volumeResourcesHeld = $volume !== null && (bool) $volume->resources_held;
 
-        $canManualResolve = ! (in_array($drift->kind, ['orphan_instance', 'cleanup_failed'], true) && $resourcesHeld);
+        $canManualResolve = ! (
+            (in_array($drift->kind, ['orphan_instance', 'cleanup_failed'], true) && $resourcesHeld)
+            || (in_array($drift->kind, ['orphan_volume', 'volume_missing_on_host'], true) && $volumeResourcesHeld)
+        );
 
         $rawPlanChangeId = $drift->getAttribute('active_plan_change_id');
         $activePlanChangeId = $rawPlanChangeId !== null ? Cast::int($rawPlanChangeId) : null;
@@ -57,6 +62,20 @@ final class DriftReportResource extends JsonResource
                 'disk_gb' => $vm->disk_gb,
                 'ipv4_address' => $vm->ipv4_address,
                 'ipv6_address' => $vm->ipv6_address,
+            ] : null,
+            'storage_volume_id' => $drift->storage_volume_id,
+            'storage_volume' => $volume !== null ? [
+                'id' => $volume->id,
+                'label' => $volume->label,
+                'incus_name' => $volume->incus_name,
+                'incus_project' => $volume->incus_project,
+                'content_type' => $volume->content_type->value,
+                'size_gb' => $volume->size_gb,
+                'status' => (string) $volume->status,
+                'user_id' => $volume->user_id,
+                'host_storage_pool_id' => $volume->host_storage_pool_id,
+                'resources_held' => (bool) $volume->resources_held,
+                'error' => $volume->error,
             ] : null,
             'instance_name' => $drift->instance_name,
             'incus_project' => $drift->incus_project,
