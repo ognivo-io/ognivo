@@ -11,7 +11,8 @@ Development priorities may change based on technical requirements, community fee
 
 ### Storage & Backups
 
-- **Storage Pool Selection:** Allow administrators to select and configure the Incus storage pool used for VM and container provisioning, with support for node-specific storage configuration and capacity awareness.
+- **Storage Pool Selection:** Allow administrators to select and configure the Incus storage pool used for VM and container provisioning, with support for node-specific storage configuration, storage driver metadata awareness (enabling storage-aware QoS checks), and capacity awareness.
+- **User-Attachable Storage Volumes:** Allow tenants to create, resize, attach, detach, and manage persistent Incus custom storage volumes (`block` for KVM VMs and `filesystem` for containers and VMs) within their isolated projects, integrated with node storage pools, quotas, and existing `storage.volume_*` domain events.
 - **Expanded Backup Targets:** Extend the existing `BackupTargetInterface` with additional backup destinations and storage backends, enabling remote and off-site backups, configurable retention policies, and more flexible backup strategies.
 
 ### Compute & GPU Management
@@ -45,6 +46,13 @@ Expand IPv6 capabilities to support more flexible and modern network configurati
 - Improve resource capacity tracking and visibility across compute nodes.
 - Enhance resource allocation and scheduling.
 - Improve operational visibility and monitoring for administrators.
+
+## Under Consideration
+
+The following items are not currently scheduled, but are desirable candidates for future exploration:
+
+- **Instance QoS & I/O Telemetry:** Agentless, Incus-native disk IOPS/bandwidth limits and workload prioritization where supported by the instance type and storage backend, along with corresponding I/O telemetry visibility.
+- **System Notifications:** Built-in system and operational notifications for administrators and tenants (such as host/drift alerts, quota warnings, maintenance notices, and workload events), with optional multi-channel delivery through `NotificationChannelInterface`.
 
 ## Roadmap Policy
 
