@@ -47,7 +47,7 @@ export default {
   snapshotNameHelp: "Use lowercase letters, numbers, hyphens, and underscores (max 63 characters).",
   snapshotNameInvalid: "Snapshot name must start and end with an alphanumeric character and contain only lowercase letters, numbers, hyphens, and underscores.",
   confirmRestoreSnapshotTitle: "Restore Snapshot",
-  confirmRestoreSnapshotMessage: "Restoring this snapshot will revert the virtual machine state to when the snapshot was created. Any changes made after this snapshot will be permanently lost. Instance snapshots cover only the root disk, not attached storage volumes.",
+  confirmRestoreSnapshotMessage: "Restoring this snapshot will revert the virtual machine state to when the snapshot was created. Any changes made after this snapshot will be permanently lost.",
   confirmRestoreSnapshotDiscardNewer: "Warning: restoring this snapshot will permanently discard the following newer snapshots on this storage pool: {names}.",
   confirmRestoreSnapshotBtn: "Restore Snapshot",
   confirmDeleteSnapshotTitle: "Delete Snapshot",

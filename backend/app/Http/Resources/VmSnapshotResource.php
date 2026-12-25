@@ -26,6 +26,7 @@ final class VmSnapshotResource extends JsonResource
     {
         $snapshot = $this->resource;
         $willDiscardNewer = (bool) ($snapshot->getAttribute('will_discard_newer_snapshots') ?? false);
+        $hasAttachedVolumes = (bool) ($snapshot->getAttribute('has_attached_volumes') ?? false);
         /** @var mixed $rawNewer */
         $rawNewer = $snapshot->getAttribute('newer_snapshots_to_discard');
         /** @var list<string> $newerToDiscard */
@@ -56,6 +57,7 @@ final class VmSnapshotResource extends JsonResource
             'size_bytes' => $snapshot->size_bytes,
             'will_discard_newer_snapshots' => $willDiscardNewer,
             'newer_snapshots_to_discard' => $newerToDiscard,
+            'has_attached_volumes' => $hasAttachedVolumes,
             'error' => self::sanitizeError($snapshot->error),
             'created_at' => $snapshot->created_at?->toISOString(),
         ];

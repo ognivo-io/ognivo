@@ -71,7 +71,16 @@ test("getNewerSnapshotsToDiscard returns newer snapshot names only when discard 
   );
 });
 
-test("buildRestoreConfirmMessage appends discard notice when present", () => {
+test("buildRestoreConfirmMessage appends optional notices conditionally", () => {
   assert.equal(buildRestoreConfirmMessage("Base.", null), "Base.");
-  assert.equal(buildRestoreConfirmMessage("Base.", "Will delete: snap-2."), "Base. Will delete: snap-2.");
+  assert.equal(buildRestoreConfirmMessage("Base.", null, undefined, "   "), "Base.");
+  assert.equal(buildRestoreConfirmMessage("Base.", "Root-only notice."), "Base. Root-only notice.");
+  assert.equal(
+    buildRestoreConfirmMessage("Base.", "Root-only notice.", "Will delete: snap-2."),
+    "Base. Root-only notice. Will delete: snap-2."
+  );
+  assert.equal(
+    buildRestoreConfirmMessage("Base.", null, "Will delete: snap-2."),
+    "Base. Will delete: snap-2."
+  );
 });

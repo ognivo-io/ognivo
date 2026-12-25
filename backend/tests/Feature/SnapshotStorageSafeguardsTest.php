@@ -3,10 +3,13 @@
 declare(strict_types=1);
 
 use App\Enums\Storage\StorageDriver;
+use App\Enums\Storage\StorageVolumeAttachmentStatus;
 use App\Http\Resources\HostStoragePoolResource;
 use App\Jobs\RestoreSnapshotJob;
 use App\Models\Host;
 use App\Models\HostStoragePool;
+use App\Models\StorageVolume;
+use App\Models\StorageVolumeAttachment;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
@@ -14,13 +17,17 @@ use App\Models\VmSnapshot;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Storage\SnapshotStorageGuard;
+use App\Services\VmSnapshotService;
 use App\States\Host\Ok as HostOk;
+use App\States\Snapshot\Failed;
 use App\States\Snapshot\Ready;
+use App\States\Snapshot\Restoring;
 use App\States\Vm\Running;
 use App\ValueObjects\Hypervisor\StoragePoolResources;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Spatie\Permission\Models\Role;
 
@@ -317,4 +324,149 @@ test('annotateDiscardMetadata handles empty collections safely', function (): vo
     $guard = app(SnapshotStorageGuard::class);
     $guard->annotateDiscardMetadata([]);
     expect(true)->toBeTrue();
+});
+
+test('post-restore syncFromHypervisor failure leaves restored snapshot in Ready state', function (): void {
+    [$user, $host, , $vm] = makeSnapshotSafeguardFixture(
+        driver: StorageDriver::Zfs,
+        driverConfig: ['volume.zfs.remove_snapshots' => 'true'],
+    );
+
+    $snapshot = VmSnapshot::factory()->create([
+        'virtual_machine_id' => $vm->id,
+        'user_id' => $user->id,
+        'name' => 'snap-restore-ok',
+        'status' => Restoring::class,
+    ]);
+
+    /** @var FakeHypervisorDriver $fakeDriver */
+    $fakeDriver = app(HypervisorManager::class)->driverForHost($host);
+    $fakeDriver->createSnapshot($vm, 'snap-restore-ok');
+
+    $mockSync = Mockery::mock(VmSnapshotService::class);
+    $mockSync->shouldReceive('syncFromHypervisor')
+        ->once()
+        ->with(Mockery::on(static fn (VirtualMachine $candidate): bool => $candidate->id === $vm->id))
+        ->andThrow(new RuntimeException('Transient hypervisor sync error'));
+    app()->instance(VmSnapshotService::class, $mockSync);
+
+    (new RestoreSnapshotJob($snapshot))->handle();
+
+    $snapshot->refresh();
+    expect($snapshot->status->equals(Ready::class))->toBeTrue()
+        ->and($snapshot->error)->toBeNull();
+});
+
+test('failed snapshot never reports will_discard_newer_snapshots on zfs remove_snapshots pool', function (): void {
+    [$user, , , $vm] = makeSnapshotSafeguardFixture(
+        driver: StorageDriver::Zfs,
+        driverConfig: ['volume.zfs.remove_snapshots' => 'true'],
+    );
+
+    $failed = VmSnapshot::factory()->create([
+        'virtual_machine_id' => $vm->id,
+        'user_id' => $user->id,
+        'name' => 'snap-failed',
+        'status' => Failed::class,
+        'created_at' => Carbon::parse('2026-12-01 09:00:00'),
+    ]);
+
+    VmSnapshot::factory()->create([
+        'virtual_machine_id' => $vm->id,
+        'user_id' => $user->id,
+        'name' => 'snap-ready-1',
+        'status' => Ready::class,
+        'created_at' => Carbon::parse('2026-12-01 10:00:00'),
+    ]);
+
+    VmSnapshot::factory()->create([
+        'virtual_machine_id' => $vm->id,
+        'user_id' => $user->id,
+        'name' => 'snap-ready-2',
+        'status' => Ready::class,
+        'created_at' => Carbon::parse('2026-12-01 11:00:00'),
+    ]);
+
+    $response = $this->actingAs($user)
+        ->getJson("/api/v1/vms/{$vm->id}/snapshots")
+        ->assertOk();
+
+    $byName = collect($response->json('data'))->keyBy('name');
+
+    expect($byName[$failed->name]['will_discard_newer_snapshots'])->toBeFalse()
+        ->and($byName[$failed->name]['newer_snapshots_to_discard'])->toBe([])
+        ->and($byName['snap-ready-1']['will_discard_newer_snapshots'])->toBeTrue()
+        ->and($byName['snap-ready-1']['newer_snapshots_to_discard'])->toBe(['snap-ready-2']);
+});
+
+test('exposes has_attached_volumes conditionally with a single batched query', function (): void {
+    [$user, $host, $pool, $vmWithoutVol] = makeSnapshotSafeguardFixture(
+        driver: StorageDriver::Dir,
+    );
+
+    $vmWithVol = VirtualMachine::factory()->create([
+        'user_id' => $user->id,
+        'host_id' => $host->id,
+        'host_storage_pool_id' => $pool->id,
+        'status' => Running::class,
+    ]);
+
+    $volume = StorageVolume::factory()->create([
+        'user_id' => $user->id,
+        'host_id' => $host->id,
+        'host_storage_pool_id' => $pool->id,
+        'incus_project' => $vmWithVol->incus_project,
+    ]);
+
+    StorageVolumeAttachment::query()->create([
+        'storage_volume_id' => $volume->id,
+        'virtual_machine_id' => $vmWithVol->id,
+        'device_name' => StorageVolumeAttachment::deviceNameForVolumeId($volume->id),
+        'status' => StorageVolumeAttachmentStatus::Attached,
+    ]);
+
+    $snapWithout = VmSnapshot::factory()->create([
+        'virtual_machine_id' => $vmWithoutVol->id,
+        'user_id' => $user->id,
+        'name' => 'snap-no-vol',
+        'status' => Ready::class,
+    ]);
+
+    $snapWith1 = VmSnapshot::factory()->create([
+        'virtual_machine_id' => $vmWithVol->id,
+        'user_id' => $user->id,
+        'name' => 'snap-with-vol-1',
+        'status' => Ready::class,
+    ]);
+
+    $snapWith2 = VmSnapshot::factory()->create([
+        'virtual_machine_id' => $vmWithVol->id,
+        'user_id' => $user->id,
+        'name' => 'snap-with-vol-2',
+        'status' => Ready::class,
+    ]);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    app(SnapshotStorageGuard::class)->annotateDiscardMetadata([$snapWithout, $snapWith1, $snapWith2]);
+    $queries = DB::getQueryLog();
+    DB::disableQueryLog();
+
+    $attachmentQueries = array_filter(
+        $queries,
+        static fn (array $q): bool => str_contains($q['query'], 'storage_volume_attachments'),
+    );
+
+    expect($attachmentQueries)->toHaveCount(1)
+        ->and($snapWithout->getAttribute('has_attached_volumes'))->toBeFalse()
+        ->and($snapWith1->getAttribute('has_attached_volumes'))->toBeTrue()
+        ->and($snapWith2->getAttribute('has_attached_volumes'))->toBeTrue();
+
+    $response = $this->actingAs($user)
+        ->getJson('/api/v1/snapshots')
+        ->assertOk();
+
+    $byName = collect($response->json('data'))->keyBy('name');
+    expect($byName['snap-no-vol']['has_attached_volumes'])->toBeFalse()
+        ->and($byName['snap-with-vol-1']['has_attached_volumes'])->toBeTrue();
 });

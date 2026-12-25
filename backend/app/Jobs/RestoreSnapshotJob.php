@@ -134,7 +134,18 @@ final class RestoreSnapshotJob implements ShouldQueue
             app(ReconcileInstanceStorageDevicesAction::class)->handle($vm, $vm->disk_gb);
 
             if (app(SnapshotStorageGuard::class)->shouldSyncAfterRestore($vm)) {
-                app(VmSnapshotService::class)->syncFromHypervisor($vm);
+                try {
+                    app(VmSnapshotService::class)->syncFromHypervisor($vm);
+                } catch (Throwable $syncEx) {
+                    Log::warning(sprintf(
+                        'Post-restore snapshot sync failed for VM #%d (%s): %s. Hourly snapshots:sync will reconcile.',
+                        $vm->id,
+                        $vm->name,
+                        $syncEx->getMessage(),
+                    ), [
+                        'exception' => $syncEx,
+                    ]);
+                }
             }
 
             Log::info(sprintf('Snapshot "%s" restored successfully on VM #%d (%s)', $this->snapshot->name, $vm->id, $vm->name));

@@ -9,6 +9,7 @@ use App\Exceptions\InvalidSnapshotStateException;
 use App\Exceptions\InvalidVmStateException;
 use App\Models\Host;
 use App\Models\HostStoragePool;
+use App\Models\StorageVolumeAttachment;
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
 use App\Services\Hypervisor\HypervisorManager;
@@ -114,10 +115,10 @@ final class SnapshotStorageGuard
     }
 
     /**
-     * Annotate a collection of snapshots with ZFS discard metadata without N+1 queries.
+     * Annotate a collection of snapshots with ZFS discard and attached-volume metadata without N+1 queries.
      *
-     * Sets transient `will_discard_newer_snapshots` (bool) and `newer_snapshots_to_discard` (list<string>)
-     * attributes on each VmSnapshot without leaking pool names or drivers.
+     * Sets transient `will_discard_newer_snapshots` (bool), `newer_snapshots_to_discard` (list<string>),
+     * and `has_attached_volumes` (bool) attributes on each VmSnapshot without leaking pool names or drivers.
      *
      * @param  iterable<int, VmSnapshot>  $snapshots
      */
@@ -138,12 +139,14 @@ final class SnapshotStorageGuard
         }
 
         $uniqueVmIds = array_values(array_unique($vmIds));
+        $vmIdsWithVolumes = $this->findVmIdsWithAttachedVolumes($uniqueVmIds);
         $zfsVmIds = $this->findZfsRemoveSnapshotsVmIds($uniqueVmIds);
 
         if ($zfsVmIds === []) {
             foreach ($items as $item) {
                 $item->setAttribute('will_discard_newer_snapshots', false);
                 $item->setAttribute('newer_snapshots_to_discard', []);
+                $item->setAttribute('has_attached_volumes', isset($vmIdsWithVolumes[$item->virtual_machine_id]));
             }
 
             return;
@@ -152,6 +155,15 @@ final class SnapshotStorageGuard
         $snapshotsByVm = $this->loadOrderedSnapshotsByVm($zfsVmIds);
 
         foreach ($items as $item) {
+            $item->setAttribute('has_attached_volumes', isset($vmIdsWithVolumes[$item->virtual_machine_id]));
+
+            if ($item->status->equals(Failed::class)) {
+                $item->setAttribute('will_discard_newer_snapshots', false);
+                $item->setAttribute('newer_snapshots_to_discard', []);
+
+                continue;
+            }
+
             $vmSnapshots = $snapshotsByVm[$item->virtual_machine_id] ?? null;
             if ($vmSnapshots === null) {
                 $item->setAttribute('will_discard_newer_snapshots', false);
@@ -233,6 +245,27 @@ final class SnapshotStorageGuard
 
     /**
      * @param  list<int>  $vmIds
+     * @return array<int, true>
+     */
+    private function findVmIdsWithAttachedVolumes(array $vmIds): array
+    {
+        /** @var list<int> $attachedVmIds */
+        $attachedVmIds = StorageVolumeAttachment::query()
+            ->whereIn('virtual_machine_id', $vmIds)
+            ->distinct()
+            ->pluck('virtual_machine_id')
+            ->all();
+
+        $map = [];
+        foreach ($attachedVmIds as $vmId) {
+            $map[$vmId] = true;
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  list<int>  $vmIds
      * @return list<int>
      */
     private function findZfsRemoveSnapshotsVmIds(array $vmIds): array
@@ -287,16 +320,22 @@ final class SnapshotStorageGuard
      */
     private function extractNewerNames(array $orderedNewestFirst, VmSnapshot $target): array
     {
+        if ($target->status->equals(Failed::class)) {
+            return [];
+        }
+
         $newer = [];
+        $found = false;
         foreach ($orderedNewestFirst as $entry) {
             if ($entry['id'] === $target->id) {
+                $found = true;
                 break;
             }
 
             $newer[] = $entry['name'];
         }
 
-        return $newer;
+        return $found ? $newer : [];
     }
 
     private function resolveStoragePool(VirtualMachine $vm): ?HostStoragePool

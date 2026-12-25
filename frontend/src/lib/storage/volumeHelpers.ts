@@ -64,9 +64,12 @@ export function getNewerSnapshotsToDiscard(snapshot: SnapshotDiscardMetadata | n
   return snapshot.newer_snapshots_to_discard.filter((name) => typeof name === "string" && name.trim() !== "");
 }
 
-export function buildRestoreConfirmMessage(baseMessage: string, discardNotice: string | null): string {
-  if (!discardNotice || discardNotice.trim() === "") {
-    return baseMessage;
-  }
-  return `${baseMessage} ${discardNotice}`;
+export function buildRestoreConfirmMessage(
+  baseMessage: string,
+  ...notices: Array<string | null | undefined>
+): string {
+  const validNotices = notices.filter(
+    (notice): notice is string => typeof notice === "string" && notice.trim() !== ""
+  );
+  return [baseMessage, ...validNotices].join(" ");
 }

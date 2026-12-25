@@ -199,6 +199,7 @@ final class VmSnapshotApiTest extends TestCase
             'size_bytes',
             'will_discard_newer_snapshots',
             'newer_snapshots_to_discard',
+            'has_attached_volumes',
             'error',
             'created_at',
         ], array_keys($firstItem));

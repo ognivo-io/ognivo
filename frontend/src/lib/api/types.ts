@@ -426,6 +426,7 @@ export interface VmSnapshot {
   size_bytes: number | null;
   will_discard_newer_snapshots?: boolean;
   newer_snapshots_to_discard?: string[];
+  has_attached_volumes?: boolean;
   error?: string | null;
   created_at?: string;
   updated_at?: string;

@@ -11,7 +11,6 @@ import {
   Search,
   Server,
   User as UserIcon,
-  Info,
 } from "lucide-react";
 import { VirtualMachine, User, VmSnapshot, api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -421,12 +420,6 @@ export function SnapshotsTab({
         </div>
       </div>
 
-      {/* Root-only Snapshot Notice */}
-      <div className="flex items-start gap-2 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200">
-        <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600 dark:text-blue-400" />
-        <span>{t("storage.volumes.notice.snapshotRootOnly")}</span>
-      </div>
-
       {/* Filter Toolbar */}
       <div className="flex flex-col sm:flex-row gap-3">
         {/* Search Input */}
@@ -658,6 +651,7 @@ export function SnapshotsTab({
         title={t("confirmRestoreSnapshotTitle")}
         message={buildRestoreConfirmMessage(
           t("confirmRestoreSnapshotMessage"),
+          restoreTarget?.has_attached_volumes ? t("storage.volumes.notice.snapshotRootOnly") : null,
           (() => {
             const names = getNewerSnapshotsToDiscard(restoreTarget);
             return names.length > 0
