@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Enums\Storage\VolumeContentType;
 use App\Models\Host;
 use App\Models\VirtualMachine;
 use App\Services\HostCapacityGuard;
 use App\Services\HostSelector;
+use App\Services\Storage\PoolCapacityGuard;
 use App\Support\Cast;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -67,6 +69,9 @@ final class TenantHostResource extends JsonResource
             $ipFamiliesAvailable = null;
         }
 
+        $poolGuard = app(PoolCapacityGuard::class);
+        $volumesSupported = $poolGuard->hasEligibleVolumePool($host);
+
         return [
             'id' => $host->id,
             'name' => $host->name,
@@ -75,6 +80,11 @@ final class TenantHostResource extends JsonResource
             'status' => $host->status->getValue(),
             'is_active' => (bool) $host->is_active,
             'ip_families_available' => $this->when($ipFamiliesAvailable !== null, $ipFamiliesAvailable),
+            'volumes_supported' => $volumesSupported,
+            'max_volume_gb' => [
+                'block' => $volumesSupported ? $poolGuard->getMaxSingleVolumeGb($host, VolumeContentType::Block) : 0,
+                'filesystem' => $volumesSupported ? $poolGuard->getMaxSingleVolumeGb($host, VolumeContentType::Filesystem) : 0,
+            ],
             'max_instance' => [
                 'cpu_cores' => $maxInstance['cpu'],
                 'ram_mb' => $maxInstance['ram'],

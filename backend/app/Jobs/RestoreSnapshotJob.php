@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Actions\Storage\ReconcileInstanceStorageDevicesAction;
 use App\Contracts\BackupTargetInterface;
 use App\Enums\QueueName;
 use App\Models\VirtualMachine;
@@ -122,6 +123,8 @@ final class RestoreSnapshotJob implements ShouldQueue
             $this->completed = true;
             $this->snapshot->error = null;
             $this->snapshot->status->transitionTo(Ready::class);
+
+            app(ReconcileInstanceStorageDevicesAction::class)->handle($vm, $vm->disk_gb);
 
             Log::info(sprintf('Snapshot "%s" restored successfully on VM #%d (%s)', $this->snapshot->name, $vm->id, $vm->name));
         } catch (Throwable $e) {

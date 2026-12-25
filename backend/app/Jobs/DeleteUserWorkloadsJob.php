@@ -11,6 +11,8 @@ use App\Enums\QueueName;
 use App\Exceptions\NoHypervisorAvailableException;
 use App\Models\Host;
 use App\Models\IpAllocation;
+use App\Models\StorageVolume;
+use App\Models\StorageVolumeAttachment;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\HypervisorManager;
@@ -92,6 +94,9 @@ final class DeleteUserWorkloadsJob implements ShouldQueue
 
                 $lifecycleService->delete($vm, force: true);
             }
+
+            // 1.5 Delete all custom storage volumes before deleting Incus project(s)
+            $this->deleteUserVolumes($hypervisorManager);
 
             // 2. Delete Incus project(s) on hypervisor
             $this->deleteUserProjects($hypervisorManager, $vms);
@@ -205,6 +210,32 @@ final class DeleteUserWorkloadsJob implements ShouldQueue
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Detach and delete all custom storage volumes owned by the user before deleting projects.
+     */
+    private function deleteUserVolumes(HypervisorManager $hypervisorManager): void
+    {
+        $volumes = StorageVolume::query()
+            ->with(['host', 'storagePool', 'attachment'])
+            ->where('user_id', $this->user->id)
+            ->orderBy('id')
+            ->get();
+
+        foreach ($volumes as $volume) {
+            if ($volume->attachment !== null) {
+                StorageVolumeAttachment::query()->where('id', $volume->attachment->id)->delete();
+            }
+
+            $driver = $hypervisorManager->driverForHost($volume->host);
+            $deleted = $driver->deleteCustomVolume($volume, $volume->storagePool->name);
+            if (! $deleted) {
+                throw new \RuntimeException(sprintf('Hypervisor failed to delete storage volume #%d (%s)', $volume->id, $volume->incus_name));
+            }
+
+            $volume->delete();
         }
     }
 

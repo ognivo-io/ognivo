@@ -148,6 +148,7 @@ final class HostNodeResource extends JsonResource
             'has_token' => $host->token !== null && $host->token !== '',
             'is_active' => (bool) $host->is_active,
             'auto_attach_images' => (bool) $host->auto_attach_images,
+            'volumes_supported' => $isLightweight ? false : $poolGuard->hasEligibleVolumePool($host),
             'ip_families_available' => $this->when($ipFamiliesAvailable !== null, $ipFamiliesAvailable),
             'total_cpu_cores' => $host->total_cpu_cores,
             'total_ram_mb' => $host->total_ram_mb,

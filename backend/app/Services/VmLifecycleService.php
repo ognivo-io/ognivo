@@ -22,6 +22,7 @@ use App\Models\AccessProvision;
 use App\Models\DriftReport;
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\StorageVolumeAttachment;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlanChange;
@@ -595,6 +596,9 @@ class VmLifecycleService
             $vm->save();
 
             ($this->releaseIpAction ?? app(ReleaseIpAction::class))->handle($vm);
+
+            // Detach custom storage volumes without deleting their data (volumes become available on the same node).
+            StorageVolumeAttachment::query()->where('virtual_machine_id', $vm->id)->delete();
 
             app(AccessMaterialProvider::class)->clearForVm($vm->id);
 

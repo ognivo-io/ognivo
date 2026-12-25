@@ -175,6 +175,8 @@ test('customer requests never leak host secrets or infrastructure keys across en
         'status',
         'is_active',
         'ip_families_available',
+        'volumes_supported',
+        'max_volume_gb',
         'max_instance',
     ]);
 

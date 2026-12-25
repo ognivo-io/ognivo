@@ -404,6 +404,10 @@ final class HostNodeService
             abort(422, 'Cannot delete compute node with active virtual machines deployed on it.');
         }
 
+        if (DB::table('storage_volumes')->where('host_id', $host->id)->exists()) {
+            abort(409, 'Cannot delete compute node while custom storage volumes exist on it.');
+        }
+
         $parsedDeleteHost = parse_url($host->endpoint_url, PHP_URL_HOST);
 
         DB::transaction(function () use ($host, $parsedDeleteHost): void {
