@@ -26,6 +26,10 @@ const ABILITY_GROUPS: Array<{ label: string; scopes: string[] }> = [
     label: "Snapshots & Telemetry",
     scopes: ["snapshots:read", "snapshots:write", "metrics:read"],
   },
+  {
+    label: "Storage Volumes",
+    scopes: ["volumes:read", "volumes:write"],
+  },
 ];
 
 const BILLING_PRESET_SCOPES = ABILITY_GROUPS.flatMap((g) => g.scopes);

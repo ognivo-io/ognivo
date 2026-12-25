@@ -100,4 +100,5 @@ export default {
   "audit.storage.volume.detached": "Откачен потребителски обем от инстанция",
   "audit.storage.volume.resized": "Променен размер на потребителски обем",
   "audit.storage.volume.deleted": "Изтрит потребителски обем за съхранение",
+  "audit.storage.volume.admin_confirmed_deletion": "Потвърдено изтриване на обем за съхранение от администратор",
 }

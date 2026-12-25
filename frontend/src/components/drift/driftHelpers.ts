@@ -3,6 +3,7 @@ export type DriftSeverityLevel = "critical" | "warning" | "info";
 export type DriftPrimaryAction =
   | "retry_delete"
   | "confirm_absence"
+  | "confirm_volume_absence"
   | "delete_vm"
   | "sync_state"
   | "open_plan_reconciliation"
@@ -13,6 +14,7 @@ export interface DriftActionInput {
   resolved_at: string | null;
   host?: { status: string } | null;
   virtual_machine?: { id: number; resources_held: boolean } | null;
+  storage_volume?: { id: number; resources_held: boolean } | null;
   active_plan_change_id?: number | null;
 }
 
@@ -21,10 +23,14 @@ export function getDriftSeverity(kind: string): DriftSeverityLevel {
     case "orphan_instance":
     case "cleanup_failed":
     case "missing_in_db":
+    case "orphan_volume":
+    case "volume_missing_on_host":
       return "critical";
     case "resource_mismatch":
     case "missing_on_host":
     case "pool_mismatch":
+    case "volume_missing_in_db":
+    case "volume_attachment_mismatch":
       return "warning";
     case "state_mismatch":
       return "info";
@@ -69,7 +75,19 @@ export function resolvePrimaryDriftAction(drift: DriftActionInput): DriftPrimary
     return drift.active_plan_change_id ? "open_plan_reconciliation" : null;
   }
 
+  if (drift.kind === "orphan_volume" || drift.kind === "volume_missing_on_host") {
+    return drift.storage_volume?.resources_held ? "confirm_volume_absence" : null;
+  }
+
   return null;
+}
+
+export function formatHeldVolumeSummary(volume: {
+  label: string;
+  content_type: string;
+  size_gb: number;
+}): string {
+  return `${volume.label} · ${volume.size_gb} GB ${volume.content_type}`;
 }
 
 export function formatHeldResourcesSummary(vm: {

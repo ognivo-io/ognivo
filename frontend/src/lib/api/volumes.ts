@@ -75,4 +75,13 @@ export const volumesApi = {
     request<{ data: StorageVolume }>(`/volumes/${id}`, {
       method: "DELETE",
     }),
+
+  confirmVolumeDeletion: (
+    id: number,
+    payload: { confirm_volume_absent: boolean; reason: string }
+  ) =>
+    request<{ message: string }>(`/admin/volumes/${id}/confirm-deletion`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
