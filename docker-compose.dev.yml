@@ -61,6 +61,7 @@ services:
     restart: always
     volumes:
       - ./backend:/var/www/html
+      - ./extensions:/var/www/html/extensions:ro
       - ./backend/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
     env_file:
       - .env.development
@@ -108,6 +109,7 @@ services:
     command: php artisan queue:work --queue=high,metrics,default --verbose --tries=3 --timeout=120 --max-time=3600
     volumes:
       - ./backend:/var/www/html
+      - ./extensions:/var/www/html/extensions:ro
       - ./backend/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
     env_file:
       - .env.development
@@ -152,6 +154,7 @@ services:
     command: php artisan queue:work --queue=heavy,default --verbose --tries=3 --timeout=600 --max-time=3600
     volumes:
       - ./backend:/var/www/html
+      - ./extensions:/var/www/html/extensions:ro
       - ./backend/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
     env_file:
       - .env.development
@@ -193,6 +196,7 @@ services:
     command: php artisan schedule:work
     volumes:
       - ./backend:/var/www/html
+      - ./extensions:/var/www/html/extensions:ro
       - ./backend/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
     env_file:
       - .env.development
@@ -235,6 +239,7 @@ services:
     command: php artisan incus:listen
     volumes:
       - ./backend:/var/www/html
+      - ./extensions:/var/www/html/extensions:ro
       - ./backend/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
     env_file:
       - .env.development
@@ -264,6 +269,7 @@ services:
       - "8080:8080"
     volumes:
       - ./backend:/var/www/html
+      - ./extensions:/var/www/html/extensions:ro
       - ./backend/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
     env_file:
       - .env.development
