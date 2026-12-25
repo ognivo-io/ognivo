@@ -100,7 +100,7 @@ final class IncusStorageClient
     public function getPoolResources(PendingRequest $client, string $poolName): StoragePoolResources
     {
         /** @var Response $response */
-        $response = (clone $client)->get(sprintf('/1.0/storage-pools/%s/resources', urlencode($poolName)));
+        $response = (clone $client)->get(sprintf('/1.0/storage-pools/%s/resources', rawurlencode($poolName)));
         if (! $response->successful()) {
             throw new RuntimeException(sprintf(
                 'Failed to retrieve storage pool resources for pool [%s] (HTTP %d): %s',
@@ -132,7 +132,7 @@ final class IncusStorageClient
     public function poolExists(PendingRequest $client, string $poolName): bool
     {
         /** @var Response $response */
-        $response = (clone $client)->get(sprintf('/1.0/storage-pools/%s', urlencode($poolName)));
+        $response = (clone $client)->get(sprintf('/1.0/storage-pools/%s', rawurlencode($poolName)));
         if (! $response->successful()) {
             return false;
         }
@@ -150,7 +150,7 @@ final class IncusStorageClient
         /** @var Response $response */
         $response = (clone $client)
             ->withQueryParameters(['project' => $project])
-            ->get(sprintf('/1.0/instances/%s', urlencode($instanceName)));
+            ->get(sprintf('/1.0/instances/%s', rawurlencode($instanceName)));
 
         if (! $response->successful()) {
             throw new RuntimeException(sprintf(

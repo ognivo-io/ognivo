@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - **Breaking (Phase 1 Storage Pools):** Replaced host-level disk capacity fields with per-pool accounting on `host_storage_pools`:
-  - `virtual_machines.host_storage_pool_id` is now `NOT NULL` (`restrictOnDelete`), backfilled directly to each host's `default` pool during migration (no separate backfill command). Run `php artisan hosts:sync-resources` and `php artisan vm:reconcile` after upgrading to discover real pools and flag any `pool_mismatch` drift.
+  - `virtual_machines.host_storage_pool_id` is `nullable` (`nullOnDelete`, matching `virtual_machines.host_id` so historical deleted VMs do not block host deletion), required for all active VMs, and backfilled directly to each host's `default` pool during migration (no separate backfill command). Run `php artisan hosts:sync-resources` and `php artisan vm:reconcile` after upgrading to discover real pools and flag any `pool_mismatch` drift.
   - Removed `hosts.total_storage_gb` and `hosts.disk_overcommit` columns, DTO/Request fields, `HostNodeResource` top-level fields, and frontend host form disk inputs (migrated to each host's `default` pool in `up()`).
   - Removed `PROVISION_STORAGE_POOL` environment variable and `config('provisioning.storage_pool')` (`PROVISION_HOST_DISK_RESERVE_GB` is now the global fallback when `host_storage_pools.disk_reserve_gb` is `null`).
   - Removed `TenantProjectProvisioner::discoverStoragePool()` and hardcoded `'default'` pool fallbacks; `InstanceSpecBuilder::build()` now requires an explicit storage pool name.

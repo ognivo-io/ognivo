@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Drift;
 
 use App\Models\DriftReport;
-use App\Models\User;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use Closure;
 use Throwable;
@@ -22,7 +21,6 @@ final class PoolMismatchRecheck
     public function handle(
         DriftReport $drift,
         ?HypervisorDriverInterface $driver,
-        User $admin,
         Closure $markResolved,
     ): array {
         $result = $this->evaluate($drift, $driver);
@@ -35,8 +33,6 @@ final class PoolMismatchRecheck
         if ($result['outcome'] === 'still_mismatched' && $result['actual_state'] !== null) {
             $drift->update(['actual_state' => $result['actual_state']]);
         }
-
-        unset($admin);
 
         return ['outcome' => $result['outcome'], 'message' => $result['message']];
     }
