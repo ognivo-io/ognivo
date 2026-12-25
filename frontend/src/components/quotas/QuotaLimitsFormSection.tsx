@@ -61,13 +61,13 @@ export function QuotaLimitsFormSection({
       min: 1,
     },
     {
-      label: `${t("allocatedRam")} (GB)`,
+      label: `${t("allocatedRam")} (GiB)`,
       unlimitedKey: "unlimitedRam",
       maxKey: "maxRamGb",
       min: 1,
     },
     {
-      label: `${t("storage")} (GB)`,
+      label: `${t("storage")} (GiB)`,
       unlimitedKey: "unlimitedStorage",
       maxKey: "maxStorageGb",
       min: 1,
@@ -80,7 +80,7 @@ export function QuotaLimitsFormSection({
       zeroHint: t("quotaZeroDisabledHint"),
     },
     {
-      label: `${t("volumeStorage")} (GB)`,
+      label: `${t("volumeStorage")} (GiB)`,
       unlimitedKey: "unlimitedVolumeStorage",
       maxKey: "maxVolumeStorageGb",
       min: 0,

@@ -231,7 +231,7 @@ export function buildSvgChartSegments(
 }
 
 /**
- * Formats byte quantities using binary 1024-based math with B, KB, MB, GB, TB UI labels.
+ * Formats byte quantities using binary 1024-based math with B, KiB, MiB, GiB, TiB UI labels.
  */
 export function formatMetricBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) {
@@ -249,19 +249,19 @@ export function formatMetricBytes(bytes: number | null | undefined): string {
     return `${sign}${Math.round(abs)} B`;
   }
   if (abs < mib) {
-    return `${sign}${(abs / kib).toFixed(1)} KB`;
+    return `${sign}${(abs / kib).toFixed(1)} KiB`;
   }
   if (abs < gib) {
-    return `${sign}${(abs / mib).toFixed(1)} MB`;
+    return `${sign}${(abs / mib).toFixed(1)} MiB`;
   }
   if (abs < tib) {
-    return `${sign}${(abs / gib).toFixed(2)} GB`;
+    return `${sign}${(abs / gib).toFixed(2)} GiB`;
   }
-  return `${sign}${(abs / tib).toFixed(2)} TB`;
+  return `${sign}${(abs / tib).toFixed(2)} TiB`;
 }
 
 /**
- * Formats byte-per-second throughput rates using binary 1024-based math with B/s, KB/s, MB/s, GB/s, TB/s UI labels.
+ * Formats byte-per-second throughput rates using binary 1024-based math with B/s, KiB/s, MiB/s, GiB/s, TiB/s UI labels.
  */
 export function formatMetricRateBps(bps: number | null | undefined): string {
   if (bps === null || bps === undefined || !Number.isFinite(bps)) {

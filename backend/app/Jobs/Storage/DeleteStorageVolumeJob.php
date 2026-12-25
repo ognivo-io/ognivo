@@ -8,6 +8,7 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Enums\QueueName;
 use App\Events\Storage\VolumeDeleted;
 use App\Events\StorageVolumeStatusUpdated;
 use App\Models\StorageVolume;
@@ -38,7 +39,9 @@ final class DeleteStorageVolumeJob implements ShouldQueue
 
     public function __construct(
         public readonly int $volumeId,
-    ) {}
+    ) {
+        $this->onQueue(QueueName::Heavy);
+    }
 
     /**
      * @return list<object>

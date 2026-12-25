@@ -41,7 +41,7 @@ export default {
   accessCloudInitLabel: "Cloud-Init User Data (Optional)",
   accessCloudInitToggle: "Show advanced cloud-init user-data",
   accessCloudInitPlaceholder: "#cloud-config\npackages:\n  - htop",
-  accessCloudInitHint: "Provide #cloud-config YAML or a startup script (max 64 KB).",
+  accessCloudInitHint: "Provide #cloud-config YAML or a startup script (max 64 KiB).",
   accessCloudInitUnreachableWarning: "Warning: Invalid cloud-init can leave the instance unreachable.",
   accessCloudInitNotAllowedError: "Custom cloud-init user-data is disabled by the platform administrator.",
   accessConflictBanner: "Cloud-init configuration conflicts with managed access settings. Check the highlighted fields below.",

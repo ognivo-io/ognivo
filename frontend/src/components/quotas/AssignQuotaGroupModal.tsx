@@ -173,11 +173,11 @@ export function AssignQuotaGroupModal({
                       <span className="text-gray-300 dark:text-gray-700">•</span>
                       <span>{g.max_ram_mb === -1 ? "∞" : formatPlanRam(g.max_ram_mb)} RAM</span>
                       <span className="text-gray-300 dark:text-gray-700">•</span>
-                      <span>{formatQuota(g.max_storage_gb, "GB")} Disk</span>
+                      <span>{formatQuota(g.max_storage_gb, "GiB")} Disk</span>
                       <span className="text-gray-300 dark:text-gray-700">•</span>
                       {isVolumeQuotaEnabled(g) ? (
                         <span>
-                          {formatQuota(g.max_volumes ?? 0)} Vols ({formatQuota(g.max_volume_storage_gb ?? 0, "GB")})
+                          {formatQuota(g.max_volumes ?? 0)} Vols ({formatQuota(g.max_volume_storage_gb ?? 0, "GiB")})
                         </span>
                       ) : (
                         <span className="text-gray-400 dark:text-gray-500">

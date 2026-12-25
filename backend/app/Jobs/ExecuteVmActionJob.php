@@ -31,8 +31,9 @@ final class ExecuteVmActionJob implements ShouldQueue
 
     /**
      * Timeout for lifecycle operations (seconds).
+     * Must not exceed the `high` queue worker's `--timeout=120`.
      */
-    public int $timeout = 180;
+    public int $timeout = 120;
 
     public function __construct(
         public readonly VirtualMachine $vm,

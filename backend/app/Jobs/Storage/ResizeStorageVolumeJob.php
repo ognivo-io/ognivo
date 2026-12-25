@@ -8,6 +8,7 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Enums\QueueName;
 use App\Enums\Storage\VolumeContentType;
 use App\Events\Storage\VolumeResized;
 use App\Events\StorageVolumeStatusUpdated;
@@ -44,7 +45,9 @@ final class ResizeStorageVolumeJob implements ShouldQueue
         public readonly int $volumeId,
         public readonly int $targetSizeGb,
         public readonly ?int $previousSizeGb = null,
-    ) {}
+    ) {
+        $this->onQueue(QueueName::Heavy);
+    }
 
     /**
      * @return list<object>

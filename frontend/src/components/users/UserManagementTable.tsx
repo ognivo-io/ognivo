@@ -317,13 +317,13 @@ export function UserManagementTable({
                         </span>
                         <span className="text-gray-300 dark:text-gray-700">|</span>
                         <span title="Max Disk">
-                          {formatQuotaLimit(quota?.max_storage_gb, "GB")}
+                          {formatQuotaLimit(quota?.max_storage_gb, "GiB")}
                         </span>
                         <span className="text-gray-300 dark:text-gray-700">|</span>
                         {isVolumeQuotaEnabled(quota) ? (
                           <span title={t("storageVolumes")}>
                             {formatQuotaLimit(quota?.max_volumes ?? 0)} Vols /{" "}
-                            {formatQuotaLimit(quota?.max_volume_storage_gb ?? 0, "GB")}
+                            {formatQuotaLimit(quota?.max_volume_storage_gb ?? 0, "GiB")}
                           </span>
                         ) : (
                           <span

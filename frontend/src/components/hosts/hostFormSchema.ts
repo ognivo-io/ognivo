@@ -79,7 +79,7 @@ export function isFingerprintValid(fp: string): boolean {
   return fp.trim().length >= 32;
 }
 
-/** Converts host RAM from MB to rounded GB, falling back to the default RAM MB when falsy/omitted. */
+/** Converts host RAM from MiB to rounded GiB, falling back to the default RAM MiB when falsy/omitted. */
 export function hostRamMbToGb(mb?: number | null): number {
   return Math.round((mb || HOST_DEFAULTS.ramMbFallback) / 1024);
 }

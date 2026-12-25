@@ -8,6 +8,7 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Enums\QueueName;
 use App\Enums\Storage\StorageVolumeAttachmentStatus;
 use App\Events\Storage\VolumeDetached;
 use App\Events\StorageVolumeStatusUpdated;
@@ -38,7 +39,9 @@ final class DetachStorageVolumeJob implements ShouldQueue
 
     public function __construct(
         public readonly int $attachmentId,
-    ) {}
+    ) {
+        $this->onQueue(QueueName::Heavy);
+    }
 
     /**
      * @return list<object>

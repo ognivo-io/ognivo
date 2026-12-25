@@ -90,7 +90,7 @@ export function Sidebar({
   };
 
   const primaryItemClass = (isActive: boolean) =>
-    `w-full flex items-center justify-between px-3.5 py-2 rounded-2xl text-xs font-semibold transition ${
+    `cursor-pointer w-full flex items-center justify-between px-3.5 py-2 rounded-2xl text-xs font-semibold transition ${
       isActive
         ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
         : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-900"
@@ -152,7 +152,7 @@ export function Sidebar({
             {/* Mobile close button */}
             <button
               onClick={onClose}
-              className="lg:hidden p-1.5 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              className="cursor-pointer lg:hidden p-1.5 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
               aria-label={t("closeMenu")}
             >
               <X className="w-8 h-8" />
@@ -590,7 +590,7 @@ export function Sidebar({
                   onOpenProfile();
                   onClose();
                 }}
-                className="flex items-center space-x-2.5 min-w-0 text-left hover:opacity-80 transition"
+                className="cursor-pointer flex items-center space-x-2.5 min-w-0 text-left hover:opacity-80 transition"
                 title={t("myProfile")}
               >
                 <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold text-xs flex-shrink-0">
@@ -609,7 +609,7 @@ export function Sidebar({
               <button
                 onClick={onLogout}
                 title={t("signOut")}
-                className="p-1.5 rounded-xl hover:bg-red-500/10 text-gray-400 hover:text-red-500 transition"
+                className="cursor-pointer p-1.5 rounded-xl hover:bg-red-500/10 text-gray-400 hover:text-red-500 transition"
               >
                 <LogOut className="w-4 h-4" />
               </button>

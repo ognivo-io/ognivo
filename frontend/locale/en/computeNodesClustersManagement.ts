@@ -38,7 +38,7 @@ export default {
   diskOvercommit: "Storage Overcommit (1.0x – 4.0x)",
   nodeTotalVcpus: "Total vCPUs",
   nodeTotalVcpusHint: "Corresponds to the host's logical threads (e.g. nproc / Hyper-Threading threads), not just physical cores.",
-  nodeTotalRamGb: "RAM (GB)",
+  nodeTotalRamGb: "RAM (GiB)",
   nodeReserveTooltip: ":total total − :reserved reserved for host OS",
   wizardStepNode: "Node Setup",
   wizardStepIpPools: "IP Pools",

@@ -244,7 +244,7 @@ export function QuotaGroupsModal({
                           {t("storage")}
                         </span>
                         <span className="font-mono font-bold text-gray-900 dark:text-white">
-                          {formatQuotaLimit(group.max_storage_gb, "GB")}
+                          {formatQuotaLimit(group.max_storage_gb, "GiB")}
                         </span>
                       </div>
 
@@ -273,7 +273,7 @@ export function QuotaGroupsModal({
                           </span>
                         ) : (
                           <span className="font-mono font-bold text-gray-900 dark:text-white">
-                            {formatQuotaLimit(group.max_volume_storage_gb ?? 0, "GB")}
+                            {formatQuotaLimit(group.max_volume_storage_gb ?? 0, "GiB")}
                           </span>
                         )}
                       </div>

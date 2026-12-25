@@ -41,7 +41,7 @@ export default {
   accessCloudInitLabel: "Cloud-Init User Data (По избор)",
   accessCloudInitToggle: "Покажи разширени настройки cloud-init user-data",
   accessCloudInitPlaceholder: "#cloud-config\npackages:\n  - htop",
-  accessCloudInitHint: "Въведете #cloud-config YAML или стартиращ скрипт (макс. 64 KB).",
+  accessCloudInitHint: "Въведете #cloud-config YAML или стартиращ скрипт (макс. 64 KiB).",
   accessCloudInitUnreachableWarning: "Внимание: Невалидна cloud-init конфигурация може да остави инстанцията недостъпна.",
   accessCloudInitNotAllowedError: "Потребителската cloud-init конфигурация е забранена от администратора на платформата.",
   accessConflictBanner: "Конфигурацията на cloud-init е в конфликт с управляваните настройки за достъп. Проверете маркираните полета по-долу.",

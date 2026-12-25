@@ -114,13 +114,13 @@ function transpileAndLoad(
 
 const formatPlanRamStub = (ramMb: number) => {
   if (ramMb < 1024) {
-    return `${ramMb} MB`;
+    return `${ramMb} MiB`;
   }
   const gb = ramMb / 1024;
   const gbText = Number.isInteger(gb)
     ? String(gb)
     : gb.toFixed(2).replace(/\.?0+$/, "");
-  return `${gbText} GB`;
+  return `${gbText} GiB`;
 };
 
 const formatNetworkLimitStub = (

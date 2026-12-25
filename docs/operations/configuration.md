@@ -92,10 +92,10 @@ The development example (`.env.development.example`) differs from the production
 
 | Queue | Worker(s) | Timeout | Jobs |
 | :--- | :--- | :--- | :--- |
-| `high` | `queue-worker` | `120s` | User-initiated VM actions (`ExecuteVmActionJob`), guest access provisioning (`AccessProvisionJob`), and online VPS plan changes (`ApplyVpsPlanChangeJob`, `ReconcileVpsPlanChangeJob`) |
+| `high` | `queue-worker` | `120s` | User-initiated VM actions (`ExecuteVmActionJob`) and online VPS plan changes (`ApplyVpsPlanChangeJob`, `ReconcileVpsPlanChangeJob`) |
 | `metrics` | `queue-worker` | `15s` | Scheduled host telemetry (`CollectHostMetricsJob`) |
 | `default` | `queue-worker`, `queue-worker-heavy` | — | Webhook delivery, metrics cleanup, and panel certificate alerts (`DeliverWebhookJob`, `PurgeVmMetricsJob`, `WarnExpiringPanelCertificateJob`) |
-| `heavy` | `queue-worker-heavy` | `600s` | Long-running instance provisioning, reinstalls, snapshots, and tenant deletions (`ProvisionVmJob`, `ReinstallVmJob`, `CreateSnapshotJob`, `RestoreSnapshotJob`, `DeleteSnapshotJob`, `SuspendUserWorkloadsJob`, `DeleteUserWorkloadsJob`) |
+| `heavy` | `queue-worker-heavy` | `600s` | Long-running instance provisioning, guest access provisioning, reinstalls, snapshots, custom storage volume operations, and tenant deletions (`ProvisionVmJob`, `AccessProvisionJob`, `ReinstallVmJob`, `CreateSnapshotJob`, `RestoreSnapshotJob`, `DeleteSnapshotJob`, `CreateStorageVolumeJob`, `DeleteStorageVolumeJob`, `AttachStorageVolumeJob`, `DetachStorageVolumeJob`, `ResizeStorageVolumeJob`, `SuspendUserWorkloadsJob`, `DeleteUserWorkloadsJob`) |
 
 ### Sessions & API Tokens
 | Variable | Code default | In `.env.production.example` | Description |

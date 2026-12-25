@@ -12,17 +12,17 @@ export interface VpsPlanCardProps {
 }
 
 /**
- * Formats RAM from internal binary MiB/GiB values into clean MB/GB UI labels.
+ * Formats RAM from internal binary MiB/GiB values into clean MiB/GiB UI labels.
  */
 export function formatPlanRam(ramMb: number): string {
   if (ramMb < 1024) {
-    return `${ramMb} MB`;
+    return `${ramMb} MiB`;
   }
-  const gb = ramMb / 1024;
-  const gbText = Number.isInteger(gb)
-    ? String(gb)
-    : gb.toFixed(2).replace(/\.?0+$/, "");
-  return `${gbText} GB`;
+  const gib = ramMb / 1024;
+  const gibText = Number.isInteger(gib)
+    ? String(gib)
+    : gib.toFixed(2).replace(/\.?0+$/, "");
+  return `${gibText} GiB`;
 }
 
 /**

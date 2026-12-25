@@ -43,6 +43,8 @@ final class StorageVolumeStatusUpdated implements ShouldBroadcast
             'content_type' => $volume->content_type->value,
             'size_gb' => $volume->size_gb,
             'status' => $deleted ? 'deleted' : (string) $volume->status,
+            'resources_held' => $deleted ? false : (bool) $volume->resources_held,
+            'error' => $deleted ? null : $volume->error,
             'deleted' => $deleted,
             'attachment' => $attachment !== null ? [
                 'virtual_machine_id' => $attachment->virtual_machine_id,

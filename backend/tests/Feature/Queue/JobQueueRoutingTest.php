@@ -14,6 +14,11 @@ use App\Jobs\ProvisionVmJob;
 use App\Jobs\PurgeVmMetricsJob;
 use App\Jobs\ReinstallVmJob;
 use App\Jobs\RestoreSnapshotJob;
+use App\Jobs\Storage\AttachStorageVolumeJob;
+use App\Jobs\Storage\CreateStorageVolumeJob;
+use App\Jobs\Storage\DeleteStorageVolumeJob;
+use App\Jobs\Storage\DetachStorageVolumeJob;
+use App\Jobs\Storage\ResizeStorageVolumeJob;
 use App\Jobs\SuspendUserWorkloadsJob;
 use App\Jobs\WarnExpiringPanelCertificateJob;
 use App\Models\User;
@@ -34,6 +39,11 @@ dataset('jobQueueRouting', [
     'CreateSnapshotJob -> heavy' => [CreateSnapshotJob::class, QueueName::Heavy->value],
     'RestoreSnapshotJob -> heavy' => [RestoreSnapshotJob::class, QueueName::Heavy->value],
     'DeleteSnapshotJob -> heavy' => [DeleteSnapshotJob::class, QueueName::Heavy->value],
+    'CreateStorageVolumeJob -> heavy' => [CreateStorageVolumeJob::class, QueueName::Heavy->value],
+    'DeleteStorageVolumeJob -> heavy' => [DeleteStorageVolumeJob::class, QueueName::Heavy->value],
+    'AttachStorageVolumeJob -> heavy' => [AttachStorageVolumeJob::class, QueueName::Heavy->value],
+    'DetachStorageVolumeJob -> heavy' => [DetachStorageVolumeJob::class, QueueName::Heavy->value],
+    'ResizeStorageVolumeJob -> heavy' => [ResizeStorageVolumeJob::class, QueueName::Heavy->value],
     'SuspendUserWorkloadsJob -> heavy' => [SuspendUserWorkloadsJob::class, QueueName::Heavy->value],
     'DeleteUserWorkloadsJob -> heavy' => [DeleteUserWorkloadsJob::class, QueueName::Heavy->value],
 ]);
@@ -57,6 +67,11 @@ function instantiateJobForRoutingTest(string $jobClass): object
         CreateSnapshotJob::class => new CreateSnapshotJob(new VmSnapshot),
         RestoreSnapshotJob::class => new RestoreSnapshotJob(new VmSnapshot),
         DeleteSnapshotJob::class => new DeleteSnapshotJob(new VmSnapshot),
+        CreateStorageVolumeJob::class => new CreateStorageVolumeJob(1),
+        DeleteStorageVolumeJob::class => new DeleteStorageVolumeJob(1),
+        AttachStorageVolumeJob::class => new AttachStorageVolumeJob(1),
+        DetachStorageVolumeJob::class => new DetachStorageVolumeJob(1),
+        ResizeStorageVolumeJob::class => new ResizeStorageVolumeJob(1, 20),
         SuspendUserWorkloadsJob::class => new SuspendUserWorkloadsJob(new User),
         DeleteUserWorkloadsJob::class => new DeleteUserWorkloadsJob(new User),
         default => throw new InvalidArgumentException("Unexpected job class: {$jobClass}"),
@@ -82,6 +97,11 @@ function dispatchJobForRoutingTest(string $jobClass): void
         CreateSnapshotJob::class => CreateSnapshotJob::dispatch(new VmSnapshot),
         RestoreSnapshotJob::class => RestoreSnapshotJob::dispatch(new VmSnapshot),
         DeleteSnapshotJob::class => DeleteSnapshotJob::dispatch(new VmSnapshot),
+        CreateStorageVolumeJob::class => CreateStorageVolumeJob::dispatch(1),
+        DeleteStorageVolumeJob::class => DeleteStorageVolumeJob::dispatch(1),
+        AttachStorageVolumeJob::class => AttachStorageVolumeJob::dispatch(1),
+        DetachStorageVolumeJob::class => DetachStorageVolumeJob::dispatch(1),
+        ResizeStorageVolumeJob::class => ResizeStorageVolumeJob::dispatch(1, 20),
         SuspendUserWorkloadsJob::class => SuspendUserWorkloadsJob::dispatch(new User),
         DeleteUserWorkloadsJob::class => DeleteUserWorkloadsJob::dispatch(new User),
         default => throw new InvalidArgumentException("Unexpected job class: {$jobClass}"),

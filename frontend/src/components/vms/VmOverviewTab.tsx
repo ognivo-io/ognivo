@@ -249,7 +249,7 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
               {t("disk")}
             </div>
             <div className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              {vm.disk_gb} GB
+              {vm.disk_gb} GiB
             </div>
           </div>
         </div>

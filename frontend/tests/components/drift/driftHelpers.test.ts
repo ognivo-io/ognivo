@@ -133,7 +133,7 @@ describe("driftHelpers", () => {
         ipv4_address: "192.0.2.10",
         ipv6_address: null,
       }),
-      "2 vCPU · 2 GB RAM · 20 GB Disk · 192.0.2.10"
+      "2 vCPU · 2 GiB RAM · 20 GiB Disk · 192.0.2.10"
     );
 
     assert.equal(
@@ -142,7 +142,7 @@ describe("driftHelpers", () => {
         content_type: "block",
         size_gb: 50,
       }),
-      "data-vol · 50 GB block"
+      "data-vol · 50 GiB block"
     );
   });
 });
