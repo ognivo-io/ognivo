@@ -120,6 +120,10 @@ return [
         'volume_deletion_confirmed' => 'Volume deletion confirmed and held resources released.',
         'volume_delete_unconfirmed' => 'Volume deletion could not be confirmed. Resources remain reserved pending administrator verification.',
         'snapshot_restore_volume_conflict' => 'Snapshot restore aborted because custom storage volume ":volume" has been deleted or reassigned to another instance.',
+        'snapshot_disabled_on_pool' => 'Snapshots are disabled on the storage pool hosting this instance.',
+        'snapshot_pool_cutoff_reached' => 'Snapshot creation is blocked because the storage pool has reached its physical usage cutoff.',
+        'snapshot_dir_insufficient_space' => 'Insufficient free physical space on the dir storage pool for a full snapshot copy (requires :required GiB, available :available GiB).',
+        'snapshot_zfs_newer_snapshots_exist' => 'Cannot restore a non-latest snapshot on this ZFS pool because newer snapshots exist (:names). Delete the newer snapshots first or ask an administrator to review volume.zfs.remove_snapshots.',
     ],
     'ip' => [
         'reassigned' => 'IP address reassigned successfully.',

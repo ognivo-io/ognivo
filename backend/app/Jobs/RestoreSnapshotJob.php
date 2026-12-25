@@ -12,6 +12,8 @@ use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\Hypervisor\VmOperationLease;
+use App\Services\Storage\SnapshotStorageGuard;
+use App\Services\VmSnapshotService;
 use App\States\Snapshot\Creating;
 use App\States\Snapshot\Deleting;
 use App\States\Snapshot\Failed;
@@ -130,6 +132,10 @@ final class RestoreSnapshotJob implements ShouldQueue
             $this->snapshot->status->transitionTo(Ready::class);
 
             app(ReconcileInstanceStorageDevicesAction::class)->handle($vm, $vm->disk_gb);
+
+            if (app(SnapshotStorageGuard::class)->shouldSyncAfterRestore($vm)) {
+                app(VmSnapshotService::class)->syncFromHypervisor($vm);
+            }
 
             Log::info(sprintf('Snapshot "%s" restored successfully on VM #%d (%s)', $this->snapshot->name, $vm->id, $vm->name));
         } catch (Throwable $e) {

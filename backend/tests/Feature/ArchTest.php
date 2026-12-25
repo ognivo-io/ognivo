@@ -192,7 +192,6 @@ test('arch: Services and Support collaborators stay at or below 400 lines with a
         'Services/UserService.php',
         'Services/VmLifecycleService.php',
         'Services/VmReconciliationService.php',
-        'Services/VmSnapshotService.php',
         'Services/Vps/VpsPlanChangeService.php',
         'Services/Vps/VpsPlanService.php',
         'Services/Vps/VpsPlanVersionService.php',

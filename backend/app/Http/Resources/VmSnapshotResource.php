@@ -25,6 +25,11 @@ final class VmSnapshotResource extends JsonResource
     public function toArray(Request $request): array
     {
         $snapshot = $this->resource;
+        $willDiscardNewer = (bool) ($snapshot->getAttribute('will_discard_newer_snapshots') ?? false);
+        /** @var mixed $rawNewer */
+        $rawNewer = $snapshot->getAttribute('newer_snapshots_to_discard');
+        /** @var list<string> $newerToDiscard */
+        $newerToDiscard = is_array($rawNewer) ? array_values(array_filter($rawNewer, is_string(...))) : [];
 
         return [
             'id' => $snapshot->id,
@@ -49,6 +54,8 @@ final class VmSnapshotResource extends JsonResource
             'source' => $snapshot->source,
             'status' => $snapshot->status,
             'size_bytes' => $snapshot->size_bytes,
+            'will_discard_newer_snapshots' => $willDiscardNewer,
+            'newer_snapshots_to_discard' => $newerToDiscard,
             'error' => self::sanitizeError($snapshot->error),
             'created_at' => $snapshot->created_at?->toISOString(),
         ];

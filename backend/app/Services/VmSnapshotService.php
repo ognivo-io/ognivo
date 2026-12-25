@@ -21,6 +21,8 @@ use App\Jobs\DeleteSnapshotJob;
 use App\Jobs\RestoreSnapshotJob;
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
+use App\Services\Storage\SnapshotHypervisorSyncer;
+use App\Services\Storage\SnapshotStorageGuard;
 use App\States\Host\Unreachable;
 use App\States\Snapshot\Creating;
 use App\States\Snapshot\Deleting;
@@ -33,84 +35,54 @@ use App\States\Vm\Suspended;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
- * Service orchestrating virtual machine snapshot creation, restoration, deletion,
- * and hypervisor synchronization through the BackupTargetInterface abstraction.
- *
- * Restore VM State Policy:
- * - A snapshot can only be restored when the snapshot itself is in `ready` status.
- * - The target VM must be in a stable, provisioned lifecycle state (`running`, `stopped`, or `suspended`)
- *   and must not have another snapshot operation (`creating`, `restoring`, `deleting`) currently in progress.
- * - Attempting to create or restore a snapshot while the VM is in `provisioning`, `deleting`, `deleted`,
- *   or `failed` state throws `InvalidVmStateException` (a `DomainException`).
- * - During restoration, the snapshot is marked `restoring` and `RestoreSnapshotJob` delegates to the
- *   configured `BackupTargetInterface`, which restores the instance state on the hypervisor before returning
- *   the snapshot status to `ready`.
+ * Orchestrates VM snapshot creation, restoration, deletion, and hypervisor sync.
  */
 class VmSnapshotService
 {
     private readonly UserQuotaService $quotaService;
 
+    private readonly SnapshotStorageGuard $storageGuard;
+
     public function __construct(
         private readonly BackupTargetInterface $backupTarget,
         ?UserQuotaService $quotaService = null,
         private ?AuditLogger $auditLogger = null,
+        ?SnapshotStorageGuard $storageGuard = null,
     ) {
         $this->quotaService = $quotaService ?? app(UserQuotaService::class);
         $this->auditLogger ??= app(AuditLogger::class);
-    }
-
-    private function logger(): AuditLogger
-    {
-        return $this->auditLogger ??= app(AuditLogger::class);
+        $this->storageGuard = $storageGuard ?? app(SnapshotStorageGuard::class);
     }
 
     /**
-     * Validate quota, VM state, and snapshot name (slug-safe, unique per VM),
-     * insert a snapshot record with `creating` status, and dispatch `CreateSnapshotJob`.
+     * Validate state, storage safeguards, and quota, then dispatch CreateSnapshotJob.
      *
      * @param  string|array{name?: string, source?: string}  $name
      *
-     * @throws InvalidVmStateException
-     * @throws InvalidSnapshotStateException
-     * @throws InvalidSnapshotNameException
-     * @throws DuplicateSnapshotNameException
-     * @throws SnapshotQuotaExceededException
-     * @throws ValidationException
+     * @throws InvalidVmStateException|InvalidSnapshotStateException|InvalidSnapshotNameException
+     * @throws DuplicateSnapshotNameException|SnapshotQuotaExceededException|ValidationException
      */
-    public function create(
-        VirtualMachine $vm,
-        string|array $name,
-        string $source = VmSnapshot::SOURCE_MANUAL,
-    ): VmSnapshot {
-        if (is_array($name)) {
-            $snapshotName = isset($name['name']) ? (string) $name['name'] : '';
-            $source = isset($name['source']) ? (string) $name['source'] : $source;
-        } else {
-            $snapshotName = $name;
-        }
+    public function create(VirtualMachine $vm, string|array $name, string $source = VmSnapshot::SOURCE_MANUAL): VmSnapshot
+    {
+        $snapshotName = is_array($name) ? (string) ($name['name'] ?? '') : $name;
+        $source = is_array($name) && isset($name['source']) ? (string) $name['source'] : $source;
 
         try {
             $this->assertValidVmStateForCreate($vm);
             $this->assertValidSnapshotName($snapshotName);
             $this->assertValidSource($source);
             $this->assertHostReachable($vm);
+            $this->storageGuard->assertCanCreate($vm);
 
             /** @var VmSnapshot $snapshot */
             $snapshot = DB::transaction(function () use ($vm, $snapshotName, $source): VmSnapshot {
-                $lockedVm = VirtualMachine::query()
-                    ->whereKey($vm->id)
-                    ->lockForUpdate()
-                    ->firstOrFail();
-
+                $lockedVm = VirtualMachine::query()->whereKey($vm->id)->lockForUpdate()->firstOrFail();
                 $this->assertValidVmStateForCreate($lockedVm);
 
-                if (VmSnapshot::query()
-                    ->where('virtual_machine_id', $lockedVm->id)
-                    ->where('name', $snapshotName)
-                    ->exists()
-                ) {
+                if (VmSnapshot::query()->where('virtual_machine_id', $lockedVm->id)->where('name', $snapshotName)->exists()) {
                     throw new DuplicateSnapshotNameException($snapshotName);
                 }
 
@@ -120,8 +92,8 @@ class VmSnapshotService
                     throw new SnapshotQuotaExceededException($message);
                 }
 
-                /** @var VmSnapshot $createdSnapshot */
-                $createdSnapshot = VmSnapshot::create([
+                /** @var VmSnapshot $created */
+                $created = VmSnapshot::create([
                     'virtual_machine_id' => $lockedVm->id,
                     'user_id' => $lockedVm->user_id,
                     'name' => $snapshotName,
@@ -131,61 +103,32 @@ class VmSnapshotService
                     'error' => null,
                 ]);
 
-                $this->logger()->record(new AuditEntry(
-                    action: AuditAction::VmSnapshotCreated,
-                    outcome: AuditOutcome::Success,
-                    subject: $createdSnapshot,
-                    tenantUserId: $lockedVm->user_id,
-                    visibility: 'tenant',
-                    context: [
-                        'name' => $createdSnapshot->name,
-                        'virtual_machine_id' => $lockedVm->id,
-                    ],
-                ));
+                $this->recordAudit(AuditAction::VmSnapshotCreated, $created, $lockedVm->user_id, [
+                    'name' => $created->name,
+                    'virtual_machine_id' => $lockedVm->id,
+                ]);
+                event(new SnapshotCreated($created->id, $lockedVm->id, $created->name));
 
-                event(new SnapshotCreated($createdSnapshot->id, $lockedVm->id, $createdSnapshot->name));
-
-                return $createdSnapshot;
+                return $created;
             });
-        } catch (\Throwable $e) {
-            $this->logger()->recordIndependent(new AuditEntry(
-                action: AuditAction::VmActionDenied,
-                outcome: AuditOutcome::Denied,
-                subject: $vm,
-                tenantUserId: $vm->user_id,
-                visibility: 'tenant',
-                context: [
-                    'action' => 'snapshot.create',
-                    'name' => $snapshotName,
-                    'virtual_machine_id' => $vm->id,
-                    'reason' => $e->getMessage(),
-                ],
-            ));
-
+        } catch (Throwable $e) {
+            $this->recordDenied($vm, 'snapshot.create', $snapshotName, $e->getMessage());
             throw $e;
         }
 
         event(new SnapshotStatusUpdated($snapshot));
-
         CreateSnapshotJob::dispatch($snapshot);
 
         return $snapshot;
     }
 
     /**
-     * Restore a `ready` snapshot on its virtual machine.
+     * Restore a ready snapshot on its virtual machine and dispatch RestoreSnapshotJob.
      *
-     * Marks the snapshot as `restoring` and dispatches `RestoreSnapshotJob`.
-     * Accepts either `(VmSnapshot $snapshot)` or `(VirtualMachine $vm, VmSnapshot|string|int $snapshot)`.
-     *
-     * @throws InvalidSnapshotStateException
-     * @throws InvalidVmStateException
-     * @throws ValidationException
+     * @throws InvalidSnapshotStateException|InvalidVmStateException|ValidationException
      */
-    public function restore(
-        VmSnapshot|VirtualMachine $snapshotOrVm,
-        VmSnapshot|string|int|null $snapshot = null,
-    ): VmSnapshot {
+    public function restore(VmSnapshot|VirtualMachine $snapshotOrVm, VmSnapshot|string|int|null $snapshot = null): VmSnapshot
+    {
         $resolvedSnapshot = null;
 
         try {
@@ -193,57 +136,36 @@ class VmSnapshotService
 
             /** @var VmSnapshot $targetSnapshot */
             $targetSnapshot = DB::transaction(function () use ($vm, $resolvedSnapshot): VmSnapshot {
-                /** @var VmSnapshot $lockedSnapshot */
-                $lockedSnapshot = VmSnapshot::query()
-                    ->whereKey($resolvedSnapshot->id)
-                    ->lockForUpdate()
-                    ->firstOrFail();
+                /** @var VmSnapshot $locked */
+                $locked = VmSnapshot::query()->whereKey($resolvedSnapshot->id)->lockForUpdate()->firstOrFail();
 
-                if (! $lockedSnapshot->status->equals(Ready::class)) {
+                if (! $locked->status->equals(Ready::class)) {
                     throw new InvalidSnapshotStateException(
-                        $lockedSnapshot->status->getValue(),
+                        $locked->status->getValue(),
                         'restore',
-                        sprintf('Cannot restore snapshot "%s" while in "%s" status. Only "ready" snapshots can be restored.', $lockedSnapshot->name, $lockedSnapshot->status->getValue())
+                        sprintf('Cannot restore snapshot "%s" while in "%s" status. Only "ready" snapshots can be restored.', $locked->name, $locked->status->getValue()),
                     );
                 }
 
-                $this->assertValidVmStateForRestore($vm, $lockedSnapshot);
+                $this->assertValidVmStateForRestore($vm, $locked);
                 $this->assertHostReachable($vm);
+                $this->storageGuard->assertCanRestore($vm, $locked);
 
-                $lockedSnapshot->error = null;
-                $lockedSnapshot->status->transitionTo(Restoring::class);
+                $locked->error = null;
+                $locked->status->transitionTo(Restoring::class);
 
-                $this->logger()->record(new AuditEntry(
-                    action: AuditAction::VmSnapshotRestored,
-                    outcome: AuditOutcome::Success,
-                    subject: $lockedSnapshot,
-                    tenantUserId: $vm->user_id,
-                    visibility: 'tenant',
-                    context: [
-                        'name' => $lockedSnapshot->name,
-                        'virtual_machine_id' => $vm->id,
-                        'previous_state' => (string) $vm->status,
-                    ],
-                ));
+                $this->recordAudit(AuditAction::VmSnapshotRestored, $locked, $vm->user_id, [
+                    'name' => $locked->name,
+                    'virtual_machine_id' => $vm->id,
+                    'previous_state' => (string) $vm->status,
+                ]);
 
-                return $lockedSnapshot;
+                return $locked;
             });
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             $subjectVm = $snapshotOrVm instanceof VirtualMachine ? $snapshotOrVm : $snapshotOrVm->virtualMachine;
-            $this->logger()->recordIndependent(new AuditEntry(
-                action: AuditAction::VmActionDenied,
-                outcome: AuditOutcome::Denied,
-                subject: $subjectVm,
-                tenantUserId: $subjectVm->user_id,
-                visibility: 'tenant',
-                context: [
-                    'action' => 'snapshot.restore',
-                    'name' => $resolvedSnapshot !== null ? $resolvedSnapshot->name : (is_string($snapshot) ? $snapshot : null),
-                    'virtual_machine_id' => $subjectVm->id,
-                    'reason' => $e->getMessage(),
-                ],
-            ));
-
+            $name = $resolvedSnapshot !== null ? $resolvedSnapshot->name : (is_string($snapshot) ? $snapshot : null);
+            $this->recordDenied($subjectVm, 'snapshot.restore', $name, $e->getMessage());
             throw $e;
         }
 
@@ -257,16 +179,12 @@ class VmSnapshotService
     }
 
     /**
-     * Mark a snapshot as `deleting` and dispatch `DeleteSnapshotJob`.
-     *
-     * Accepts either `(VmSnapshot $snapshot)` or `(VirtualMachine $vm, VmSnapshot|string|int $snapshot)`.
+     * Mark a snapshot as deleting and dispatch DeleteSnapshotJob.
      *
      * @throws InvalidSnapshotStateException
      */
-    public function delete(
-        VmSnapshot|VirtualMachine $snapshotOrVm,
-        VmSnapshot|string|int|null $snapshot = null,
-    ): VmSnapshot {
+    public function delete(VmSnapshot|VirtualMachine $snapshotOrVm, VmSnapshot|string|int|null $snapshot = null): VmSnapshot
+    {
         $resolvedSnapshot = null;
         $wasFailed = false;
 
@@ -275,64 +193,40 @@ class VmSnapshotService
 
             /** @var VmSnapshot $targetSnapshot */
             $targetSnapshot = DB::transaction(function () use ($resolvedSnapshot, &$wasFailed): VmSnapshot {
-                /** @var VmSnapshot $lockedSnapshot */
-                $lockedSnapshot = VmSnapshot::query()
-                    ->whereKey($resolvedSnapshot->id)
-                    ->lockForUpdate()
-                    ->firstOrFail();
+                /** @var VmSnapshot $locked */
+                $locked = VmSnapshot::query()->whereKey($resolvedSnapshot->id)->lockForUpdate()->firstOrFail();
 
-                if ($lockedSnapshot->status->equals(Restoring::class)) {
+                if ($locked->status->equals(Restoring::class)) {
                     throw new InvalidSnapshotStateException(
-                        $lockedSnapshot->status->getValue(),
+                        $locked->status->getValue(),
                         'delete',
-                        sprintf('Cannot delete snapshot "%s" while it is currently restoring.', $lockedSnapshot->name)
+                        sprintf('Cannot delete snapshot "%s" while it is currently restoring.', $locked->name),
                     );
                 }
 
-                if (! $lockedSnapshot->status->equals(Ready::class, Failed::class)) {
+                if (! $locked->status->equals(Ready::class, Failed::class)) {
                     throw new InvalidSnapshotStateException(
-                        $lockedSnapshot->status->getValue(),
+                        $locked->status->getValue(),
                         'delete',
-                        sprintf('Cannot delete snapshot "%s" while in "%s" status.', $lockedSnapshot->name, $lockedSnapshot->status->getValue())
+                        sprintf('Cannot delete snapshot "%s" while in "%s" status.', $locked->name, $locked->status->getValue()),
                     );
                 }
 
-                $wasFailed = $lockedSnapshot->status->equals(Failed::class);
+                $wasFailed = $locked->status->equals(Failed::class);
+                $locked->error = null;
+                $locked->status->transitionTo(Deleting::class);
 
-                $lockedSnapshot->error = null;
-                $lockedSnapshot->status->transitionTo(Deleting::class);
+                $this->recordAudit(AuditAction::VmSnapshotDeleted, $locked, $locked->user_id, [
+                    'name' => $locked->name,
+                    'virtual_machine_id' => $locked->virtual_machine_id,
+                ]);
 
-                $this->logger()->record(new AuditEntry(
-                    action: AuditAction::VmSnapshotDeleted,
-                    outcome: AuditOutcome::Success,
-                    subject: $lockedSnapshot,
-                    tenantUserId: $lockedSnapshot->user_id,
-                    visibility: 'tenant',
-                    context: [
-                        'name' => $lockedSnapshot->name,
-                        'virtual_machine_id' => $lockedSnapshot->virtual_machine_id,
-                    ],
-                ));
-
-                return $lockedSnapshot;
+                return $locked;
             });
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             /** @var VirtualMachine|null $subjectVm */
             $subjectVm = $snapshotOrVm instanceof VirtualMachine ? $snapshotOrVm : $snapshotOrVm->virtualMachine;
-            $this->logger()->recordIndependent(new AuditEntry(
-                action: AuditAction::VmActionDenied,
-                outcome: AuditOutcome::Denied,
-                subject: $subjectVm,
-                tenantUserId: $subjectVm !== null ? $subjectVm->user_id : null,
-                visibility: 'tenant',
-                context: [
-                    'action' => 'snapshot.delete',
-                    'name' => $resolvedSnapshot?->name,
-                    'virtual_machine_id' => $resolvedSnapshot !== null ? $resolvedSnapshot->virtual_machine_id : ($subjectVm !== null ? $subjectVm->id : null),
-                    'reason' => $e->getMessage(),
-                ],
-            ));
-
+            $this->recordDenied($subjectVm, 'snapshot.delete', $resolvedSnapshot?->name, $e->getMessage());
             throw $e;
         }
 
@@ -346,116 +240,32 @@ class VmSnapshotService
     }
 
     /**
-     * Reconcile database snapshot rows for the given VM with the live snapshots reported by the BackupTarget.
-     *
-     * - Externally created snapshots on the hypervisor are inserted as `ready`.
-     * - Existing snapshots present on the hypervisor have their metadata (`size_bytes`, `status=ready`) updated.
-     * - Stale database rows no longer present on the hypervisor are removed.
+     * Reconcile database snapshot rows for the given VM with live hypervisor snapshots.
      *
      * @return Collection<int, VmSnapshot>
      */
     public function syncFromHypervisor(VirtualMachine $vm): Collection
     {
-        $liveSnapshots = $this->backupTarget->list($vm);
-
-        /** @var array<string, array{name: string, created_at: string, size: int|null}> $liveByName */
-        $liveByName = [];
-        foreach ($liveSnapshots as $item) {
-            $name = trim($item['name']);
-            if ($name === '') {
-                continue;
-            }
-            $liveByName[$name] = [
-                'name' => $name,
-                'created_at' => $item['created_at'],
-                'size' => $item['size'],
-            ];
-        }
-
-        DB::transaction(function () use ($vm, $liveByName): void {
-            /** @var Collection<int, VmSnapshot> $dbSnapshots */
-            $dbSnapshots = $vm->snapshots()->get();
-            $seenNames = [];
-
-            foreach ($dbSnapshots as $dbSnapshot) {
-                $name = $dbSnapshot->name;
-
-                if (isset($liveByName[$name])) {
-                    $seenNames[$name] = true;
-                    $live = $liveByName[$name];
-
-                    if ($live['size'] !== null) {
-                        $dbSnapshot->size_bytes = $live['size'];
-                    }
-                    if ($dbSnapshot->status->equals(Creating::class)) {
-                        $dbSnapshot->error = null;
-                        $dbSnapshot->status->transitionTo(Ready::class);
-                    } elseif ($dbSnapshot->status->equals(Ready::class)) {
-                        $dbSnapshot->error = null;
-                        if ($dbSnapshot->isDirty()) {
-                            $dbSnapshot->save();
-                        }
-                    } elseif ($dbSnapshot->isDirty()) {
-                        $dbSnapshot->save();
-                    }
-                } elseif (! $dbSnapshot->status->equals(Creating::class, Deleting::class, Failed::class)) {
-                    // Snapshot no longer exists on hypervisor -> remove stale DB row (preserve in-flight creating/deleting jobs and failed records)
-                    $dbSnapshot->delete();
-                }
-            }
-
-            // Insert snapshots that exist on the hypervisor but not in the database
-            foreach ($liveByName as $name => $live) {
-                if (isset($seenNames[$name])) {
-                    continue;
-                }
-
-                VmSnapshot::create([
-                    'virtual_machine_id' => $vm->id,
-                    'user_id' => $vm->user_id,
-                    'name' => $name,
-                    'source' => VmSnapshot::SOURCE_MANUAL,
-                    'status' => Ready::class,
-                    'size_bytes' => $live['size'],
-                    'error' => null,
-                ]);
-            }
-        });
-
-        return $vm->snapshots()->orderBy('id')->get();
+        return app(SnapshotHypervisorSyncer::class)->sync($this->backupTarget, $vm);
     }
 
     /**
-     * Validate that the compute node hosting the VM is reachable.
-     *
      * @throws ValidationException
      */
     private function assertHostReachable(VirtualMachine $vm): void
     {
-        if ($vm->relationLoaded('host')) {
-            $host = $vm->host;
-        } else {
-            $host = $vm->host()->first();
+        $host = $vm->relationLoaded('host') ? $vm->host : $vm->host()->first();
+        if ($host === null || ! $host->status->equals(Unreachable::class)) {
+            return;
         }
 
-        if ($host !== null && $host->status->equals(Unreachable::class)) {
-            $exception = ValidationException::withMessages([
-                'host' => ['The compute node hosting this virtual machine is currently unreachable.'],
-            ]);
-            $exception->errorBag = 'default';
-            $exception->response = response()->json([
-                'message' => 'Host Unreachable',
-                'errors' => [
-                    'host' => ['The compute node hosting this virtual machine is currently unreachable.'],
-                ],
-            ], 422);
-            throw $exception;
-        }
+        $exception = ValidationException::withMessages(['host' => ['The compute node hosting this virtual machine is currently unreachable.']]);
+        $exception->errorBag = 'default';
+        $exception->response = response()->json(['message' => 'Host Unreachable', 'errors' => ['host' => ['The compute node hosting this virtual machine is currently unreachable.']]], 422);
+        throw $exception;
     }
 
     /**
-     * Validate that the VM is in a state that permits creating a snapshot.
-     *
      * @throws InvalidVmStateException
      */
     private function assertValidVmStateForCreate(VirtualMachine $vm): void
@@ -464,31 +274,17 @@ class VmSnapshotService
             throw new InvalidVmStateException(
                 (string) $vm->status,
                 'create snapshot',
-                sprintf(
-                    'Cannot create snapshot while virtual machine "%s" is in "%s" state. VM must be running, stopped, or suspended.',
-                    $vm->name,
-                    (string) $vm->status
-                )
+                sprintf('Cannot create snapshot while virtual machine "%s" is in "%s" state. VM must be running, stopped, or suspended.', $vm->name, (string) $vm->status),
             );
         }
 
-        $hasRestoring = VmSnapshot::query()
-            ->where('virtual_machine_id', $vm->id)
-            ->where('status', VmSnapshot::STATUS_RESTORING)
-            ->exists();
-
+        $hasRestoring = VmSnapshot::query()->where('virtual_machine_id', $vm->id)->where('status', VmSnapshot::STATUS_RESTORING)->exists();
         if ($hasRestoring) {
-            throw new InvalidVmStateException(
-                'restoring',
-                'create snapshot',
-                sprintf('Cannot create snapshot while virtual machine "%s" is currently restoring a snapshot.', $vm->name)
-            );
+            throw new InvalidVmStateException('restoring', 'create snapshot', sprintf('Cannot create snapshot while virtual machine "%s" is currently restoring a snapshot.', $vm->name));
         }
     }
 
     /**
-     * Validate that the VM is in a state that permits restoring a snapshot.
-     *
      * @throws InvalidVmStateException
      */
     private function assertValidVmStateForRestore(VirtualMachine $vm, VmSnapshot $snapshot): void
@@ -497,46 +293,27 @@ class VmSnapshotService
             throw new InvalidVmStateException(
                 (string) $vm->status,
                 'restore snapshot',
-                sprintf(
-                    'Cannot restore snapshot while virtual machine "%s" is in "%s" state. VM must be running, stopped, or suspended.',
-                    $vm->name,
-                    (string) $vm->status
-                )
+                sprintf('Cannot restore snapshot while virtual machine "%s" is in "%s" state. VM must be running, stopped, or suspended.', $vm->name, (string) $vm->status),
             );
         }
 
-        $hasBusySnapshot = VmSnapshot::query()
+        $hasBusy = VmSnapshot::query()
             ->where('virtual_machine_id', $vm->id)
             ->where('id', '!=', $snapshot->id)
-            ->whereIn('status', [
-                VmSnapshot::STATUS_CREATING,
-                VmSnapshot::STATUS_RESTORING,
-                VmSnapshot::STATUS_DELETING,
-            ])
+            ->whereIn('status', [VmSnapshot::STATUS_CREATING, VmSnapshot::STATUS_RESTORING, VmSnapshot::STATUS_DELETING])
             ->exists();
 
-        if ($hasBusySnapshot) {
-            throw new InvalidVmStateException(
-                'busy',
-                'restore snapshot',
-                sprintf('Cannot restore snapshot while virtual machine "%s" has another snapshot operation in progress.', $vm->name)
-            );
+        if ($hasBusy) {
+            throw new InvalidVmStateException('busy', 'restore snapshot', sprintf('Cannot restore snapshot while virtual machine "%s" has another snapshot operation in progress.', $vm->name));
         }
     }
 
-    /**
-     * Check whether the virtual machine is in a stable provisioned state (`running`, `stopped`, or `suspended`).
-     */
     private function isVmInStableState(VirtualMachine $vm): bool
     {
-        return $vm->status->equals(Running::class)
-            || $vm->status->equals(Stopped::class)
-            || $vm->status->equals(Suspended::class);
+        return $vm->status->equals(Running::class) || $vm->status->equals(Stopped::class) || $vm->status->equals(Suspended::class);
     }
 
     /**
-     * Validate that the snapshot name is a non-empty, slug-safe identifier.
-     *
      * @throws InvalidSnapshotNameException
      */
     private function assertValidSnapshotName(string $name): void
@@ -547,8 +324,6 @@ class VmSnapshotService
     }
 
     /**
-     * Validate snapshot source value.
-     *
      * @throws InvalidSnapshotNameException
      */
     private function assertValidSource(string $source): void
@@ -559,14 +334,10 @@ class VmSnapshotService
     }
 
     /**
-     * Resolve `[VirtualMachine, VmSnapshot]` from flexible argument combinations.
-     *
      * @return array{0: VirtualMachine, 1: VmSnapshot}
      */
-    private function resolveVmAndSnapshot(
-        VmSnapshot|VirtualMachine $snapshotOrVm,
-        VmSnapshot|string|int|null $snapshot = null,
-    ): array {
+    private function resolveVmAndSnapshot(VmSnapshot|VirtualMachine $snapshotOrVm, VmSnapshot|string|int|null $snapshot = null): array
+    {
         if ($snapshotOrVm instanceof VmSnapshot) {
             /** @var VirtualMachine $vm */
             $vm = $snapshotOrVm->virtualMachine ?? VirtualMachine::findOrFail($snapshotOrVm->virtual_machine_id);
@@ -574,34 +345,55 @@ class VmSnapshotService
             return [$vm, $snapshotOrVm];
         }
 
-        $vm = $snapshotOrVm;
-
         if ($snapshot instanceof VmSnapshot) {
-            if ($snapshot->virtual_machine_id !== $vm->id) {
-                throw new InvalidSnapshotStateException(
-                    $snapshot->status->getValue(),
-                    'operate on',
-                    sprintf('Snapshot "%s" does not belong to virtual machine #%d.', $snapshot->name, $vm->id)
-                );
+            if ($snapshot->virtual_machine_id !== $snapshotOrVm->id) {
+                throw new InvalidSnapshotStateException($snapshot->status->getValue(), 'operate on', sprintf('Snapshot "%s" does not belong to virtual machine #%d.', $snapshot->name, $snapshotOrVm->id));
             }
 
-            return [$vm, $snapshot];
+            return [$snapshotOrVm, $snapshot];
         }
 
         if (is_int($snapshot)) {
             /** @var VmSnapshot $found */
-            $found = $vm->snapshots()->whereKey($snapshot)->firstOrFail();
+            $found = $snapshotOrVm->snapshots()->whereKey($snapshot)->firstOrFail();
 
-            return [$vm, $found];
+            return [$snapshotOrVm, $found];
         }
 
         if (is_string($snapshot) && $snapshot !== '') {
             /** @var VmSnapshot $found */
-            $found = $vm->snapshots()->where('name', $snapshot)->firstOrFail();
+            $found = $snapshotOrVm->snapshots()->where('name', $snapshot)->firstOrFail();
 
-            return [$vm, $found];
+            return [$snapshotOrVm, $found];
         }
 
         throw new InvalidSnapshotStateException('unknown', 'resolve', 'A valid VmSnapshot instance, ID, or name must be provided.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $context
+     */
+    private function recordAudit(AuditAction $action, VmSnapshot $snapshot, int $tenantUserId, array $context): void
+    {
+        ($this->auditLogger ??= app(AuditLogger::class))->record(new AuditEntry(
+            action: $action,
+            outcome: AuditOutcome::Success,
+            subject: $snapshot,
+            tenantUserId: $tenantUserId,
+            visibility: 'tenant',
+            context: $context,
+        ));
+    }
+
+    private function recordDenied(?VirtualMachine $vm, string $action, ?string $name, string $reason): void
+    {
+        ($this->auditLogger ??= app(AuditLogger::class))->recordIndependent(new AuditEntry(
+            action: AuditAction::VmActionDenied,
+            outcome: AuditOutcome::Denied,
+            subject: $vm,
+            tenantUserId: $vm?->user_id,
+            visibility: 'tenant',
+            context: ['action' => $action, 'name' => $name, 'virtual_machine_id' => $vm?->id, 'reason' => $reason],
+        ));
     }
 }
