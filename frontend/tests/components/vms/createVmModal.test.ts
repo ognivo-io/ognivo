@@ -580,7 +580,7 @@ describe("CreateVmModal & Plan-based Provisioning Tests", () => {
       assert.ok(adminHtml.includes('data-testid="create-vm-advanced-section"'));
     });
 
-    it("renders Network section only when a host supports IPv6 and keeps Access & Network collapsed by default", () => {
+    it("renders Network section only when a host supports IPv6, expands Access by default, and keeps Network collapsed", () => {
       const { CreateVmModal } = loadCreateVmModalModule({ isAdmin: false });
       const ipv4OnlyHost: HostNode = {
         id: 1,
@@ -609,8 +609,8 @@ describe("CreateVmModal & Plan-based Provisioning Tests", () => {
       );
       assert.equal(v4Html.includes('data-testid="create-vm-ipv6-option"'), false);
       assert.ok(v4Html.includes('data-testid="create-vm-access-section"'));
-      assert.ok(v4Html.includes('aria-expanded="false"'));
-      assert.ok(v4Html.includes("Generated password"));
+      assert.ok(v4Html.includes('aria-expanded="true"'));
+      assert.ok(v4Html.includes('data-testid="create-vm-access-method-password"'));
       assert.ok(v4Html.includes('data-testid="create-vm-footer-summary"'));
 
       const v6Html = renderToStaticMarkup(
@@ -623,6 +623,7 @@ describe("CreateVmModal & Plan-based Provisioning Tests", () => {
         })
       );
       assert.ok(v6Html.includes('data-testid="create-vm-ipv6-option"'));
+      assert.ok(v6Html.includes('aria-expanded="false"'));
       assert.ok(v6Html.includes("IPv4 only"));
     });
   });

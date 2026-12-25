@@ -31,7 +31,7 @@ export function BasicsSection({
   const { t } = useI18n();
 
   return (
-    <div className="space-y-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
       {/* Instance Name */}
       <div>
         <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
@@ -63,7 +63,7 @@ export function BasicsSection({
         )}
       </div>
 
-      {/* Target Host Node / Region */}
+      {/* Target Compute Node */}
       {hosts.length > 0 && (
         <div>
           <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5 flex items-center space-x-1.5">
@@ -76,7 +76,7 @@ export function BasicsSection({
               const nextId = e.target.value ? Number(e.target.value) : null;
               onSelectHost(nextId);
             }}
-            className="w-full bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-xl px-3.5 py-2 text-xs text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-mono transition"
+            className="w-full bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-xl px-3.5 py-2.5 text-xs text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-mono transition"
           >
             <option value="">Auto-select (Recommended)</option>
             {hosts.map((h) => {
