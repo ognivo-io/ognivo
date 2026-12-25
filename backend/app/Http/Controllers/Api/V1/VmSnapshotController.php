@@ -16,6 +16,7 @@ use App\Http\Requests\Vm\RestoreSnapshotRequest;
 use App\Http\Resources\VmSnapshotResource;
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
+use App\Services\Storage\SnapshotStorageGuard;
 use App\Services\UserQuotaService;
 use App\Services\VmSnapshotService;
 use Dedoc\Scramble\Attributes\Group;
@@ -58,6 +59,8 @@ final class VmSnapshotController extends Controller
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
+
+        app(SnapshotStorageGuard::class)->annotateDiscardMetadata($snapshots);
 
         $owner = $vm->user ?? $request->user();
         $quota = $owner !== null ? $this->quotaService->resolveUserQuota($owner) : null;

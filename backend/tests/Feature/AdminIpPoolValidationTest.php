@@ -290,6 +290,7 @@ final class AdminIpPoolValidationTest extends TestCase
             'driver' => 'fake',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($otherHost);
 
         $pool = IpPool::create([
             'host_id' => $this->host->id,

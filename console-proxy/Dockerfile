@@ -1,13 +1,14 @@
 FROM node:26-alpine
 
-RUN apk add --no-cache openssl
+ENV NODE_OPTIONS="--max-old-space-size=128"
 
 WORKDIR /app
 
 COPY --chown=node:node package*.json ./
-RUN npm install --omit=dev
+RUN npm ci --omit=dev
 
-COPY --chown=node:node . .
+COPY --chown=node:node server.js ./
+COPY --chown=node:node src ./src
 
 USER node
 

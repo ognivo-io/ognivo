@@ -23,6 +23,10 @@ final class ResourceBounds
 
     public const int DISK_GB_MAX = 2000;
 
+    public const int VOLUME_SIZE_GB_MIN = 1;
+
+    public const int VOLUME_SIZE_GB_MAX = 10000;
+
     public const int NET_MBPS_MIN = 1;
 
     public const int NET_MBPS_MAX = 100000;

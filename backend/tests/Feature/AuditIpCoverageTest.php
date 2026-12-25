@@ -63,6 +63,7 @@ final class AuditIpCoverageTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-1-'.uniqid(),
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',

@@ -96,7 +96,7 @@ const cidrUtilsPath = fileURLToPath(
   new URL("../../../src/components/networking/cidrUtils.ts", import.meta.url),
 );
 const createModalPath = fileURLToPath(
-  new URL("../../../src/components/networking/CreateIpPoolModal.tsx", import.meta.url),
+  new URL("../../../src/components/networking/CreateIpPoolForm.tsx", import.meta.url),
 );
 const editModalPath = fileURLToPath(
   new URL("../../../src/components/networking/EditIpPoolModal.tsx", import.meta.url),
@@ -113,7 +113,12 @@ const sharedNetworkingSources = ["IpPoolFormFields.tsx", "ipPoolSchema.ts", "use
     ),
   )
   .join("\n");
-const createModalSource = fs.readFileSync(createModalPath, "utf8") + "\n" + sharedNetworkingSources;
+const createModalSource =
+  fs.readFileSync(createModalPath, "utf8") +
+  "\n" +
+  fs.readFileSync(fileURLToPath(new URL("../../../src/components/networking/CreateIpPoolModal.tsx", import.meta.url)), "utf8") +
+  "\n" +
+  sharedNetworkingSources;
 const editModalSource = fs.readFileSync(editModalPath, "utf8") + "\n" + sharedNetworkingSources;
 
 function findNodeText(sourceText: string, fileName: string, predicate: (node: ts.Node) => boolean): string {

@@ -13,7 +13,9 @@ use App\Events\Host\HostStatusUpdated;
 use App\Events\Storage\SnapshotCreated;
 use App\Events\Storage\VolumeAttached;
 use App\Events\Storage\VolumeCreated;
+use App\Events\Storage\VolumeDeleted;
 use App\Events\Storage\VolumeDetached;
+use App\Events\Storage\VolumeResized;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 
 /**
@@ -116,6 +118,34 @@ dataset('remainingDomainEvents', [
         'expectedPayload' => [
             'volume_id' => 10,
             'instance_id' => 200,
+        ],
+    ],
+    'storage.volume_resized' => [
+        'factory' => fn (?array $actor): OgnivoEventInterface => new VolumeResized(
+            volumeId: 10,
+            oldSizeGb: 20,
+            newSizeGb: 50,
+            actor: $actor,
+        ),
+        'expectedName' => 'storage.volume_resized',
+        'expectedPayload' => [
+            'volume_id' => 10,
+            'old_size_gb' => 20,
+            'new_size_gb' => 50,
+        ],
+    ],
+    'storage.volume_deleted' => [
+        'factory' => fn (?array $actor): OgnivoEventInterface => new VolumeDeleted(
+            volumeId: 10,
+            name: 'data-vol-01',
+            pool: 'zfs-nvme',
+            actor: $actor,
+        ),
+        'expectedName' => 'storage.volume_deleted',
+        'expectedPayload' => [
+            'volume_id' => 10,
+            'name' => 'data-vol-01',
+            'pool' => 'zfs-nvme',
         ],
     ],
     'storage.snapshot_created' => [

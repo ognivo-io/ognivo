@@ -24,12 +24,15 @@ import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { useDashboard } from "@/components/layout/DashboardContext";
 import { ConfirmDeletionModal } from "./ConfirmDeletionModal";
+import { ConfirmVolumeDeletionModal } from "./ConfirmVolumeDeletionModal";
 import { ManualResolveDriftModal } from "./ManualResolveDriftModal";
 import {
   formatHeldResourcesSummary,
+  formatHeldVolumeSummary,
   formatMissingInDbCliCommand,
   resolvePrimaryDriftAction,
 } from "./driftHelpers";
+import { volumesApi } from "@/lib/api/volumes";
 
 const DRIFT_KINDS = [
   "orphan_instance",
@@ -38,6 +41,11 @@ const DRIFT_KINDS = [
   "resource_mismatch",
   "missing_on_host",
   "state_mismatch",
+  "pool_mismatch",
+  "orphan_volume",
+  "volume_missing_on_host",
+  "volume_missing_in_db",
+  "volume_attachment_mismatch",
 ] as const;
 
 export function AdminDriftView() {
@@ -69,6 +77,7 @@ export function AdminDriftView() {
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const [confirmTarget, setConfirmTarget] = useState<{ vmId: number; name: string } | null>(null);
+  const [confirmVolumeTarget, setConfirmVolumeTarget] = useState<{ volumeId: number; name: string } | null>(null);
   const [dismissTarget, setDismissTarget] = useState<{ id: number; name: string } | null>(null);
 
   const fetchDrifts = useCallback(async () => {
@@ -178,6 +187,17 @@ export function AdminDriftView() {
       await Promise.all([fetchDrifts(), refreshDriftBadge(), loadData()]);
     } catch (err: unknown) {
       toast.error(err instanceof ApiError ? err.message : t("drift.toast.confirmDeletionError"));
+      throw err;
+    }
+  };
+
+  const handleConfirmVolumeDeletion = async (volumeId: number, reason: string) => {
+    try {
+      await volumesApi.confirmVolumeDeletion(volumeId, { confirm_volume_absent: true, reason });
+      toast.success(t("drift.toast.confirmVolumeDeletionSuccess"));
+      await Promise.all([fetchDrifts(), refreshDriftBadge(), loadData()]);
+    } catch (err: unknown) {
+      toast.error(err instanceof ApiError ? err.message : t("drift.toast.confirmVolumeDeletionError"));
       throw err;
     }
   };
@@ -443,6 +463,11 @@ export function AdminDriftView() {
                       {t("drift.label.heldResources")}: {formatHeldResourcesSummary(drift.virtual_machine)}
                     </div>
                   )}
+                  {drift.storage_volume?.resources_held && (
+                    <div className="pt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                      {t("drift.label.heldResources")}: {formatHeldVolumeSummary(drift.storage_volume)}
+                    </div>
+                  )}
                   {lastRecheckedAt && (
                     <div className="pt-1 text-[10px] text-gray-400">
                       {t("drift.label.lastRechecked")}: {new Date(lastRecheckedAt).toLocaleString()}
@@ -513,6 +538,26 @@ export function AdminDriftView() {
                         </button>
                       )}
 
+                    {(primaryAction === "confirm_volume_absence" ||
+                      ((drift.kind === "orphan_volume" || drift.kind === "volume_missing_on_host") &&
+                        drift.storage_volume?.resources_held)) &&
+                      drift.storage_volume && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            setConfirmVolumeTarget({
+                              volumeId: drift.storage_volume!.id,
+                              name: drift.storage_volume!.label,
+                            })
+                          }
+                          className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 transition"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>{t("drift.action.confirmVolumeAbsence")}</span>
+                        </button>
+                      )}
+
                     {primaryAction === "delete_vm" && (
                       <button
                         type="button"
@@ -571,6 +616,16 @@ export function AdminDriftView() {
           instanceName={confirmTarget.name}
           onClose={() => setConfirmTarget(null)}
           onConfirm={handleConfirmDeletion}
+        />
+      )}
+
+      {confirmVolumeTarget && (
+        <ConfirmVolumeDeletionModal
+          isOpen
+          volumeId={confirmVolumeTarget.volumeId}
+          volumeName={confirmVolumeTarget.name}
+          onClose={() => setConfirmVolumeTarget(null)}
+          onConfirm={handleConfirmVolumeDeletion}
         />
       )}
 

@@ -65,14 +65,18 @@ function makePublishedPlanWithVersion(array $versionAttributes = []): array
  */
 function makeReadyHost(array $hostAttributes = [], string $networkMode = 'routed'): array
 {
+    $storageGb = $hostAttributes['total_storage_gb'] ?? 1000;
+    unset($hostAttributes['total_storage_gb'], $hostAttributes['disk_overcommit']);
+
     $host = Host::factory()->create(array_merge([
         'is_active' => true,
         'status' => HostOk::class,
         'capacity_source' => 'discovered',
         'total_cpu_cores' => 32,
         'total_ram_mb' => 65536,
-        'total_storage_gb' => 1000,
     ], $hostAttributes));
+
+    $host->storagePools()->update(['total_gb' => (int) $storageGb]);
 
     $pool = IpPool::factory()->create([
         'host_id' => $host->id,

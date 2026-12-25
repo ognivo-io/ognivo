@@ -62,7 +62,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
 
         $this->cert = app(PanelCertificateService::class)->generate(365);
 
-        $this->host = Host::create([
+        $this->host = Host::factory()->create([
             'name' => 'incus-node-01',
             'endpoint_url' => 'https://incus-node.local:8443',
             'driver' => 'incus',
@@ -70,7 +70,6 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 64,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 4000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
             'auto_attach_images' => false,
@@ -95,7 +94,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
         $provisioner = app(TenantProjectProvisioner::class);
         $client = $provisioner->clientForHost($this->host);
 
-        $provisioner->ensureProject($client, $this->user->project_name, $this->quota);
+        $provisioner->ensureProject($client, $this->user->project_name, $this->quota, 'custompool');
 
         Http::assertSent(function (Request $request): bool {
             if ($request->url() !== 'https://incus-node.local:8443/1.0/projects' || $request->method() !== 'POST') {
@@ -158,7 +157,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
         $provisioner = app(TenantProjectProvisioner::class);
         $client = $provisioner->clientForHost($this->host);
 
-        $provisioner->ensureProject($client, $this->user->project_name, $this->quota);
+        $provisioner->ensureProject($client, $this->user->project_name, $this->quota, 'custompool');
 
         Http::assertSent(function (Request $request): bool {
             if (! str_contains($request->url(), '/1.0/profiles/default') || $request->method() !== 'PUT') {
@@ -199,6 +198,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'workload-alpha',
             'incus_project' => $this->user->project_name,
             'instance_type' => 'virtual-machine',
@@ -282,6 +282,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'db-instance-01',
             'incus_project' => $this->user->project_name,
             'instance_type' => 'container',
@@ -307,6 +308,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
                     ],
                 ],
             ], 200),
+            'https://incus-node.local:8443/1.0/storage-pools/default' => Http::response(['metadata' => ['status' => 'Created']], 200),
             'https://incus-node.local:8443/1.0/storage-pools' => Http::response(['metadata' => ['/1.0/storage-pools/default']], 200),
             'https://incus-node.local:8443/1.0/networks' => Http::response(['metadata' => ['/1.0/networks/eth0', '/1.0/networks/incusbr0']], 200),
             'https://incus-node.local:8443/1.0/instances?project=proj-tenant-test' => Http::response([
@@ -346,6 +348,7 @@ final class TenantProvisioningArchitecturalComplianceTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'active-vm',
             'incus_project' => $this->user->project_name,
             'instance_type' => 'virtual-machine',

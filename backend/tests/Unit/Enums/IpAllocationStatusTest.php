@@ -29,6 +29,7 @@ it('casts IpAllocation status to IpAllocationStatus enum', function (): void {
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
     $pool = IpPool::create([
         'host_id' => $host->id,
         'name' => 'Enum Pool',
@@ -69,6 +70,7 @@ it('serializes IpAllocationStatus to string value in IpAllocationResource', func
         'driver' => 'fake',
         'is_active' => true,
     ]);
+    ensureDefaultPoolId($host);
     $pool = IpPool::create([
         'host_id' => $host->id,
         'name' => 'Enum Resource Pool',

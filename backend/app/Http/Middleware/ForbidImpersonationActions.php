@@ -9,6 +9,7 @@ use App\Audit\AuditContext;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Models\StorageVolume;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\TwoFactor\TwoFactorAuditRecorder;
@@ -182,6 +183,24 @@ final readonly class ForbidImpersonationActions
             ));
 
             abort(403, 'Confirming virtual machine deletion is forbidden while impersonating.');
+        }
+
+        if ($request->isMethod('POST') && $request->is('api/v1/admin/volumes/*/confirm-deletion')) {
+            $volume = $request->route('volume');
+            $this->auditLogger->recordIndependent(new AuditEntry(
+                action: AuditAction::VmActionDenied,
+                outcome: AuditOutcome::Denied,
+                subject: $volume instanceof StorageVolume ? $volume : $user,
+                tenantUserId: $volume instanceof StorageVolume ? $volume->user_id : $user->id,
+                impersonatorId: $impersonatorId,
+                visibility: 'tenant',
+                context: [
+                    'action' => 'storage.volume.confirm_deletion',
+                    'reason' => 'forbidden_while_impersonating',
+                ],
+            ));
+
+            abort(403, 'Confirming storage volume deletion is forbidden while impersonating.');
         }
 
         // 9. Admin drift remediation actions

@@ -107,6 +107,7 @@ describe('Panel Certificate Generation & Lifecycle', function () {
             'driver' => 'incus',
             'needs_retrust' => true,
         ]);
+        ensureDefaultPoolId($host);
 
         // Rotate to create retiring certificate
         $service->generate(365);
@@ -138,6 +139,7 @@ describe('Panel Certificate Generation & Lifecycle', function () {
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'incus',
         ]);
+        ensureDefaultPoolId($host);
 
         $checker = app(IncusConnectionChecker::class);
         $result = $checker->check($host);
@@ -417,6 +419,7 @@ describe('Connection Checker - 5 Distinct States', function () {
             'endpoint_url' => 'https://incus-ok.internal:8443',
             'driver' => 'incus',
         ]);
+        ensureDefaultPoolId($host);
 
         Http::fake([
             'https://incus-ok.internal:8443/1.0' => Http::response([
@@ -449,6 +452,7 @@ describe('Connection Checker - 5 Distinct States', function () {
             'endpoint_url' => 'https://incus-untrusted.internal:8443',
             'driver' => 'incus',
         ]);
+        ensureDefaultPoolId($host);
 
         Http::fake([
             'https://incus-untrusted.internal:8443/1.0' => Http::response([
@@ -478,6 +482,7 @@ describe('Connection Checker - 5 Distinct States', function () {
             'endpoint_url' => 'https://incus-unreachable.internal:8443',
             'driver' => 'incus',
         ]);
+        ensureDefaultPoolId($host);
 
         Http::fake([
             'https://incus-unreachable.internal:8443/1.0' => function () {
@@ -504,6 +509,7 @@ describe('Connection Checker - 5 Distinct States', function () {
             'server_public_key_pin' => 'sha256//'.base64_encode(str_repeat('1', 32)),
             'driver' => 'incus',
         ]);
+        ensureDefaultPoolId($host);
 
         Http::fake([
             'https://incus-tampered.internal:8443/1.0' => function () {
@@ -527,6 +533,7 @@ describe('Connection Checker - 5 Distinct States', function () {
             'endpoint_url' => 'https://incus-error.internal:8443',
             'driver' => 'incus',
         ]);
+        ensureDefaultPoolId($host);
 
         Http::fake([
             'https://incus-error.internal:8443/1.0' => Http::response(['error' => 'Internal failure'], 500),
@@ -571,6 +578,7 @@ describe('Security & Admin Authorization', function () {
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'incus',
         ]);
+        ensureDefaultPoolId($host);
         $hostResourceJson = json_encode(new HostNodeResource($host));
         expect($hostResourceJson)->not->toContain('private_key')
             ->and($hostResourceJson)->not->toContain('token_secret');
@@ -582,6 +590,7 @@ describe('Security & Admin Authorization', function () {
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'incus',
         ]);
+        ensureDefaultPoolId($host);
 
         // 1. Add host (connect-token)
         $this->actingAs($this->customer)
@@ -650,6 +659,7 @@ describe('Certificate Rotation, Retrust Flow & Workability', function () {
             'driver' => 'incus',
             'needs_retrust' => false,
         ]);
+        ensureDefaultPoolId($host1);
 
         $host2 = Host::create([
             'name' => 'cluster-node-02',
@@ -659,6 +669,7 @@ describe('Certificate Rotation, Retrust Flow & Workability', function () {
             'driver' => 'incus',
             'needs_retrust' => false,
         ]);
+        ensureDefaultPoolId($host2);
 
         // 1. Rotate certificate
         $rotateRes = $this->actingAs($this->admin)->postJson('/api/v1/admin/incus/certificate/rotate');
@@ -770,6 +781,7 @@ describe('Certificate Rotation, Retrust Flow & Workability', function () {
             'driver' => 'incus',
             'needs_retrust' => true,
         ]);
+        ensureDefaultPoolId($host);
 
         Http::fake([
             'https://incus-auto.internal:8443/1.0' => Http::response([

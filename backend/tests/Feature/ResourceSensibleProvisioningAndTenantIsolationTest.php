@@ -98,10 +98,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($host);
         $host->images()->syncWithoutDetaching([$this->image->id]);
 
         // Pool 1: 192.168.1.0/30 (Usable: .1 and .2; gateway is .1, usable IP is .2)
@@ -175,10 +175,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($unhealthyHost);
         $unhealthyHost->images()->syncWithoutDetaching([$this->image->id]);
         IpPool::create([
             'host_id' => $unhealthyHost->id,
@@ -198,10 +198,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($imagelessHost);
         $imagelessHost->images()->detach();
         IpPool::create([
             'host_id' => $imagelessHost->id,
@@ -221,10 +221,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($heavyHost);
         $heavyHost->images()->syncWithoutDetaching([$this->image->id]);
         IpPool::create([
             'host_id' => $heavyHost->id,
@@ -239,6 +239,7 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $heavyHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($heavyHost->id),
             'name' => 'heavy-workload',
             'incus_project' => 'default',
             'status' => Running::class,
@@ -257,10 +258,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($lightHost);
         $lightHost->images()->syncWithoutDetaching([$this->image->id]);
         IpPool::create([
             'host_id' => $lightHost->id,
@@ -275,6 +276,7 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $lightHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($lightHost->id),
             'name' => 'light-workload',
             'incus_project' => 'default',
             'status' => Running::class,
@@ -304,10 +306,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($realDriverHost);
         $realDriverHost->images()->syncWithoutDetaching([$this->image->id]);
         IpPool::create([
             'host_id' => $realDriverHost->id,
@@ -337,10 +339,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($host);
         $host->images()->syncWithoutDetaching([$this->image->id]);
 
         $pool = IpPool::create([
@@ -395,10 +397,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($unhealthyHost);
         $unhealthyHost->images()->syncWithoutDetaching([$this->image->id]);
         IpPool::create([
             'host_id' => $unhealthyHost->id,
@@ -434,10 +436,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($imagelessHost);
         $imagelessHost->images()->detach();
         IpPool::create([
             'host_id' => $imagelessHost->id,
@@ -468,10 +470,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($host1);
         $host1->images()->syncWithoutDetaching([$this->image->id]);
         IpPool::create([
             'host_id' => $host1->id,
@@ -490,10 +492,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($host2);
         $host2->images()->syncWithoutDetaching([$this->image->id]);
         IpPool::create([
             'host_id' => $host2->id,
@@ -528,10 +530,10 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($host);
 
         $pool = IpPool::create([
             'host_id' => $host->id,
@@ -550,6 +552,7 @@ final class ResourceSensibleProvisioningAndTenantIsolationTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'customer-workload-sec',
             'incus_project' => 'proj-sec',
             'status' => Running::class,

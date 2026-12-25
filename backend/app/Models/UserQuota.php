@@ -23,6 +23,8 @@ use Override;
  * @property int $max_cpu_cores
  * @property int $max_ram_mb
  * @property int $max_storage_gb
+ * @property int $max_volumes
+ * @property int $max_volume_storage_gb
  * @property int $max_ips
  * @property int|null $max_snapshots
  * @property Carbon|null $created_at
@@ -47,6 +49,8 @@ final class UserQuota extends Model
         'max_cpu_cores',
         'max_ram_mb',
         'max_storage_gb',
+        'max_volumes',
+        'max_volume_storage_gb',
         'max_ips',
         'max_snapshots',
     ];
@@ -57,6 +61,8 @@ final class UserQuota extends Model
      * @var array<string, mixed>
      */
     protected $attributes = [
+        'max_volumes' => 0,
+        'max_volume_storage_gb' => 0,
         'max_snapshots' => 3,
     ];
 
@@ -72,6 +78,8 @@ final class UserQuota extends Model
         'max_cpu_cores',
         'max_ram_mb',
         'max_storage_gb',
+        'max_volumes',
+        'max_volume_storage_gb',
         'max_ips',
         'max_snapshots',
     ];
@@ -91,6 +99,8 @@ final class UserQuota extends Model
             'max_cpu_cores' => 'integer',
             'max_ram_mb' => 'integer',
             'max_storage_gb' => 'integer',
+            'max_volumes' => 'integer',
+            'max_volume_storage_gb' => 'integer',
             'max_ips' => 'integer',
             'max_snapshots' => 'integer',
         ];

@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\VirtualMachine;
+use App\Services\Hypervisor\VmOperationLease;
 use App\Services\ProvisioningCompensator;
 use App\States\Vm\Provisioning;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -52,9 +52,9 @@ final class SweepStaleProvisioningCommand extends Command
         $sweptCount = 0;
 
         foreach ($staleVms as $vm) {
-            $lock = Cache::lock("vm:$vm->id", 30);
+            $lease = VmOperationLease::forVm($vm->id);
 
-            if (! $lock->get()) {
+            if (! $lease->acquire()) {
                 $this->line(sprintf('Skipping VM #%d (%s): lock is held by another process.', $vm->id, $vm->name));
 
                 continue;
@@ -82,7 +82,7 @@ final class SweepStaleProvisioningCommand extends Command
                 ]);
                 $this->error(sprintf('Error sweeping VM #%d: %s', $vm->id, $e->getMessage()));
             } finally {
-                $lock->release();
+                $lease->release();
             }
         }
 

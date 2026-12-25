@@ -59,6 +59,29 @@ describe("i18n safe interpolation", () => {
       "Hello Alice and :role"
     );
   });
+
+  it("replaces curly-brace placeholders like {count} and {host} safely", () => {
+    assert.strictEqual(
+      interpolate("+{count} new pool(s)", { count: 2 }),
+      "+2 new pool(s)"
+    );
+    assert.strictEqual(
+      interpolate("Pools on {host}", { host: "eu-west-1" }),
+      "Pools on eu-west-1"
+    );
+    assert.strictEqual(
+      interpolate("Value {val}", { val: "$&" }),
+      "Value $&"
+    );
+    assert.strictEqual(
+      interpolate("Target {val}", { val: "$1" }),
+      "Target $1"
+    );
+    assert.strictEqual(
+      interpolate(":a and {b}", { a: "one", b: "two" }),
+      "one and two"
+    );
+  });
 });
 
 describe("i18n server resolveLocale", () => {

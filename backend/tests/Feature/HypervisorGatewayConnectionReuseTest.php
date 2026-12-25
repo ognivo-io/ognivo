@@ -79,6 +79,7 @@ final class HypervisorGatewayConnectionReuseTest extends TestCase
             'driver' => 'fake',
             'server_public_key_pin' => 'sha256//'.base64_encode(str_repeat('a', 32)),
         ]);
+        ensureDefaultPoolId($host);
 
         $handler1 = $gateway->getHandlerForHost($host);
         $handler2 = $gateway->getHandlerForHost($host);
@@ -97,6 +98,7 @@ final class HypervisorGatewayConnectionReuseTest extends TestCase
             'driver' => 'fake',
             'server_public_key_pin' => 'sha256//'.base64_encode(str_repeat('b', 32)),
         ]);
+        ensureDefaultPoolId($host1);
 
         $host2 = Host::create([
             'name' => 'isolated-node-2',
@@ -104,6 +106,7 @@ final class HypervisorGatewayConnectionReuseTest extends TestCase
             'driver' => 'fake',
             'server_public_key_pin' => 'sha256//'.base64_encode(str_repeat('c', 32)),
         ]);
+        ensureDefaultPoolId($host2);
 
         $this->assertNotSame(
             $gateway->getHandlerForHost($host1),
@@ -120,6 +123,7 @@ final class HypervisorGatewayConnectionReuseTest extends TestCase
             'driver' => 'fake',
             'server_public_key_pin' => 'sha256//'.base64_encode(str_repeat('d', 32)),
         ]);
+        ensureDefaultPoolId($host);
 
         $h1 = $gateway->getHandlerForHost($host);
         $gateway->resetHostHandler($host);
@@ -144,6 +148,7 @@ final class HypervisorGatewayConnectionReuseTest extends TestCase
             'driver' => 'fake',
             'server_public_key_pin' => 'sha256//'.base64_encode(str_repeat('e', 32)),
         ]);
+        ensureDefaultPoolId($host);
 
         $client = $gateway->client($host);
         $this->assertInstanceOf(PendingRequest::class, $client);

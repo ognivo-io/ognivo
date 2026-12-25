@@ -61,8 +61,8 @@ class TenantProjectProvisioner
             $limits['limits.memory'] = sprintf('%dMiB', $quota->max_ram_mb);
         }
 
-        if ($quota->max_storage_gb !== -1) {
-            $limits['limits.disk'] = sprintf('%dGiB', $quota->max_storage_gb);
+        if ($quota->max_storage_gb !== -1 && $quota->max_volume_storage_gb !== -1) {
+            $limits['limits.disk'] = sprintf('%dGiB', $quota->max_storage_gb + max(0, $quota->max_volume_storage_gb));
         }
 
         return $limits;
@@ -92,7 +92,7 @@ class TenantProjectProvisioner
     /**
      * Ensure the tenant isolation project exists, is hardened, and default profile is verified and repaired.
      */
-    public function ensureProject(PendingRequest $client, string $project, ?UserQuota $quota = null): void
+    public function ensureProject(PendingRequest $client, string $project, ?UserQuota $quota = null, ?string $defaultStoragePool = null): void
     {
         if ($project === 'default' || $project === '') {
             return;
@@ -132,13 +132,13 @@ class TenantProjectProvisioner
         }
 
         // Always verify and repair default profile if needed
-        $this->verifyAndRepairDefaultProfile($client, $project);
+        $this->verifyAndRepairDefaultProfile($client, $project, $defaultStoragePool);
     }
 
     /**
      * Verify that the default profile in the project has both root disk and nic; repair if empty or missing.
      */
-    public function verifyAndRepairDefaultProfile(PendingRequest $client, string $project): void
+    public function verifyAndRepairDefaultProfile(PendingRequest $client, string $project, ?string $storagePool = null): void
     {
         try {
             /** @var Response $profileRes */
@@ -179,8 +179,7 @@ class TenantProjectProvisioner
                 }
             }
 
-            if ($needsRepair) {
-                $storagePool = $this->discoverStoragePool($client);
+            if ($needsRepair && $storagePool !== null && trim($storagePool) !== '') {
                 $network = $this->discoverNetwork($client);
 
                 (clone $client)
@@ -189,7 +188,7 @@ class TenantProjectProvisioner
                         'devices' => [
                             'root' => [
                                 'path' => '/',
-                                'pool' => $storagePool,
+                                'pool' => trim($storagePool),
                                 'type' => 'disk',
                             ],
                             'eth0' => [
@@ -261,36 +260,6 @@ class TenantProjectProvisioner
                 Log::error(sprintf('Failed syncing quota limits to host #%d for project %s: %s', $host->id, $projectName, $e->getMessage()));
             }
         }
-    }
-
-    /**
-     * Discover an available storage pool on the target hypervisor host.
-     */
-    public function discoverStoragePool(PendingRequest $client): string
-    {
-        try {
-            /** @var Response $poolsRes */
-            $poolsRes = (clone $client)->get('/1.0/storage-pools');
-            if ($poolsRes->successful()) {
-                $poolsData = $poolsRes->json();
-                /** @var list<mixed> $poolList */
-                $poolList = is_array($poolsData) && isset($poolsData['metadata']) && is_array($poolsData['metadata'])
-                    ? $poolsData['metadata']
-                    : [];
-                if (! empty($poolList)) {
-                    if (is_string($poolList[0])) {
-                        return basename($poolList[0]);
-                    }
-                    if (is_array($poolList[0]) && isset($poolList[0]['name']) && is_string($poolList[0]['name'])) {
-                        return $poolList[0]['name'];
-                    }
-                }
-            }
-        } catch (\Throwable) {
-            // Default fallback
-        }
-
-        return 'default';
     }
 
     /**

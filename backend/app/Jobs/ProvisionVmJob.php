@@ -11,6 +11,7 @@ use App\Jobs\Concerns\InteractsWithHypervisorNetwork;
 use App\Models\VirtualMachine;
 use App\Services\Access\AccessMaterialProvider;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\VmOperationLease;
 use App\Services\ProvisioningCompensator;
 use App\States\Vm\Deleted;
 use App\States\Vm\Deleting;
@@ -21,7 +22,6 @@ use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -99,8 +99,9 @@ final class ProvisionVmJob implements ShouldQueue
     {
         return [
             (new WithoutOverlapping("vm:{$this->vmId}"))
-                ->releaseAfter(10)
-                ->expireAfter(300),
+                ->shared()
+                ->releaseAfter(15)
+                ->expireAfter(360),
         ];
     }
 
@@ -109,9 +110,15 @@ final class ProvisionVmJob implements ShouldQueue
      */
     public function handle(HypervisorManager $manager): void
     {
-        $lock = Cache::lock("vm:{$this->vmId}", 30);
+        $lease = VmOperationLease::forVm($this->vmId);
 
-        $lock->block(10, function () use ($manager): void {
+        if (! $lease->acquire()) {
+            $this->release(15);
+
+            return;
+        }
+
+        try {
             $vm = VirtualMachine::query()->find($this->vmId);
             if ($vm === null) {
                 Log::info(sprintf('Skipping ProvisionVmJob for missing VM #%d', $this->vmId));
@@ -175,6 +182,7 @@ final class ProvisionVmJob implements ShouldQueue
             }
 
             // Step 2: Start instance only if it is not running
+            $lease->renew();
             $status = $justCreated ? 'Stopped' : $driver->getInstanceStatus($vm);
             if ($status !== 'Running') {
                 try {
@@ -200,6 +208,7 @@ final class ProvisionVmJob implements ShouldQueue
             }
 
             // Step 3: await_network - check observed IP per family on instance state
+            $lease->renew();
             $state = $driver->getInstanceState($vm);
             $observation = $this->evaluateNetworkObservation($vm, $this->resolveAllocationIds(), $state);
 
@@ -219,7 +228,9 @@ final class ProvisionVmJob implements ShouldQueue
             $waitingElapsed = max($observation['ipv4']['elapsed'], $observation['ipv6']['elapsed']);
             Log::info(sprintf('VM #%d (%s) waiting for network (%ds/%ds). Releasing for %ds.', $vm->id, $vm->name, $waitingElapsed, $observation['wait_limit'], $observation['poll_interval']));
             $this->release($observation['poll_interval']);
-        });
+        } finally {
+            $lease->release();
+        }
     }
 
     /**

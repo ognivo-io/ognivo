@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   formatHeldResourcesSummary,
+  formatHeldVolumeSummary,
   formatMissingInDbCliCommand,
   getDriftSeverity,
   isValidDriftReason,
@@ -16,6 +17,11 @@ describe("driftHelpers", () => {
     assert.equal(getDriftSeverity("resource_mismatch"), "warning");
     assert.equal(getDriftSeverity("missing_on_host"), "warning");
     assert.equal(getDriftSeverity("state_mismatch"), "info");
+    assert.equal(getDriftSeverity("pool_mismatch"), "warning");
+    assert.equal(getDriftSeverity("orphan_volume"), "critical");
+    assert.equal(getDriftSeverity("volume_missing_on_host"), "critical");
+    assert.equal(getDriftSeverity("volume_missing_in_db"), "warning");
+    assert.equal(getDriftSeverity("volume_attachment_mismatch"), "warning");
   });
 
   it("formats incus delete CLI command for missing_in_db", () => {
@@ -94,6 +100,24 @@ describe("driftHelpers", () => {
       }),
       null
     );
+
+    assert.equal(
+      resolvePrimaryDriftAction({
+        kind: "orphan_volume",
+        resolved_at: null,
+        storage_volume: { id: 10, resources_held: true },
+      }),
+      "confirm_volume_absence"
+    );
+
+    assert.equal(
+      resolvePrimaryDriftAction({
+        kind: "volume_missing_on_host",
+        resolved_at: null,
+        storage_volume: { id: 11, resources_held: false },
+      }),
+      null
+    );
   });
 
   it("validates reason lengths and formats held resources summary", () => {
@@ -110,6 +134,15 @@ describe("driftHelpers", () => {
         ipv6_address: null,
       }),
       "2 vCPU · 2 GB RAM · 20 GB Disk · 192.0.2.10"
+    );
+
+    assert.equal(
+      formatHeldVolumeSummary({
+        label: "data-vol",
+        content_type: "block",
+        size_gb: 50,
+      }),
+      "data-vol · 50 GB block"
     );
   });
 });

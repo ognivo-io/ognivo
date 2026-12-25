@@ -10,20 +10,26 @@ use App\Enums\Hypervisor\OperationState;
 use App\Enums\Hypervisor\ResourceKind;
 use App\Enums\Hypervisor\ResourceUpdateStatus;
 use App\Enums\Hypervisor\ResourceUpdateVerdict;
+use App\Enums\Storage\StorageDriver;
+use App\Enums\Storage\StoragePoolStatus;
 use App\Exceptions\DriverUnavailableException;
 use App\Models\Host;
+use App\Models\StorageVolume;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\GuestOs\GuestOsResolver;
 use App\Services\Hypervisor\OpenMetricsParser;
 use App\Services\Hypervisor\ResourceCapabilityMatrix;
+use App\ValueObjects\Hypervisor\DiscoveredStoragePool;
 use App\ValueObjects\Hypervisor\ExecResult;
 use App\ValueObjects\Hypervisor\GuestFile;
 use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
+use App\ValueObjects\Hypervisor\InstanceStorageLayout;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
 use App\ValueObjects\Hypervisor\ResourceUpdateResult;
+use App\ValueObjects\Hypervisor\StoragePoolResources;
 use Illuminate\Support\Facades\Cache;
 use Override;
 
@@ -48,6 +54,16 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
     public array $actionCallbacks = [];
 
     public ?HostResourcesDTO $hostResources = null;
+
+    /**
+     * @var array<string, InstanceStorageLayout>
+     */
+    public array $instanceStorageLayouts = [];
+
+    /**
+     * @var list<DiscoveredStoragePool>|null
+     */
+    public ?array $simulatedPools = null;
 
     /**
      * @var array<int, array<string, RawInstanceMetricsDTO>|string>
@@ -892,11 +908,35 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
             return $this->hostResources;
         }
 
+        $pools = $this->simulatedPools ?? [
+            new DiscoveredStoragePool(
+                name: 'default',
+                driver: StorageDriver::Zfs,
+                status: StoragePoolStatus::Created,
+                driverConfig: [
+                    'zfs.pool_name' => 'tank/incus',
+                    'volume.zfs.use_refquota' => 'true',
+                ],
+                totalGb: 4000,
+                usedGb: 200,
+            ),
+            new DiscoveredStoragePool(
+                name: 'lvm-fast',
+                driver: StorageDriver::Lvm,
+                status: StoragePoolStatus::Created,
+                driverConfig: [
+                    'lvm.vg_name' => 'vg-fast',
+                ],
+                totalGb: 2000,
+                usedGb: 100,
+            ),
+        ];
+
         return new HostResourcesDTO(
             cpuCores: $host->total_cpu_cores > 0 ? $host->total_cpu_cores : 32,
             ramMb: $host->total_ram_mb > 0 ? $host->total_ram_mb : 65536,
-            storageGb: $host->total_storage_gb > 0 ? $host->total_storage_gb : 2000,
-            storagePool: 'default',
+            serverVersion: '6.0.3-mock',
+            pools: $pools,
         );
     }
 
@@ -1206,6 +1246,39 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
         }
 
         return $this->resolveObservedSpec($vm);
+    }
+
+    #[Override]
+    public function getInstanceStorageLayout(VirtualMachine $vm): InstanceStorageLayout
+    {
+        if (isset($this->actionCallbacks['getInstanceStorageLayout'])) {
+            /** @var InstanceStorageLayout $layout */
+            $layout = ($this->actionCallbacks['getInstanceStorageLayout'])($vm);
+
+            return $layout;
+        }
+
+        if ($this->isHostUnreachableFor($vm) || $this->shouldFail('getInstanceStorageLayout')) {
+            throw new DriverUnavailableException(sprintf('Fake hypervisor host is unreachable for instance %s.', $vm->name));
+        }
+
+        $key = $this->instanceKey($vm);
+        if (isset($this->instanceStorageLayouts[$key])) {
+            return $this->instanceStorageLayouts[$key];
+        }
+
+        if (isset($this->instanceStorageLayouts[$vm->name])) {
+            return $this->instanceStorageLayouts[$vm->name];
+        }
+
+        $vm->loadMissing('storagePool');
+        $storagePool = $vm->storagePool;
+
+        return new InstanceStorageLayout(
+            rootPool: $storagePool?->name,
+            rootSizeGb: $vm->disk_gb,
+            attachedVolumes: [],
+        );
     }
 
     #[Override]
@@ -1796,5 +1869,183 @@ final class FakeHypervisorDriver implements HypervisorDriverInterface
         }
 
         return false;
+    }
+
+    /**
+     * @var array<string, array{name: string, content_type: string, config: array<string, mixed>, used_by: list<string>}>
+     */
+    public array $customVolumes = [];
+
+    /**
+     * @var list<string>
+     */
+    public array $deletedVolumes = [];
+
+    /**
+     * @var array<string, array<string, array<string, string>>>
+     */
+    public array $instanceVolumeDevices = [];
+
+    /**
+     * @var array<string, StoragePoolResources>
+     */
+    public array $poolResourcesOverrides = [];
+
+    #[Override]
+    public function getPoolResources(Host $host, string $poolName): StoragePoolResources
+    {
+        $key = $host->id.':'.$poolName;
+        if (isset($this->poolResourcesOverrides[$key])) {
+            return $this->poolResourcesOverrides[$key];
+        }
+
+        $pool = $host->storagePools()->where('name', $poolName)->first();
+        if ($pool !== null) {
+            return new StoragePoolResources(totalGb: $pool->total_gb, usedGb: $pool->used_gb);
+        }
+
+        return new StoragePoolResources(totalGb: 4000, usedGb: 100);
+    }
+
+    #[Override]
+    public function listCustomVolumes(Host $host, string $poolName, string $project): array
+    {
+        if ($this->shouldFail('listCustomVolumes')) {
+            throw new DriverUnavailableException('Fake hypervisor failed to list custom volumes.');
+        }
+
+        $prefix = $poolName.':'.$project.':';
+        $result = [];
+        foreach ($this->customVolumes as $key => $vol) {
+            if (str_starts_with($key, $prefix)) {
+                $result[] = $vol;
+            }
+        }
+
+        return $result;
+    }
+
+    #[Override]
+    public function createCustomVolume(StorageVolume $volume, string $poolName): bool
+    {
+        if (isset($this->actionCallbacks['createCustomVolume'])) {
+            return (bool) ($this->actionCallbacks['createCustomVolume'])($volume, $poolName);
+        }
+        if ($this->shouldFail('createCustomVolume')) {
+            return false;
+        }
+
+        $key = $poolName.':'.$volume->incus_project.':'.$volume->incus_name;
+        $this->customVolumes[$key] = [
+            'name' => $volume->incus_name,
+            'content_type' => $volume->content_type->value,
+            'config' => ['size' => sprintf('%dGiB', $volume->size_gb)],
+            'used_by' => [],
+        ];
+
+        return true;
+    }
+
+    #[Override]
+    public function resizeCustomVolume(StorageVolume $volume, string $poolName, int $targetSizeGb): bool
+    {
+        if (isset($this->actionCallbacks['resizeCustomVolume'])) {
+            return (bool) ($this->actionCallbacks['resizeCustomVolume'])($volume, $poolName, $targetSizeGb);
+        }
+        if ($this->shouldFail('resizeCustomVolume')) {
+            return false;
+        }
+
+        $key = $poolName.':'.$volume->incus_project.':'.$volume->incus_name;
+        if (isset($this->customVolumes[$key])) {
+            $this->customVolumes[$key]['config']['size'] = sprintf('%dGiB', $targetSizeGb);
+        }
+
+        return true;
+    }
+
+    #[Override]
+    public function deleteCustomVolume(StorageVolume $volume, string $poolName): bool
+    {
+        if (isset($this->actionCallbacks['deleteCustomVolume'])) {
+            return (bool) ($this->actionCallbacks['deleteCustomVolume'])($volume, $poolName);
+        }
+        if ($this->shouldFail('deleteCustomVolume')) {
+            return false;
+        }
+
+        $key = $poolName.':'.$volume->incus_project.':'.$volume->incus_name;
+        unset($this->customVolumes[$key]);
+        $this->deletedVolumes[] = $volume->incus_name;
+
+        return true;
+    }
+
+    #[Override]
+    public function attachCustomVolume(
+        VirtualMachine $vm,
+        StorageVolume $volume,
+        string $poolName,
+        string $deviceName,
+        ?string $mountPath,
+        bool $readonly,
+    ): bool {
+        if (isset($this->actionCallbacks['attachCustomVolume'])) {
+            return (bool) ($this->actionCallbacks['attachCustomVolume'])($vm, $volume, $poolName, $deviceName, $mountPath, $readonly);
+        }
+        if ($this->shouldFail('attachCustomVolume')) {
+            return false;
+        }
+
+        $vmKey = $this->instanceKey($vm);
+        $spec = [
+            'type' => 'disk',
+            'pool' => $poolName,
+            'source' => $volume->incus_name,
+        ];
+        if ($mountPath !== null && trim($mountPath) !== '') {
+            $spec['path'] = trim($mountPath);
+        }
+        if ($readonly) {
+            $spec['readonly'] = 'true';
+        }
+        $this->instanceVolumeDevices[$vmKey][$deviceName] = $spec;
+
+        return true;
+    }
+
+    #[Override]
+    public function detachCustomVolume(VirtualMachine $vm, string $deviceName): bool
+    {
+        if (isset($this->actionCallbacks['detachCustomVolume'])) {
+            return (bool) ($this->actionCallbacks['detachCustomVolume'])($vm, $deviceName);
+        }
+        if ($this->shouldFail('detachCustomVolume')) {
+            return false;
+        }
+
+        $vmKey = $this->instanceKey($vm);
+        unset($this->instanceVolumeDevices[$vmKey][$deviceName]);
+
+        return true;
+    }
+
+    #[Override]
+    public function reconcileInstanceStorageDevices(
+        VirtualMachine $vm,
+        array $desiredVolumeDevices,
+        ?int $rootSizeGb = null,
+    ): bool {
+        if (isset($this->actionCallbacks['reconcileInstanceStorageDevices'])) {
+            return (bool) ($this->actionCallbacks['reconcileInstanceStorageDevices'])($vm, $desiredVolumeDevices, $rootSizeGb);
+        }
+        if ($this->shouldFail('reconcileInstanceStorageDevices')) {
+            return false;
+        }
+
+        $vmKey = $this->instanceKey($vm);
+        $this->instanceVolumeDevices[$vmKey] = $desiredVolumeDevices;
+
+        return true;
     }
 }

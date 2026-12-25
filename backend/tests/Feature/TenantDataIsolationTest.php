@@ -43,7 +43,6 @@ beforeEach(function (): void {
         'is_active' => true,
         'total_cpu_cores' => 64,
         'total_ram_mb' => 131072,
-        'total_storage_gb' => 2000,
         'settings' => [
             'internal_gateway' => '10.250.0.1',
             'api_secret' => 'super-secret-cluster-key',
@@ -81,6 +80,7 @@ beforeEach(function (): void {
     $this->vm = VirtualMachine::create([
         'user_id' => $this->customer->id,
         'host_id' => $this->secureHost->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($this->secureHost->id),
         'name' => 'customer-vm-01',
         'incus_project' => 'proj-sec-01',
         'instance_type' => 'virtual-machine',
@@ -175,6 +175,8 @@ test('customer requests never leak host secrets or infrastructure keys across en
         'status',
         'is_active',
         'ip_families_available',
+        'volumes_supported',
+        'max_volume_gb',
         'max_instance',
     ]);
 

@@ -59,10 +59,8 @@ export const hostsApi = {
       is_active?: boolean;
       total_cpu_cores?: number;
       total_ram_mb?: number;
-      total_storage_gb?: number;
       cpu_overcommit?: number;
       ram_overcommit?: number;
-      disk_overcommit?: number;
       settings?: Record<string, unknown> | null;
       auto_attach_images?: boolean;
       images?: ImageSelectionPayload;
@@ -103,10 +101,15 @@ export const hostsApi = {
     return request<HostResourcesResponse>(`/admin/hosts/${hostId}/resources`);
   },
 
-  async adminSyncHostResources(hostId: number): Promise<{ message: string; host: HostNode }> {
-    return request<{ message: string; host: HostNode }>(`/admin/hosts/${hostId}/sync-resources`, {
-      method: "POST",
-    });
+  async adminSyncHostResources(
+    hostId: number
+  ): Promise<{ message: string; host: HostNode; newly_discovered_pools_count?: number }> {
+    return request<{ message: string; host: HostNode; newly_discovered_pools_count?: number }>(
+      `/admin/hosts/${hostId}/sync-resources`,
+      {
+        method: "POST",
+      }
+    );
   },
 
   async adminRetrustHost(hostId: number, token: string): Promise<{ message: string; host: HostNode }> {
@@ -124,10 +127,8 @@ export const hostsApi = {
     is_active?: boolean;
     total_cpu_cores?: number;
     total_ram_mb?: number;
-    total_storage_gb?: number;
     cpu_overcommit?: number;
     ram_overcommit?: number;
-    disk_overcommit?: number;
     settings?: Record<string, unknown> | null;
     auto_attach_images?: boolean;
     images?: ImageSelectionPayload;
@@ -147,10 +148,8 @@ export const hostsApi = {
     is_active?: boolean;
     total_cpu_cores?: number;
     total_ram_mb?: number;
-    total_storage_gb?: number;
     cpu_overcommit?: number;
     ram_overcommit?: number;
-    disk_overcommit?: number;
     settings?: Record<string, unknown> | null;
     auto_attach_images?: boolean;
     images?: ImageSelectionPayload;

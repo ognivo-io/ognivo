@@ -145,7 +145,7 @@ final class SystemSetting extends Model
     /**
      * Retrieve the configured system default quota structure.
      *
-     * @return array{max_vms: int, max_cpu_cores: int, max_ram_mb: int, max_storage_gb: int, max_ips: int, max_snapshots: int}
+     * @return array{max_vms: int, max_cpu_cores: int, max_ram_mb: int, max_storage_gb: int, max_volumes: int, max_volume_storage_gb: int, max_ips: int, max_snapshots: int}
      */
     public static function getDefaultQuota(): array
     {
@@ -156,6 +156,8 @@ final class SystemSetting extends Model
                 'max_cpu_cores' => $defaultGroup->max_cpu_cores,
                 'max_ram_mb' => $defaultGroup->max_ram_mb,
                 'max_storage_gb' => $defaultGroup->max_storage_gb,
+                'max_volumes' => $defaultGroup->max_volumes,
+                'max_volume_storage_gb' => $defaultGroup->max_volume_storage_gb,
                 'max_ips' => $defaultGroup->max_ips,
                 'max_snapshots' => $defaultGroup->max_snapshots ?? 3,
             ];
@@ -166,6 +168,8 @@ final class SystemSetting extends Model
             'max_cpu_cores' => 4,
             'max_ram_mb' => 4096,
             'max_storage_gb' => 80,
+            'max_volumes' => 0,
+            'max_volume_storage_gb' => 0,
             'max_ips' => 1,
             'max_snapshots' => 3,
         ];
@@ -178,6 +182,8 @@ final class SystemSetting extends Model
             $cpu = $setting['max_cpu_cores'] ?? null;
             $ram = $setting['max_ram_mb'] ?? null;
             $disk = $setting['max_storage_gb'] ?? null;
+            $volumes = $setting['max_volumes'] ?? null;
+            $volumeStorage = $setting['max_volume_storage_gb'] ?? null;
             $ips = $setting['max_ips'] ?? null;
             $snapshots = $setting['max_snapshots'] ?? null;
 
@@ -186,6 +192,8 @@ final class SystemSetting extends Model
                 'max_cpu_cores' => is_numeric($cpu) ? (int) $cpu : $default['max_cpu_cores'],
                 'max_ram_mb' => is_numeric($ram) ? (int) $ram : $default['max_ram_mb'],
                 'max_storage_gb' => is_numeric($disk) ? (int) $disk : $default['max_storage_gb'],
+                'max_volumes' => is_numeric($volumes) ? (int) $volumes : $default['max_volumes'],
+                'max_volume_storage_gb' => is_numeric($volumeStorage) ? (int) $volumeStorage : $default['max_volume_storage_gb'],
                 'max_ips' => is_numeric($ips) ? (int) $ips : $default['max_ips'],
                 'max_snapshots' => is_numeric($snapshots) ? (int) $snapshots : $default['max_snapshots'],
             ];

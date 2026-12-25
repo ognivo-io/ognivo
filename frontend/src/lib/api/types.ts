@@ -52,6 +52,11 @@ export interface TenantHost {
   driver: "incus" | "lxd" | "fake" | string;
   is_active: boolean;
   status?: HostState;
+  volumes_supported?: boolean;
+  max_volume_gb?: {
+    block: number;
+    filesystem: number;
+  };
   max_instance?: HostMaxInstanceLimits;
   ip_families_available?: (4 | 6)[];
 }
@@ -78,6 +83,8 @@ export interface HostResourcesResponse {
 
 export interface HostResourceCapacityMetrics {
   total: number;
+  reserved?: number;
+  usable?: number;
   committed: number;
   free: number;
   overcommit?: number;
@@ -103,6 +110,7 @@ export interface HostMetricsHealth {
 
 export interface HostNode extends TenantHost {
   endpoint_url?: string;
+  server_version?: string | null;
   server_fingerprint?: string | null;
   status?: HostState;
   needs_retrust?: boolean;
@@ -112,10 +120,10 @@ export interface HostNode extends TenantHost {
   token?: string | null;
   total_cpu_cores: number;
   total_ram_mb: number;
-  total_storage_gb: number;
   cpu_overcommit?: number;
   ram_overcommit?: number;
-  disk_overcommit?: number;
+  storage_pools_count?: number;
+  pending_storage_pools_count?: number;
   capacity_source?: "discovered" | "manual" | "unknown" | string;
   capacity_synced_at?: string | null;
   capacity?: HostCapacityDetails;
@@ -136,6 +144,8 @@ export interface QuotaGroup {
   max_cpu_cores: number;
   max_ram_mb: number;
   max_storage_gb: number;
+  max_volumes?: number;
+  max_volume_storage_gb?: number;
   max_ips: number;
   max_snapshots: number;
   users_count?: number;
@@ -194,8 +204,46 @@ export interface UserQuota {
   max_cpu_cores: number;
   max_ram_mb: number;
   max_storage_gb: number;
+  max_volumes?: number;
+  max_volume_storage_gb?: number;
   max_ips: number;
   max_snapshots: number;
+}
+
+export interface StorageVolumeAttachment {
+  virtual_machine_id: number;
+  virtual_machine_name?: string | null;
+  device_name: string;
+  mount_path: string | null;
+  readonly: boolean;
+  status: "attaching" | "attached" | "detaching" | "failed";
+  error?: string | null;
+}
+
+export interface StorageVolume {
+  id: number;
+  user_id: number;
+  user_email?: string;
+  host_id: number;
+  host_name?: string;
+  host_driver?: string;
+  host_storage_pool_id?: number;
+  storage_pool?: {
+    id: number;
+    name: string;
+    driver: string;
+  } | null;
+  label: string;
+  incus_name?: string;
+  incus_project?: string;
+  content_type: "block" | "filesystem";
+  size_gb: number;
+  status: "creating" | "available" | "resizing" | "deleting" | "failed";
+  resources_held?: boolean;
+  error?: string | null;
+  attachment: StorageVolumeAttachment | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface QuotaResponse {
@@ -210,6 +258,8 @@ export interface QuotaResponse {
     cpu_cores: number;
     ram_mb: number;
     disk_gb: number;
+    volumes?: number;
+    volume_storage_gb?: number;
     snapshots?: number;
     ips?: number;
   };
@@ -218,6 +268,8 @@ export interface QuotaResponse {
     cpu_cores: number;
     ram_mb: number;
     disk_gb: number;
+    volumes?: number;
+    volume_storage_gb?: number;
     snapshots?: number;
     ips?: number;
   };
@@ -388,6 +440,9 @@ export interface VmSnapshot {
   source: "manual" | "scheduled" | string;
   status: VmSnapshotStatus | string;
   size_bytes: number | null;
+  will_discard_newer_snapshots?: boolean;
+  newer_snapshots_to_discard?: string[];
+  has_attached_volumes?: boolean;
   error?: string | null;
   created_at?: string;
   updated_at?: string;

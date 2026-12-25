@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\Vm\InstanceType;
 use App\Models\Host;
+use App\Models\HostStoragePool;
 use App\Models\VirtualMachine;
+use App\Services\Storage\PoolCapacityGuard;
+use App\Services\Storage\StoragePoolPlacementSelector;
 use App\Services\Vps\ResourceReservationService;
 use App\Support\Cast;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
@@ -22,10 +26,12 @@ final class HostCapacityGuard
 {
     public function __construct(
         private readonly ResourceReservationService $reservationService = new ResourceReservationService,
+        private readonly PoolCapacityGuard $poolCapacityGuard = new PoolCapacityGuard,
+        private readonly StoragePoolPlacementSelector $poolPlacementSelector = new StoragePoolPlacementSelector,
     ) {}
 
     /**
-     * Determine whether a host has verified, known capacity.
+     * Determine whether a host has verified, known capacity (CPU, RAM, and at least one active root pool).
      */
     public function hasKnownCapacity(Host $host): bool
     {
@@ -35,7 +41,7 @@ final class HostCapacityGuard
 
         return $host->total_cpu_cores > 0
             && $host->total_ram_mb > 0
-            && $host->total_storage_gb > 0;
+            && $this->poolCapacityGuard->hasActiveRootPoolWithCapacity($host);
     }
 
     /**
@@ -129,14 +135,14 @@ final class HostCapacityGuard
     {
         $cpuOvercommit = $this->normalizeOvercommit($host->cpu_overcommit);
         $ramOvercommit = $this->normalizeOvercommit($host->ram_overcommit);
-        $diskOvercommit = $this->normalizeOvercommit($host->disk_overcommit);
 
         $reserves = $this->getHostReserves();
+        $diskAggregate = $this->poolCapacityGuard->getHostDiskAggregate($host);
 
         return [
             'cpu' => max(0.0, ((float) $host->total_cpu_cores * $cpuOvercommit) - (float) $reserves['cpu']),
             'ram' => max(0.0, ((float) $host->total_ram_mb * $ramOvercommit) - (float) $reserves['ram']),
-            'disk' => max(0.0, ((float) $host->total_storage_gb * $diskOvercommit) - (float) $reserves['disk']),
+            'disk' => (float) $diskAggregate['max_allocatable_gb'],
         ];
     }
 
@@ -176,7 +182,7 @@ final class HostCapacityGuard
         return [
             'cpu' => max(0, (int) $host->total_cpu_cores - $reserves['cpu']),
             'ram' => max(0, (int) $host->total_ram_mb - $reserves['ram']),
-            'disk' => max(0, (int) $host->total_storage_gb - $reserves['disk']),
+            'disk' => $this->poolCapacityGuard->getSingleInstancePhysicalDiskLimitGb($host),
         ];
     }
 
@@ -199,26 +205,32 @@ final class HostCapacityGuard
 
         $freePoolCpu = max(0, (int) floor($maxPool['cpu'] - (float) $committed['cpu']));
         $freePoolRam = max(0, (int) floor($maxPool['ram'] - (float) $committed['ram']));
-        $freePoolDisk = max(0, (int) floor($maxPool['disk'] - (float) $committed['disk']));
+        $freePoolDisk = $this->poolCapacityGuard->getMaxSingleInstanceDiskGb($host);
 
         return [
             'cpu' => min($physicalLimit['cpu'], $freePoolCpu),
             'ram' => min($physicalLimit['ram'], $freePoolRam),
-            'disk' => min($physicalLimit['disk'], $freePoolDisk),
+            'disk' => $freePoolDisk,
         ];
     }
 
     /**
      * Check whether the host can fit the requested CPU, RAM, and Disk specifications.
      */
-    public function canFit(Host $host, int $requestedCpu, int $requestedRam, int $requestedDisk, bool $lock = false): bool
-    {
+    public function canFit(
+        Host $host,
+        int $requestedCpu,
+        int $requestedRam,
+        int $requestedDisk,
+        bool $lock = false,
+        ?InstanceType $instanceType = null,
+    ): bool {
         if (! $this->hasAllocatableCapacity($host)) {
             return false;
         }
 
         $physicalLimit = $this->getSingleInstancePhysicalLimit($host);
-        if ($requestedCpu > $physicalLimit['cpu'] || $requestedRam > $physicalLimit['ram'] || $requestedDisk > $physicalLimit['disk']) {
+        if ($requestedCpu > $physicalLimit['cpu'] || $requestedRam > $physicalLimit['ram']) {
             return false;
         }
 
@@ -227,9 +239,21 @@ final class HostCapacityGuard
 
         $fitsCpu = ($committed['cpu'] + $requestedCpu) <= $max['cpu'];
         $fitsRam = ($committed['ram'] + $requestedRam) <= $max['ram'];
-        $fitsDisk = ($committed['disk'] + $requestedDisk) <= $max['disk'];
 
-        return $fitsCpu && $fitsRam && $fitsDisk;
+        if (! $fitsCpu || ! $fitsRam) {
+            return false;
+        }
+
+        if ($instanceType !== null) {
+            return $this->poolPlacementSelector->selectForHost($host, $instanceType, $requestedDisk, $lock) !== null;
+        }
+
+        $vmFits = $this->poolPlacementSelector->selectForHost($host, InstanceType::VirtualMachine, $requestedDisk, $lock) !== null;
+        if ($vmFits) {
+            return true;
+        }
+
+        return $this->poolPlacementSelector->selectForHost($host, InstanceType::Container, $requestedDisk, $lock) !== null;
     }
 
     private function normalizeOvercommit(mixed $value): float
@@ -288,11 +312,7 @@ final class HostCapacityGuard
         }
 
         $physicalLimit = $this->getSingleInstancePhysicalLimit($host);
-        if (
-            $target->cpuCores > $physicalLimit['cpu']
-            || $target->ramMb > $physicalLimit['ram']
-            || $target->diskGb > $physicalLimit['disk']
-        ) {
+        if ($target->cpuCores > $physicalLimit['cpu'] || $target->ramMb > $physicalLimit['ram']) {
             return new CapacityCheckResult(
                 allowed: false,
                 reasonCode: 'HOST_CAPACITY_EXCEEDED',
@@ -310,14 +330,34 @@ final class HostCapacityGuard
 
         $afterCpu = $committed['cpu'] - $currentVmCpu + $target->cpuCores;
         $afterRam = $committed['ram'] - $currentVmRam + $target->ramMb;
-        $afterDisk = $committed['disk'] - $currentVmDisk + $target->diskGb;
 
-        if ($afterCpu > $max['cpu'] || $afterRam > $max['ram'] || $afterDisk > $max['disk']) {
+        if ($afterCpu > $max['cpu'] || $afterRam > $max['ram']) {
             return new CapacityCheckResult(
                 allowed: false,
                 reasonCode: 'HOST_CAPACITY_EXCEEDED',
                 message: Cast::string(__('messages.host.insufficient_capacity')),
             );
+        }
+
+        if ($target->diskGb > $vmDisk) {
+            $vm->loadMissing('storagePool');
+            $pool = $vm->storagePool;
+
+            if (! $pool instanceof HostStoragePool || ! $pool->status->isHealthy()) {
+                return new CapacityCheckResult(
+                    allowed: false,
+                    reasonCode: 'POOL_UNAVAILABLE',
+                    message: Cast::string(__('messages.host.insufficient_capacity')),
+                );
+            }
+
+            if (! $this->poolCapacityGuard->canFit($pool, $target->diskGb, $lock, $excludeChangeId, $currentVmDisk)) {
+                return new CapacityCheckResult(
+                    allowed: false,
+                    reasonCode: 'HOST_CAPACITY_EXCEEDED',
+                    message: Cast::string(__('messages.host.insufficient_capacity')),
+                );
+            }
         }
 
         return new CapacityCheckResult(allowed: true);
@@ -328,7 +368,7 @@ final class HostCapacityGuard
      *
      * @throws ValidationException
      */
-    public function check(Host $host, int $requestedCpu, int $requestedRam, int $requestedDisk, bool $lock = true): void
+    public function check(Host $host, int $requestedCpu, int $requestedRam, int $requestedDisk, bool $lock = true, ?InstanceType $instanceType = null): void
     {
         if (! $this->hasKnownCapacity($host)) {
             throw ValidationException::withMessages([
@@ -342,7 +382,7 @@ final class HostCapacityGuard
             ]);
         }
 
-        if (! $this->canFit($host, $requestedCpu, $requestedRam, $requestedDisk, lock: $lock)) {
+        if (! $this->canFit($host, $requestedCpu, $requestedRam, $requestedDisk, lock: $lock, instanceType: $instanceType)) {
             throw ValidationException::withMessages([
                 'host_id' => [__('messages.host.insufficient_capacity')],
             ]);

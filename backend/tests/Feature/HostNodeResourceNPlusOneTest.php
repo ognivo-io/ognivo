@@ -43,7 +43,6 @@ final class HostNodeResourceNPlusOneTest extends TestCase
                 'is_active' => true,
                 'total_cpu_cores' => 32,
                 'total_ram_mb' => 65536,
-                'total_storage_gb' => 1000,
                 'capacity_source' => 'discovered',
                 'capacity_synced_at' => now(),
             ]);
@@ -57,6 +56,7 @@ final class HostNodeResourceNPlusOneTest extends TestCase
             VirtualMachine::create([
                 'user_id' => $this->admin->id,
                 'host_id' => $host->id,
+                'host_storage_pool_id' => ensureDefaultPoolId($host->id),
                 'name' => "vm-active-{$index}",
                 'incus_project' => 'default',
                 'os_image' => 'ubuntu:24.04',
@@ -72,6 +72,7 @@ final class HostNodeResourceNPlusOneTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->admin->id,
             'host_id' => $this->hosts[0]->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->hosts[0]->id),
             'name' => 'vm-failed-0',
             'incus_project' => 'default',
             'os_image' => 'ubuntu:24.04',
@@ -83,6 +84,7 @@ final class HostNodeResourceNPlusOneTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->admin->id,
             'host_id' => $this->hosts[0]->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->hosts[0]->id),
             'name' => 'vm-deleted-0',
             'incus_project' => 'default',
             'os_image' => 'ubuntu:24.04',
@@ -112,8 +114,8 @@ final class HostNodeResourceNPlusOneTest extends TestCase
                 && str_contains($sql, 'status');
         });
 
-        // Exactly 1 batch query instead of 5 separate N+1 queries
-        $this->assertCount(1, $committedUsageQueries);
+        // Exactly 2 batch GROUP BY queries (by host_id and by host_storage_pool_id), zero N+1
+        $this->assertCount(2, $committedUsageQueries);
 
         $batchQuery = reset($committedUsageQueries);
         $batchSql = strtolower($batchQuery['query']);
@@ -139,6 +141,7 @@ final class HostNodeResourceNPlusOneTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->admin->id,
             'host_id' => $this->hosts[0]->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->hosts[0]->id),
             'name' => 'vm-h0-1',
             'incus_project' => 'default',
             'os_image' => 'ubuntu:24.04',
@@ -150,6 +153,7 @@ final class HostNodeResourceNPlusOneTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->admin->id,
             'host_id' => $this->hosts[0]->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->hosts[0]->id),
             'name' => 'vm-h0-2',
             'incus_project' => 'default',
             'os_image' => 'ubuntu:24.04',
@@ -161,6 +165,7 @@ final class HostNodeResourceNPlusOneTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->admin->id,
             'host_id' => $this->hosts[1]->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->hosts[1]->id),
             'name' => 'vm-h1-1',
             'incus_project' => 'default',
             'os_image' => 'ubuntu:24.04',
@@ -189,8 +194,8 @@ final class HostNodeResourceNPlusOneTest extends TestCase
                 && str_contains($sql, 'status');
         });
 
-        // Exactly 1 batch query instead of 5 separate queries
-        $this->assertCount(1, $committedUsageQueries);
+        // Exactly 2 batch GROUP BY queries (by host_id and by host_storage_pool_id), zero N+1
+        $this->assertCount(2, $committedUsageQueries);
 
         $batchQuery = reset($committedUsageQueries);
         $batchSql = strtolower($batchQuery['query']);
@@ -239,6 +244,7 @@ final class HostNodeResourceNPlusOneTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->admin->id,
             'host_id' => $this->hosts[0]->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->hosts[0]->id),
             'name' => 'vm-guard-1',
             'incus_project' => 'default',
             'os_image' => 'ubuntu:24.04',

@@ -15,6 +15,7 @@ use App\Models\QuotaGroup;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserQuota;
+use App\Support\Unchanged;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -80,6 +81,8 @@ final class QuotaGroupService
                 'max_cpu_cores' => $dto->maxCpuCores,
                 'max_ram_mb' => $dto->maxRamMb,
                 'max_storage_gb' => $dto->maxStorageGb,
+                'max_volumes' => $dto->maxVolumes,
+                'max_volume_storage_gb' => $dto->maxVolumeStorageGb,
                 'max_ips' => $dto->maxIps,
                 'max_snapshots' => $dto->maxSnapshots,
             ]);
@@ -97,6 +100,8 @@ final class QuotaGroupService
                     'max_cpu_cores' => $group->max_cpu_cores,
                     'max_ram_mb' => $group->max_ram_mb,
                     'max_storage_gb' => $group->max_storage_gb,
+                    'max_volumes' => $group->max_volumes,
+                    'max_volume_storage_gb' => $group->max_volume_storage_gb,
                     'max_ips' => $group->max_ips,
                     'max_snapshots' => $group->max_snapshots,
                 ],
@@ -117,6 +122,8 @@ final class QuotaGroupService
             }
 
             $maxSnapshots = $dto->maxSnapshots ?? $quotaGroup->max_snapshots ?? 3;
+            $maxVolumes = $dto->maxVolumes instanceof Unchanged ? $quotaGroup->max_volumes : $dto->maxVolumes;
+            $maxVolumeStorageGb = $dto->maxVolumeStorageGb instanceof Unchanged ? $quotaGroup->max_volume_storage_gb : $dto->maxVolumeStorageGb;
 
             $quotaGroup->update([
                 'name' => $dto->name,
@@ -126,6 +133,8 @@ final class QuotaGroupService
                 'max_cpu_cores' => $dto->maxCpuCores,
                 'max_ram_mb' => $dto->maxRamMb,
                 'max_storage_gb' => $dto->maxStorageGb,
+                'max_volumes' => $maxVolumes,
+                'max_volume_storage_gb' => $maxVolumeStorageGb,
                 'max_ips' => $dto->maxIps,
                 'max_snapshots' => $maxSnapshots,
             ]);
@@ -135,6 +144,8 @@ final class QuotaGroupService
                 'max_cpu_cores' => $dto->maxCpuCores,
                 'max_ram_mb' => $dto->maxRamMb,
                 'max_storage_gb' => $dto->maxStorageGb,
+                'max_volumes' => $maxVolumes,
+                'max_volume_storage_gb' => $maxVolumeStorageGb,
                 'max_ips' => $dto->maxIps,
                 'max_snapshots' => $maxSnapshots,
             ]);
@@ -166,6 +177,8 @@ final class QuotaGroupService
                     'max_cpu_cores' => $defaultGroup->max_cpu_cores,
                     'max_ram_mb' => $defaultGroup->max_ram_mb,
                     'max_storage_gb' => $defaultGroup->max_storage_gb,
+                    'max_volumes' => $defaultGroup->max_volumes,
+                    'max_volume_storage_gb' => $defaultGroup->max_volume_storage_gb,
                     'max_ips' => $defaultGroup->max_ips,
                     'max_snapshots' => $defaultGroup->max_snapshots ?? 3,
                 ]);
@@ -176,7 +189,7 @@ final class QuotaGroupService
     }
 
     /**
-     * @return array{max_vms: int, max_cpu_cores: int, max_ram_mb: int, max_storage_gb: int, max_ips: int, max_snapshots: int}
+     * @return array{max_vms: int, max_cpu_cores: int, max_ram_mb: int, max_storage_gb: int, max_volumes: int, max_volume_storage_gb: int, max_ips: int, max_snapshots: int}
      */
     public function getDefaultQuota(): array
     {
@@ -186,11 +199,21 @@ final class QuotaGroupService
     /**
      * Update system-wide default quota and the default group if one exists.
      *
-     * @return array{max_vms: int, max_cpu_cores: int, max_ram_mb: int, max_storage_gb: int, max_ips: int, max_snapshots: int}
+     * @return array{max_vms: int, max_cpu_cores: int, max_ram_mb: int, max_storage_gb: int, max_volumes: int, max_volume_storage_gb: int, max_ips: int, max_snapshots: int}
      */
     public function updateDefaultQuota(DefaultQuotaDTO $dto): array
     {
-        $payload = $dto->toArray();
+        $existing = SystemSetting::getDefaultQuota();
+        $payload = [
+            'max_vms' => $dto->maxVms,
+            'max_cpu_cores' => $dto->maxCpuCores,
+            'max_ram_mb' => $dto->maxRamMb,
+            'max_storage_gb' => $dto->maxStorageGb,
+            'max_volumes' => $dto->maxVolumes instanceof Unchanged ? $existing['max_volumes'] : $dto->maxVolumes,
+            'max_volume_storage_gb' => $dto->maxVolumeStorageGb instanceof Unchanged ? $existing['max_volume_storage_gb'] : $dto->maxVolumeStorageGb,
+            'max_ips' => $dto->maxIps,
+            'max_snapshots' => $dto->maxSnapshots,
+        ];
 
         SystemSetting::updateOrCreate(
             ['key' => 'default_quota'],
@@ -200,12 +223,14 @@ final class QuotaGroupService
         $defaultGroup = QuotaGroup::getDefaultGroup();
         if ($defaultGroup !== null) {
             $defaultGroup->update([
-                'max_vms' => $dto->maxVms,
-                'max_cpu_cores' => $dto->maxCpuCores,
-                'max_ram_mb' => $dto->maxRamMb,
-                'max_storage_gb' => $dto->maxStorageGb,
-                'max_ips' => $dto->maxIps,
-                'max_snapshots' => $dto->maxSnapshots,
+                'max_vms' => $payload['max_vms'],
+                'max_cpu_cores' => $payload['max_cpu_cores'],
+                'max_ram_mb' => $payload['max_ram_mb'],
+                'max_storage_gb' => $payload['max_storage_gb'],
+                'max_volumes' => $payload['max_volumes'],
+                'max_volume_storage_gb' => $payload['max_volume_storage_gb'],
+                'max_ips' => $payload['max_ips'],
+                'max_snapshots' => $payload['max_snapshots'],
             ]);
         }
 

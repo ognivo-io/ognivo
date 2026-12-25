@@ -96,6 +96,7 @@ final class VirtualMachineConsoleEndpointTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $this->owner->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'api-console-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -109,6 +110,7 @@ final class VirtualMachineConsoleEndpointTest extends TestCase
         $this->container = VirtualMachine::create([
             'user_id' => $this->owner->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'api-console-ct',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -432,6 +434,7 @@ final class VirtualMachineConsoleEndpointTest extends TestCase
         $adminVm = VirtualMachine::create([
             'user_id' => $this->admin->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'admin-owned-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -604,6 +607,7 @@ final class VirtualMachineConsoleEndpointTest extends TestCase
         $otherVm = VirtualMachine::create([
             'user_id' => $this->owner->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'api-console-vm-b',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',

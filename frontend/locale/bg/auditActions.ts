@@ -92,4 +92,13 @@ export default {
   "audit.webhook.test_dispatched": "Изпратена тестова webhook доставка",
   "audit.drift.resolved": "Докладът за разминаване е ръчно отхвърлен",
   "audit.drift.state_synced": "Състоянието на инстанцията е синхронизирано от хипервайзора",
+  "audit.host.storage_pool.discovered": "Открит е нов пул за съхранение на хост",
+  "audit.host.storage_pool.updated": "Обновена политика на пул за съхранение",
+  "audit.host.storage_pool.default_changed": "Сменен пул за съхранение по подразбиране",
+  "audit.storage.volume.created": "Създаден потребителски обем за съхранение",
+  "audit.storage.volume.attached": "Закачен потребителски обем към инстанция",
+  "audit.storage.volume.detached": "Откачен потребителски обем от инстанция",
+  "audit.storage.volume.resized": "Променен размер на потребителски обем",
+  "audit.storage.volume.deleted": "Изтрит потребителски обем за съхранение",
+  "audit.storage.volume.admin_confirmed_deletion": "Потвърдено изтриване на обем за съхранение от администратор",
 }

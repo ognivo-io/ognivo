@@ -125,6 +125,7 @@ final class VmSnapshotApiTest extends TestCase
         $this->vmA = VirtualMachine::create([
             'user_id' => $this->customerA->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'alpha-web-vm',
             'incus_project' => 'tenant-alpha',
             'instance_type' => 'virtual-machine',
@@ -138,6 +139,7 @@ final class VmSnapshotApiTest extends TestCase
         $this->vmB = VirtualMachine::create([
             'user_id' => $this->customerB->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'bravo-db-vm',
             'incus_project' => 'tenant-bravo',
             'instance_type' => 'virtual-machine',
@@ -195,6 +197,9 @@ final class VmSnapshotApiTest extends TestCase
             'source',
             'status',
             'size_bytes',
+            'will_discard_newer_snapshots',
+            'newer_snapshots_to_discard',
+            'has_attached_volumes',
             'error',
             'created_at',
         ], array_keys($firstItem));
@@ -383,6 +388,7 @@ final class VmSnapshotApiTest extends TestCase
         $vmA2 = VirtualMachine::create([
             'user_id' => $this->customerA->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'alpha-second-vm',
             'incus_project' => 'tenant-alpha',
             'instance_type' => 'virtual-machine',
@@ -785,9 +791,10 @@ final class VmSnapshotApiTest extends TestCase
         // Reset created snapshot to ready so it does not block subsequent restore operations
         VmSnapshot::where('virtual_machine_id', $this->vmA->id)->where('name', 'admin-taken-snap')->update(['status' => VmSnapshot::STATUS_READY]);
 
-        // 3. Admin restores snapshot on tenant VM
+        // 3. Admin restores the latest snapshot on tenant VM (ZFS rejects non-latest when remove_snapshots is false)
+        $latestSnap = VmSnapshot::where('virtual_machine_id', $this->vmA->id)->where('name', 'admin-taken-snap')->firstOrFail();
         $this->actingAs($this->admin)
-            ->postJson("/api/v1/vms/{$this->vmA->id}/snapshots/{$snap->id}/restore")
+            ->postJson("/api/v1/vms/{$this->vmA->id}/snapshots/{$latestSnap->id}/restore")
             ->assertStatus(202);
 
         // Reset status to ready so admin can delete

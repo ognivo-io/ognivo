@@ -10,6 +10,8 @@ use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
 use App\Enums\Hypervisor\CapacitySource;
 use App\Enums\Network\NetworkMode;
+use App\Enums\Storage\StoragePoolStatus;
+use App\Enums\Storage\StoragePoolUsage;
 use App\Events\Vps\VpsPlanVersionCreated;
 use App\Events\Vps\VpsPlanVersionPublished;
 use App\Models\Host;
@@ -18,6 +20,7 @@ use App\Models\User;
 use App\Models\VpsPlan;
 use App\Models\VpsPlanVersion;
 use App\Services\HostCapacityGuard;
+use App\Services\Storage\PoolCapacityGuard;
 use App\States\Host\Ok as HostOk;
 use App\States\VpsPlan\Archived as PlanArchived;
 use App\States\VpsPlanVersion\Draft as VersionDraft;
@@ -25,6 +28,7 @@ use App\States\VpsPlanVersion\Published as VersionPublished;
 use App\States\VpsPlanVersion\Superseded as VersionSuperseded;
 use App\Support\Cast;
 use App\Support\Vps\ResourceBounds;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -293,12 +297,21 @@ final class VpsPlanVersionService
     public function assertPublishableProfile(VpsPlanVersion $version): void
     {
         $query = Host::query()
+            ->with('storagePools')
             ->where('is_active', true)
             ->where('status', HostOk::$name)
             ->where('capacity_source', '!=', CapacitySource::Unknown)
             ->where('total_cpu_cores', '>', 0)
             ->where('total_ram_mb', '>', 0)
-            ->where('total_storage_gb', '>', 0);
+            ->whereHas('storagePools', static function (Builder $poolQuery): void {
+                $poolQuery->where('is_active', true)
+                    ->where('status', StoragePoolStatus::Created->value)
+                    ->whereIn('usage', [
+                        StoragePoolUsage::Instances->value,
+                        StoragePoolUsage::InstancesAndVolumes->value,
+                    ])
+                    ->where('total_gb', '>', 0);
+            });
 
         $isLocalOrTesting = app()->environment('local', 'testing') === true
             || in_array(config('app.env'), ['local', 'testing'], true)
@@ -308,6 +321,7 @@ final class VpsPlanVersionService
             $query->where('driver', '!=', 'fake');
         }
 
+        $poolCapacityGuard = app(PoolCapacityGuard::class);
         $hasNetworkLimit = $version->net_download_mbps !== null || $version->net_upload_mbps !== null;
         $hasCoveringHost = false;
 
@@ -318,9 +332,10 @@ final class VpsPlanVersionService
             }
 
             $limit = $this->capacityGuard->getSingleInstancePhysicalLimit($host);
+            $typeDiskLimit = $poolCapacityGuard->getSingleInstancePhysicalDiskLimitGb($host, $version->instance_type);
             $coversProfile = $version->cpu_cores <= $limit['cpu']
                 && $version->ram_mb <= $limit['ram']
-                && $version->disk_gb <= $limit['disk'];
+                && $version->disk_gb <= $typeDiskLimit;
 
             if (! $coversProfile) {
                 continue;

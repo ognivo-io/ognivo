@@ -114,7 +114,6 @@ final class VmReinstallTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
@@ -233,6 +232,7 @@ final class VmReinstallTest extends TestCase
         $data = array_merge([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-'.uniqid(),
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',
@@ -565,10 +565,10 @@ final class VmReinstallTest extends TestCase
             'is_active' => false,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($inactiveHost);
 
         $vm = $this->createVm(['host_id' => $inactiveHost->id]);
         $this->clearRateLimit($this->tenant);
@@ -1404,7 +1404,7 @@ final class VmReinstallTest extends TestCase
 
         $capturedSpec = null;
         $this->driver->setActionCallback('createInstance', function (VirtualMachine $createdVm) use ($allocation, &$capturedSpec): bool {
-            $capturedSpec = app(InstanceSpecBuilder::class)->build($createdVm, $allocation);
+            $capturedSpec = app(InstanceSpecBuilder::class)->build($createdVm, $allocation, 'default');
             $this->driver->setInstanceStatus($createdVm, 'Stopped');
 
             return true;

@@ -11,6 +11,8 @@ use App\Enums\QueueName;
 use App\Exceptions\NoHypervisorAvailableException;
 use App\Models\Host;
 use App\Models\IpAllocation;
+use App\Models\StorageVolume;
+use App\Models\StorageVolumeAttachment;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\HypervisorManager;
@@ -18,6 +20,7 @@ use App\Services\VmLifecycleService;
 use App\States\User\DeletionFailed;
 use App\States\Vm\Deleted;
 use App\States\Vm\Stopped;
+use App\Support\Cast;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Queue\Queueable;
@@ -93,8 +96,11 @@ final class DeleteUserWorkloadsJob implements ShouldQueue
                 $lifecycleService->delete($vm, force: true);
             }
 
-            // 2. Delete Incus project(s) on hypervisor
-            $this->deleteUserProjects($hypervisorManager, $vms);
+            // 1.5 Delete all custom storage volumes before deleting Incus project(s)
+            $volumeHostIds = $this->deleteUserVolumes($hypervisorManager);
+
+            // 2. Delete Incus project(s) on hypervisor (including volume-only hosts)
+            $this->deleteUserProjects($hypervisorManager, $vms, $volumeHostIds);
 
             // 3. Free IPs via ReleaseIpAction to preserve AuditAction::IpReleased and VM network_status sync
             foreach ($vms as $vm) {
@@ -148,10 +154,12 @@ final class DeleteUserWorkloadsJob implements ShouldQueue
      * Delete Incus project(s) on relevant hypervisor host(s).
      *
      * @param  Collection<int, VirtualMachine>  $vms
+     * @param  list<int>  $volumeHostIds
      */
     protected function deleteUserProjects(
         HypervisorManager $hypervisorManager,
         $vms,
+        array $volumeHostIds = [],
     ): void {
         $projectNames = [];
         if (! empty($this->user->project_name) && $this->user->project_name !== 'default') {
@@ -168,10 +176,13 @@ final class DeleteUserWorkloadsJob implements ShouldQueue
             return;
         }
 
-        $hosts = $vms->pluck('host')->filter()->unique('id');
-        if ($hosts->isEmpty()) {
-            $hosts = Host::where('is_active', true)->get();
-        }
+        $hostIds = array_values(array_unique(array_merge(
+            $vms->pluck('host_id')->filter()->map(static fn (mixed $id): int => Cast::int($id))->all(),
+            $volumeHostIds,
+        )));
+        $hosts = $hostIds !== []
+            ? Host::query()->whereIn('id', $hostIds)->get()
+            : Host::where('is_active', true)->get();
 
         if ($hosts->isEmpty()) {
             try {
@@ -206,6 +217,40 @@ final class DeleteUserWorkloadsJob implements ShouldQueue
                 }
             }
         }
+    }
+
+    /**
+     * Detach and delete all custom storage volumes owned by the user before deleting projects.
+     *
+     * @return list<int>
+     */
+    private function deleteUserVolumes(HypervisorManager $hypervisorManager): array
+    {
+        $volumes = StorageVolume::query()
+            ->with(['host', 'storagePool', 'attachment'])
+            ->where('user_id', $this->user->id)
+            ->orderBy('id')
+            ->get();
+
+        $hostIds = [];
+
+        foreach ($volumes as $volume) {
+            $hostIds[] = $volume->host_id;
+
+            if ($volume->attachment !== null) {
+                StorageVolumeAttachment::query()->where('id', $volume->attachment->id)->delete();
+            }
+
+            $driver = $hypervisorManager->driverForHost($volume->host);
+            $deleted = $driver->deleteCustomVolume($volume, $volume->storagePool->name);
+            if (! $deleted) {
+                throw new \RuntimeException(sprintf('Hypervisor failed to delete storage volume #%d (%s)', $volume->id, $volume->incus_name));
+            }
+
+            $volume->delete();
+        }
+
+        return array_values(array_unique($hostIds));
     }
 
     private function is404Exception(Throwable $e): bool

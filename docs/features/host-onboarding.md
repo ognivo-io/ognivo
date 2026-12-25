@@ -49,11 +49,11 @@ Client ognivo-panel certificate add token:
 eyJjbGllbnRfbmFtZSI6InBhbmVsIiwiZmluZ2VycHJpbnQiOiI5YjkzNWY5...
 ```
 
-#### Step 2: Onboard Node in the Web UI
-1. Open **Compute Nodes** in the Admin sidebar.
-2. Click **Create Node** and select the **Connect with token** tab.
-3. Enter the Node Name and paste the generated token into the **Trust Token** field. Hardware CPU, RAM, and storage capacity are auto-discovered from the hypervisor by default; optionally configure a manual capacity cap (`<=` physical hardware) or per-node **Overcommit Multipliers** (`cpu_overcommit`, `ram_overcommit`, `disk_overcommit`).
-4. Click **Connect with token**.
+#### Step 2: Onboard Node via the 3-Step Wizard
+1. Open **Compute Nodes** in the Admin sidebar and click **Create Node**.
+2. **Step 1 — Node Setup:** Select **Connect with token**, enter the Node Name, paste the generated token into **Trust Token**, and review optional CPU/RAM capacity, overcommit, and image settings. Click **Connect with token**.
+3. **Step 2 — IP Pools:** Add one or more IPv4/IPv6 pools locked to the newly connected node (with auto-discovered parent interfaces), or click **Skip for now** to configure networking later.
+4. **Step 3 — Storage Pools:** Review auto-discovered storage pools, activate/assign roles or keep pending pools inactive, adjust per-pool policies if needed, and click **Finish**. Closing the wizard on Step 2 or 3 keeps the node registered; remaining counts stay visible on `/nodes`.
 
 ![Compute Nodes Management](../assets/compute-nodes-mtls.webp)
 
@@ -124,10 +124,10 @@ The **Verify connection** action (`POST /api/v1/admin/hosts/verify-connection` o
 
 ## 4. Capacity Discovery, Manual Caps, Overcommit & Cluster Endpoints
 
-By default when onboarding a node, the panel queries `GET /1.0/resources` and `GET /1.0/storage-pools/{pool}/resources` to automatically discover physical compute threads, memory, and storage pool capacity (`capacity_source = discovered`).
+By default when onboarding a node, the panel queries `GET /1.0/resources` for CPU/RAM (`capacity_source = discovered`) and auto-discovers storage pools via `GET /1.0/storage-pools?recursion=1` (see [Storage Pools](storage.md)). The Compute Nodes table displays **usable** CPU and RAM (`total - host OS reserve`, configured via `PROVISION_HOST_CPU_RESERVE_CORES` and `PROVISION_HOST_RAM_RESERVE_MB`, defaulting to `2` cores and `4096` MB in `.env.production.example`).
 
-- **Manual Capacity Caps:** Administrators may optionally set a manual capacity cap (`total_cpu_cores`, `total_ram_mb`, `total_storage_gb`) that is less than or equal to the node's physical hardware resources to reserve capacity for non-panel workloads. Attempting to set manual capacity above the hypervisor's physical resources is rejected with HTTP 422.
-- **Per-Node Overcommit Multipliers:** Each compute node defines its own `cpu_overcommit` (`1.0x–16.0x`), `ram_overcommit` (`1.0x–4.0x`), and `disk_overcommit` (`1.0x–4.0x`) multipliers (default `1.0x`). Overcommit expands the aggregate pool available across multiple instances, while any single instance remains strictly bounded by the node's physical capacity minus host reserves.
+- **Manual Capacity Caps:** Administrators may optionally set a manual CPU/RAM capacity cap (`total_cpu_cores`, `total_ram_mb`) that is less than or equal to the node's physical hardware resources to reserve capacity for non-panel workloads. Attempting to set manual capacity above the hypervisor's physical resources is rejected with HTTP 422. Periodic and manual resource syncs **preserve** manual CPU/RAM caps while continuing to refresh storage pools and `server_version`. Per-pool disk caps (`manual_total_gb`) are configured on `host_storage_pools` in the node's **Storage Pools** drawer.
+- **Overcommit Multipliers:** Each compute node defines its own `cpu_overcommit` (`1.0x–16.0x`) and `ram_overcommit` (`1.0x–4.0x`) multipliers (default `1.0x`). Disk overcommit (`disk_overcommit`, `1.0x–4.0x`) is configured per storage pool on `host_storage_pools`. Overcommit expands the aggregate pool available across multiple instances, while any single instance remains strictly bounded by the physical capacity minus reserves.
 
 > [!NOTE]
 > For an Incus or LXD **cluster endpoint**, the resource discovery values describe the specific cluster member that answered the REST API request. Ognivo treats each endpoint as one compute node and does not aggregate resources across a cluster, so onboard individual cluster members as separate nodes if you need to use them.

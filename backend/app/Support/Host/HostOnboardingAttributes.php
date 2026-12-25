@@ -24,14 +24,12 @@ final class HostOnboardingAttributes
             'auto_attach_images' => $dto->autoAttachImages,
             'cpu_overcommit' => $dto->cpuOvercommit,
             'ram_overcommit' => $dto->ramOvercommit,
-            'disk_overcommit' => $dto->diskOvercommit,
             'settings' => $dto->settings,
         ];
 
         $manualTotals = [
             'total_cpu_cores' => $dto->totalCpuCores,
             'total_ram_mb' => $dto->totalRamMb,
-            'total_storage_gb' => $dto->totalStorageGb,
         ];
 
         foreach ($manualTotals as $column => $value) {

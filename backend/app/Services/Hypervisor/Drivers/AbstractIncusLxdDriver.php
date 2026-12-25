@@ -13,12 +13,15 @@ use App\Exceptions\DriverUnavailableException;
 use App\Exceptions\FingerprintMismatchException;
 use App\Exceptions\NoHypervisorAvailableException;
 use App\Models\Host;
+use App\Models\StorageVolume;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Services\Access\AccessMaterialProvider;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\HypervisorDeletionClassifier;
 use App\Services\Hypervisor\HypervisorGateway;
+use App\Services\Hypervisor\IncusStorageClient;
+use App\Services\Hypervisor\IncusVolumeClient;
 use App\Services\Hypervisor\InstanceConfigPatchBuilder;
 use App\Services\Hypervisor\InstanceSpecBuilder;
 use App\Services\Hypervisor\OpenMetricsParser;
@@ -31,10 +34,12 @@ use App\ValueObjects\Hypervisor\ExecResult;
 use App\ValueObjects\Hypervisor\GuestFile;
 use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
+use App\ValueObjects\Hypervisor\InstanceStorageLayout;
 use App\ValueObjects\Hypervisor\OperationOutcome;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
 use App\ValueObjects\Hypervisor\ResourceUpdateResult;
+use App\ValueObjects\Hypervisor\StoragePoolResources;
 use DomainException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -138,31 +143,25 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $memBytes = Cast::int($memData['total'] ?? 0);
         $ramMb = intdiv($memBytes, ResourceBounds::BYTES_PER_MIB);
 
-        $configuredPool = Cast::string(config('provisioning.storage_pool', ''));
-        if ($configuredPool !== '') {
-            $poolName = $configuredPool;
-        } else {
-            $provisioner = $this->projectProvisioner ?? app(TenantProjectProvisioner::class);
-            $poolName = $provisioner->discoverStoragePool($client);
+        $serverVersion = null;
+        try {
+            /** @var Response $rootRes */
+            $rootRes = (clone $client)->get('/1.0');
+            if ($rootRes->successful()) {
+                $rawVersion = Cast::stringOrNull($rootRes->json('metadata.environment.server_version'));
+                $serverVersion = ($rawVersion !== null && trim($rawVersion) !== '') ? trim($rawVersion) : null;
+            }
+        } catch (Throwable) {
+            // Non-fatal: server_version remains null when /1.0 metadata cannot be read.
         }
 
-        /** @var Response $poolRes */
-        $poolRes = (clone $client)->get(sprintf('/1.0/storage-pools/%s/resources', urlencode($poolName)));
-        if (! $poolRes->successful()) {
-            throw new RuntimeException(sprintf('Failed to retrieve storage pool resources for pool [%s] from %s: %s', $poolName, $host->endpoint_url, $poolRes->body()));
-        }
-
-        /** @var array<string, mixed> $poolData */
-        $poolData = $poolRes->json('metadata') ?? [];
-        $spaceData = Cast::arrayOrNull($poolData['space'] ?? null) ?? [];
-        $spaceBytes = Cast::int($spaceData['total'] ?? 0);
-        $storageGb = intdiv($spaceBytes, ResourceBounds::BYTES_PER_GIB);
+        $pools = app(IncusStorageClient::class)->discoverPools($client);
 
         return new HostResourcesDTO(
             cpuCores: $cpuTotal,
             ramMb: $ramMb,
-            storageGb: $storageGb,
-            storagePool: $poolName,
+            serverVersion: $serverVersion,
+            pools: $pools,
         );
     }
 
@@ -422,7 +421,21 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $provisioner = $this->projectProvisioner ?? app(TenantProjectProvisioner::class);
         $client = $this->client();
 
-        $storagePool = $provisioner->discoverStoragePool($client);
+        $vm->loadMissing('storagePool');
+        $storagePoolModel = $vm->storagePool;
+        $storagePool = $storagePoolModel !== null ? trim($storagePoolModel->name) : '';
+        if ($storagePool === '') {
+            throw new RuntimeException(sprintf('Instance "%s" is missing an assigned storage pool.', $vm->name));
+        }
+
+        if (! app(IncusStorageClient::class)->poolExists($client, $storagePool)) {
+            throw new RuntimeException(sprintf(
+                'Storage pool "%s" does not exist or is not healthy on host "%s". Refusing to substitute another pool.',
+                $storagePool,
+                $this->host !== null ? $this->host->name : 'unknown',
+            ));
+        }
+
         $availableNetworks = $provisioner->listNetworkNames($client);
 
         $builder = $this->instanceSpecBuilder ?? app(InstanceSpecBuilder::class);
@@ -1306,6 +1319,14 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
     }
 
     #[Override]
+    public function getInstanceStorageLayout(VirtualMachine $vm): InstanceStorageLayout
+    {
+        $fetched = $this->fetchInstanceWithEtag($vm);
+
+        return IncusStorageClient::parseInstanceStorageLayout($fetched['data']);
+    }
+
+    #[Override]
     public function assessResourceUpdate(VirtualMachine $vm, InstanceResourceSpec $target): ResourceUpdateAssessment
     {
         $fetched = $this->fetchInstanceWithEtag($vm);
@@ -1666,5 +1687,138 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         }
 
         return substr($cleaned, 0, 300);
+    }
+
+    #[Override]
+    public function getPoolResources(Host $host, string $poolName): StoragePoolResources
+    {
+        return (new IncusStorageClient)->getPoolResources($this->clientForHost($host), $poolName);
+    }
+
+    #[Override]
+    public function listCustomVolumes(Host $host, string $poolName, string $project): array
+    {
+        return (new IncusVolumeClient)->listCustomVolumes($this->clientForHost($host), $poolName, $project);
+    }
+
+    #[Override]
+    public function createCustomVolume(StorageVolume $volume, string $poolName): bool
+    {
+        $host = $this->host ?? $volume->host;
+        $client = $this->clientForHost($host);
+        $provisioner = $this->projectProvisioner ?? app(TenantProjectProvisioner::class);
+        $provisioner->ensureProject($client, $volume->incus_project, $volume->user->quota, $poolName);
+
+        $response = (new IncusVolumeClient)->createCustomVolume(
+            $client,
+            $poolName,
+            $volume->incus_project,
+            $volume->incus_name,
+            $volume->content_type,
+            $volume->size_gb,
+        );
+
+        return $this->handleOperationResponse($response, 'create custom volume');
+    }
+
+    #[Override]
+    public function resizeCustomVolume(StorageVolume $volume, string $poolName, int $targetSizeGb): bool
+    {
+        $host = $this->host ?? $volume->host;
+        $response = (new IncusVolumeClient)->resizeCustomVolume(
+            $this->clientForHost($host),
+            $poolName,
+            $volume->incus_project,
+            $volume->incus_name,
+            $targetSizeGb,
+        );
+
+        return $this->handleOperationResponse($response, 'resize custom volume');
+    }
+
+    #[Override]
+    public function deleteCustomVolume(StorageVolume $volume, string $poolName): bool
+    {
+        $host = $this->host ?? $volume->host;
+        $response = (new IncusVolumeClient)->deleteCustomVolume(
+            $this->clientForHost($host),
+            $poolName,
+            $volume->incus_project,
+            $volume->incus_name,
+        );
+
+        if ($response->status() === 404 && (new HypervisorDeletionClassifier)->isNotFoundResponse($response)) {
+            return true;
+        }
+
+        return $this->handleOperationResponse($response, 'delete custom volume');
+    }
+
+    #[Override]
+    public function attachCustomVolume(
+        VirtualMachine $vm,
+        StorageVolume $volume,
+        string $poolName,
+        string $deviceName,
+        ?string $mountPath,
+        bool $readonly,
+    ): bool {
+        $host = $this->host ?? $vm->host;
+        if ($host === null) {
+            throw new RuntimeException('No host assigned to attach custom volume.');
+        }
+
+        $response = (new IncusVolumeClient)->attachVolumeDevice(
+            $this->clientForHost($host),
+            $vm->incus_project,
+            $vm->name,
+            $deviceName,
+            $poolName,
+            $volume->incus_name,
+            $mountPath,
+            $readonly,
+        );
+
+        return $this->handleOperationResponse($response, 'attach custom volume');
+    }
+
+    #[Override]
+    public function detachCustomVolume(VirtualMachine $vm, string $deviceName): bool
+    {
+        $host = $this->host ?? $vm->host;
+        if ($host === null) {
+            throw new RuntimeException('No host assigned to detach custom volume.');
+        }
+
+        $response = (new IncusVolumeClient)->detachVolumeDevice(
+            $this->clientForHost($host),
+            $vm->incus_project,
+            $vm->name,
+            $deviceName,
+        );
+
+        return $this->handleOperationResponse($response, 'detach custom volume');
+    }
+
+    #[Override]
+    public function reconcileInstanceStorageDevices(
+        VirtualMachine $vm,
+        array $desiredVolumeDevices,
+        ?int $rootSizeGb = null,
+    ): bool {
+        $host = $this->host ?? $vm->host;
+        if ($host === null) {
+            throw new RuntimeException('No host assigned to reconcile instance storage devices.');
+        }
+
+        $response = (new IncusVolumeClient)->reconcileInstanceDevices(
+            $this->clientForHost($host),
+            $vm->incus_project,
+            $vm->name,
+            $desiredVolumeDevices,
+            $rootSizeGb,
+        );
+
+        return $this->handleOperationResponse($response, 'reconcile instance storage devices');
     }
 }

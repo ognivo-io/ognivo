@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { ActionMenu } from "./ActionMenu";
 import { computeMenuPlacement, type Placement } from "./menuPlacement";
 import {
+  ACTION_BADGE_TONES,
   INLINE_BUTTON_BASE,
   INLINE_BUTTON_DISABLED,
   INLINE_TONE_HOVER,
@@ -125,6 +126,19 @@ export function RowActions({
             ) : (
               <Icon className="w-4 h-4" />
             )}
+            {action.badge !== undefined &&
+              action.badge !== "" &&
+              action.badge !== 0 && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold leading-none inline-flex items-center justify-center ring-2 ring-white dark:ring-gray-900 pointer-events-none",
+                    ACTION_BADGE_TONES[action.badgeTone ?? "amber"],
+                  )}
+                >
+                  {action.badge}
+                </span>
+              )}
           </button>
         );
       })}

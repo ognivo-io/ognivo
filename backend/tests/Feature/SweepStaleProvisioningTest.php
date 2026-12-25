@@ -15,12 +15,12 @@ use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\VmOperationLease;
 use App\States\Vm\Failed;
 use App\States\Vm\Provisioning;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -44,7 +44,7 @@ final class SweepStaleProvisioningTest extends TestCase
         $this->driver = new FakeHypervisorDriver;
         HypervisorManager::fake($this->driver);
 
-        $this->host = Host::create([
+        $this->host = Host::factory()->create([
             'name' => 'compute-test-node',
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'fake',
@@ -52,7 +52,6 @@ final class SweepStaleProvisioningTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
@@ -199,9 +198,9 @@ final class SweepStaleProvisioningTest extends TestCase
             'updated_at' => now()->subSeconds(1200),
         ]);
 
-        // Simulate an active ProvisionVmJob or ReinstallVmJob holding the lock
-        $lock = Cache::lock("vm:{$staleVm->id}", 30);
-        $this->assertTrue($lock->get());
+        // Simulate an active ProvisionVmJob or ReinstallVmJob holding the lease
+        $lock = VmOperationLease::forVm($staleVm->id);
+        $this->assertTrue($lock->acquire());
 
         try {
             $this->artisan('vm:sweep-stale-provisioning')

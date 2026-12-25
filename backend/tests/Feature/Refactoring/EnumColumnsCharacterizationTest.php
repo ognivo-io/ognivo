@@ -172,7 +172,6 @@ test('characterization: Auditable diff and VmCreateRequested audit log record sc
         'is_active' => true,
         'total_cpu_cores' => 16,
         'total_ram_mb' => 32768,
-        'total_storage_gb' => 500,
     ]);
     $host->update(['capacity_source' => 'manual']);
 

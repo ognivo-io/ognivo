@@ -38,9 +38,9 @@ test('TolerantCapacitySourceCast maps unknown DB values to Unknown and Host crea
         'driver' => 'fake',
         'total_cpu_cores' => 32,
         'total_ram_mb' => 65536,
-        'total_storage_gb' => 2000,
         'capacity_source' => null,
     ]);
+    ensureDefaultPoolId($nullSourceHost);
 
     expect($nullSourceHost->capacity_source)->toBe(CapacitySource::Unknown)
         ->and(DB::table('hosts')->where('id', $nullSourceHost->id)->value('capacity_source'))->toBe('unknown');

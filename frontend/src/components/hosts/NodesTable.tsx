@@ -7,6 +7,7 @@ import {
   Globe,
   Plus,
   Edit2,
+  HardDrive,
   Trash2,
   Layers,
   Network,
@@ -40,6 +41,7 @@ export interface NodesTableProps {
   onRetrustHost: (hostId: number, token: string) => Promise<void>;
   retrustLoadingId: number | null;
   onEditNode: (host: HostNode) => void;
+  onManageStoragePools?: (host: HostNode) => void;
   onDeleteNode: (hostId: number, hostName: string) => void;
   onAddNode: () => void;
   hasActiveFilters?: boolean;
@@ -64,6 +66,7 @@ export function NodesTable({
   onRetrustHost,
   retrustLoadingId,
   onEditNode,
+  onManageStoragePools,
   onDeleteNode,
   onAddNode,
   hasActiveFilters = false,
@@ -238,6 +241,25 @@ export function NodesTable({
                 const committedCpu = host.capacity?.cpu?.committed ?? 0;
                 const committedRamMb = host.capacity?.ram?.committed ?? 0;
                 const committedDisk = host.capacity?.disk?.committed ?? 0;
+                const usableCpu = host.capacity?.cpu?.usable ?? host.total_cpu_cores;
+                const reservedCpu = host.capacity?.cpu?.reserved ?? 0;
+                const usableRamMb = host.capacity?.ram?.usable ?? host.total_ram_mb;
+                const reservedRamMb = host.capacity?.ram?.reserved ?? 0;
+                const pendingPoolsCount = host.pending_storage_pools_count ?? 0;
+                const cpuTooltip =
+                  reservedCpu > 0
+                    ? `${t("nodeTotalVcpusHint")} (${t("nodeReserveTooltip", {
+                        total: host.total_cpu_cores,
+                        reserved: reservedCpu,
+                      })})`
+                    : t("nodeTotalVcpusHint");
+                const ramTooltip =
+                  reservedRamMb > 0
+                    ? t("nodeReserveTooltip", {
+                        total: formatPlanRam(host.total_ram_mb),
+                        reserved: formatPlanRam(reservedRamMb),
+                      })
+                    : undefined;
 
                 const actions: RowAction[] = [
                   {
@@ -248,6 +270,23 @@ export function NodesTable({
                     tone: "neutral",
                     onSelect: () => onEditNode(host),
                   },
+                  ...(onManageStoragePools
+                    ? [
+                        {
+                          id: "storage-pools",
+                          icon: HardDrive,
+                          label:
+                            pendingPoolsCount > 0
+                              ? `${t("storage.pools.manage")} (${t("storage.pools.pendingChip", { count: pendingPoolsCount })})`
+                              : t("storage.pools.manage"),
+                          severity: "safe" as const,
+                          tone: "neutral" as const,
+                          badge: pendingPoolsCount > 0 ? pendingPoolsCount : undefined,
+                          badgeTone: "amber" as const,
+                          onSelect: () => onManageStoragePools(host),
+                        },
+                      ]
+                    : []),
                   {
                     id: "verify",
                     icon: Activity,
@@ -410,15 +449,15 @@ export function NodesTable({
                           <div>
                             <span
                               className="text-[10px] text-gray-400 block cursor-help"
-                              title={`${t("nodeTotalVcpus")}: ${t("nodeTotalVcpusHint")}`}
+                              title={`${t("nodeTotalVcpus")}: ${cpuTooltip}`}
                             >
                               {t("nodeTotalVcpus")}
                             </span>
                             <span
-                              className="font-mono font-semibold text-gray-900 dark:text-white"
-                              title={t("nodeTotalVcpusHint")}
+                              className="font-mono font-semibold text-gray-900 dark:text-white cursor-help"
+                              title={cpuTooltip}
                             >
-                              {committedCpu} / {host.total_cpu_cores}
+                              {committedCpu} / {usableCpu}
                             </span>
                             {(host.cpu_overcommit ?? 1) > 1 && (
                               <span className="ml-1 text-[10px] text-indigo-500 font-mono">
@@ -428,8 +467,11 @@ export function NodesTable({
                           </div>
                           <div>
                             <span className="text-[10px] text-gray-400 block">RAM</span>
-                            <span className="font-mono font-semibold text-gray-900 dark:text-white">
-                              {formatPlanRam(committedRamMb)} / {formatPlanRam(host.total_ram_mb)}
+                            <span
+                              className={`font-mono font-semibold text-gray-900 dark:text-white${ramTooltip ? " cursor-help" : ""}`}
+                              title={ramTooltip}
+                            >
+                              {formatPlanRam(committedRamMb)} / {formatPlanRam(usableRamMb)}
                             </span>
                             {(host.ram_overcommit ?? 1) > 1 && (
                               <span className="ml-1 text-[10px] text-indigo-500 font-mono">
@@ -440,13 +482,8 @@ export function NodesTable({
                           <div>
                             <span className="text-[10px] text-gray-400 block">Storage</span>
                             <span className="font-mono font-semibold text-gray-900 dark:text-white">
-                              {committedDisk} / {host.total_storage_gb} GB
+                              {committedDisk} / {host.capacity?.disk?.total ?? 0} GB
                             </span>
-                            {(host.disk_overcommit ?? 1) > 1 && (
-                              <span className="ml-1 text-[10px] text-indigo-500 font-mono">
-                                ({host.disk_overcommit}x)
-                              </span>
-                            )}
                           </div>
                         </div>
                       </td>

@@ -58,6 +58,8 @@ export const adminApi = {
       max_cpu_cores?: number;
       max_ram_mb?: number;
       max_storage_gb?: number;
+      max_volumes?: number;
+      max_volume_storage_gb?: number;
       max_ips?: number;
       max_snapshots?: number;
     };
@@ -82,6 +84,8 @@ export const adminApi = {
         max_cpu_cores?: number;
         max_ram_mb?: number;
         max_storage_gb?: number;
+        max_volumes?: number;
+        max_volume_storage_gb?: number;
         max_ips?: number;
         max_snapshots?: number;
       };

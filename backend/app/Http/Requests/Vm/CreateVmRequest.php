@@ -38,6 +38,7 @@ final class CreateVmRequest extends FormRequest
         'instance_type',
         'net_download_mbps',
         'net_upload_mbps',
+        'host_storage_pool_id',
     ];
 
     public function authorize(): bool
@@ -130,6 +131,11 @@ final class CreateVmRequest extends FormRequest
                 'min:'.ResourceBounds::DISK_GB_MIN,
                 'max:'.ResourceBounds::DISK_GB_MAX,
             ];
+            $rules['host_storage_pool_id'] = [
+                'nullable',
+                'integer',
+                'exists:host_storage_pools,id',
+            ];
         }
 
         return $rules;
@@ -171,6 +177,13 @@ final class CreateVmRequest extends FormRequest
 
                     throw $exception;
                 }
+            }
+
+            if ($isAdmin && $this->filled('host_storage_pool_id') && ! $this->filled('host_id')) {
+                $validator->errors()->add(
+                    'host_id',
+                    'A compute node (host_id) must be specified when selecting a storage pool.',
+                );
             }
 
             $rawSshKeyIds = $this->input('ssh_key_ids');

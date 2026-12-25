@@ -81,7 +81,6 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
         ]);
     }
 
@@ -104,6 +103,7 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         $vm1 = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'safe-vm-1',
             'incus_project' => 'proj-customer-safety',
             'instance_type' => 'virtual-machine',
@@ -118,6 +118,7 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         $vm2 = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'safe-vm-2',
             'incus_project' => 'proj-customer-safety',
             'instance_type' => 'container',
@@ -187,6 +188,7 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'safe-vm-proj-fail',
             'incus_project' => 'proj-customer-safety',
             'instance_type' => 'virtual-machine',
@@ -224,6 +226,7 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'clean-vm',
             'incus_project' => 'proj-customer-safety',
             'instance_type' => 'virtual-machine',
@@ -291,6 +294,7 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         $vm1 = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'batch-vm-1',
             'incus_project' => 'proj-customer-safety',
             'instance_type' => 'virtual-machine',
@@ -304,6 +308,7 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         $vm2 = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'batch-vm-2',
             'incus_project' => 'proj-customer-safety',
             'instance_type' => 'container',
@@ -471,6 +476,7 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'pre-deleted-vm-with-ip',
             'incus_project' => 'proj-customer-safety',
             'instance_type' => 'virtual-machine',
@@ -540,6 +546,7 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
             $vm = VirtualMachine::create([
                 'user_id' => $user->id,
                 'host_id' => $this->host->id,
+                'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
                 'name' => "safe-exc-{$label}",
                 'incus_project' => "proj-safety-{$label}",
                 'instance_type' => 'virtual-machine',

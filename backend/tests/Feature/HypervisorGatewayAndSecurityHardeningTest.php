@@ -50,6 +50,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
             'server_public_key_pin' => $pin,
             'token' => 'test-bearer-token',
         ]);
+        ensureDefaultPoolId($host);
 
         $gateway = app(HypervisorGateway::class);
         $client = $gateway->client($host, $this->panelCert);
@@ -90,6 +91,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
             'driver' => 'incus',
             'server_public_key_pin' => $pin,
         ]);
+        ensureDefaultPoolId($host);
 
         $gateway = app(HypervisorGateway::class);
         $client = $gateway->client($host, $this->panelCert, connectTimeout: 15);
@@ -111,6 +113,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
             'driver' => 'incus',
             'server_public_key_pin' => $pin,
         ]);
+        ensureDefaultPoolId($host);
 
         $gateway = app(HypervisorGateway::class);
         $client = $gateway->client($host, $this->panelCert);
@@ -129,6 +132,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
             'server_public_key_pin' => null,
             'status' => ConnectionCheckState::Ok->value,
         ]);
+        ensureDefaultPoolId($host);
 
         $gateway = app(HypervisorGateway::class);
 
@@ -151,6 +155,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
             'driver' => 'fake',
             'server_public_key_pin' => null,
         ]);
+        ensureDefaultPoolId($host);
 
         $gateway = app(HypervisorGateway::class);
         $client = $gateway->client($host, $this->panelCert, mode: GatewayMode::Operational);
@@ -167,6 +172,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
             'server_public_key_pin' => null,
             'status' => ConnectionCheckState::Ok->value,
         ]);
+        ensureDefaultPoolId($host);
 
         $gateway = app(HypervisorGateway::class);
         $client = $gateway->client($host, $this->panelCert, mode: GatewayMode::Onboarding);
@@ -209,6 +215,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
                 'driver' => 'incus',
                 'server_public_key_pin' => $certA['pin'],
             ]);
+            ensureDefaultPoolId($hostMatch);
 
             $gateway = app(HypervisorGateway::class);
             $response = $gateway->client($hostMatch, $this->panelCert)->get('/1.0');
@@ -224,6 +231,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
                 'server_public_key_pin' => $certB['pin'],
                 'status' => ConnectionCheckState::Ok->value,
             ]);
+            ensureDefaultPoolId($hostMismatch);
 
             try {
                 $gateway->client($hostMismatch, $this->panelCert)->get('/1.0');
@@ -254,6 +262,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
                 'server_public_key_pin' => $certA['pin'],
                 'status' => ConnectionCheckState::Ok->value,
             ]);
+            ensureDefaultPoolId($hostWrongServer);
 
             $gateway = app(HypervisorGateway::class);
 
@@ -295,6 +304,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
                 'server_public_key_pin' => $secretPinB,
                 'status' => ConnectionCheckState::Ok->value,
             ]);
+            ensureDefaultPoolId($host);
 
             $gateway = app(HypervisorGateway::class);
 
@@ -330,6 +340,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
             'server_certificate' => $certData['certPem'],
             'server_public_key_pin' => null,
         ]);
+        ensureDefaultPoolId($host);
 
         $this->assertNull($host->server_public_key_pin);
 
@@ -360,6 +371,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
             'driver' => 'incus',
             'server_public_key_pin' => $pin,
         ]);
+        ensureDefaultPoolId($host);
 
         // Mock TlsPeerCertificateFetcherInterface with explicit expectation that it is NEVER called
         $mockFetcher = Mockery::mock(TlsPeerCertificateFetcherInterface::class);
@@ -469,6 +481,7 @@ final class HypervisorGatewayAndSecurityHardeningTest extends TestCase
             'driver' => 'incus',
             'server_public_key_pin' => 'sha256//'.base64_encode(str_repeat('d', 32)),
         ]);
+        ensureDefaultPoolId($host);
 
         $mockGateway = Mockery::mock(HypervisorGateway::class);
         $mockGateway->shouldReceive('client')

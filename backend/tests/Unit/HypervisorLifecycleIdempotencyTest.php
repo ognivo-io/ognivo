@@ -59,6 +59,7 @@ final class HypervisorLifecycleIdempotencyTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->incusHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->incusHost->id),
             'name' => 'vm-idempotent-01',
             'incus_project' => 'tenant-idempotent-proj',
             'instance_type' => 'virtual-machine',

@@ -63,7 +63,6 @@ final class AdminDriftManagementTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
         ]);
 
         $this->fakeDriver = new FakeHypervisorDriver;
@@ -75,6 +74,7 @@ final class AdminDriftManagementTest extends TestCase
         return VirtualMachine::create(array_merge([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-'.uniqid(),
             'incus_project' => 'default',
             'os_image' => 'ubuntu:24.04',

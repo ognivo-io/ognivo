@@ -59,19 +59,21 @@ final class AdminManagementTest extends TestCase
             'max_ips' => 5,
         ]);
 
-        Host::create([
+        $host = Host::create([
             'name' => 'cluster-node-01',
             'endpoint_url' => 'https://127.0.0.1:8443',
             'driver' => 'fake',
             'is_active' => true,
             'total_cpu_cores' => 64,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 5000,
         ]);
+        $poolId = ensureDefaultPoolId($host->id);
 
         // Virtual machines for Alice
         VirtualMachine::create([
             'user_id' => $this->customerA->id,
+            'host_id' => $host->id,
+            'host_storage_pool_id' => $poolId,
             'name' => 'alice-web-app',
             'incus_project' => 'user-'.$this->customerA->id,
             'status' => Running::class,
@@ -85,6 +87,8 @@ final class AdminManagementTest extends TestCase
         // Virtual machines for Bob
         VirtualMachine::create([
             'user_id' => $this->customerB->id,
+            'host_id' => $host->id,
+            'host_storage_pool_id' => $poolId,
             'name' => 'bob-db-server',
             'incus_project' => 'user-'.$this->customerB->id,
             'status' => Stopped::class,

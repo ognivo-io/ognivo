@@ -191,7 +191,6 @@ it('includes active plan-change reservations in ProvisionInstanceAction user quo
         'capacity_source' => 'discovered',
         'total_cpu_cores' => 32,
         'total_ram_mb' => 65536,
-        'total_storage_gb' => 1000,
     ]);
 
     IpPool::factory()->create([

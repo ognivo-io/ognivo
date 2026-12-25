@@ -6,7 +6,12 @@ namespace Database\Seeders;
 
 use App\Enums\Image\CapabilitiesSource;
 use App\Enums\Image\SshServerMode;
+use App\Enums\Storage\InstanceTypeScope;
+use App\Enums\Storage\StorageDriver;
+use App\Enums\Storage\StoragePoolStatus;
+use App\Enums\Storage\StoragePoolUsage;
 use App\Models\Host;
+use App\Models\HostStoragePool;
 use App\Models\Image;
 use App\Models\ImageTypeProfile;
 use App\Models\IpPool;
@@ -177,6 +182,8 @@ final class DatabaseSeeder extends Seeder
                 'max_cpu_cores' => -1,
                 'max_ram_mb' => -1,
                 'max_storage_gb' => -1,
+                'max_volumes' => -1,
+                'max_volume_storage_gb' => -1,
                 'max_ips' => -1,
                 'max_snapshots' => -1,
             ]
@@ -207,54 +214,91 @@ final class DatabaseSeeder extends Seeder
         );
 
         // 6. Default Demo Hosts
-        $hosts = [
-            Host::firstOrCreate(
-                ['name' => 'eu-west-1'],
-                [
-                    'region' => 'Europe West (Frankfurt)',
-                    'endpoint_url' => 'https://eu-west-1.incus.local:8443',
-                    'driver' => 'fake',
-                    'is_active' => true,
-                    'total_cpu_cores' => 64,
-                    'total_ram_mb' => 262144,
-                    'total_storage_gb' => 8000,
-                    'capacity_source' => 'discovered',
-                    'capacity_synced_at' => now(),
-                ]
-            ),
-            Host::firstOrCreate(
-                ['name' => 'us-east-1'],
-                [
-                    'region' => 'US East (N. Virginia)',
-                    'endpoint_url' => 'https://us-east-1.incus.local:8443',
-                    'driver' => 'fake',
-                    'is_active' => true,
-                    'total_cpu_cores' => 64,
-                    'total_ram_mb' => 262144,
-                    'total_storage_gb' => 8000,
-                    'capacity_source' => 'discovered',
-                    'capacity_synced_at' => now(),
-                ]
-            ),
-            Host::firstOrCreate(
-                ['name' => 'bg-sofia-1'],
-                [
-                    'region' => 'Europe East (Sofia)',
-                    'endpoint_url' => 'https://bg-sofia-1.incus.local:8443',
-                    'driver' => 'fake',
-                    'is_active' => true,
-                    'total_cpu_cores' => 32,
-                    'total_ram_mb' => 131072,
-                    'total_storage_gb' => 4000,
-                    'capacity_source' => 'discovered',
-                    'capacity_synced_at' => now(),
-                ]
-            ),
-        ];
+        $euWest = Host::firstOrCreate(
+            ['name' => 'eu-west-1'],
+            [
+                'region' => 'Europe West (Frankfurt)',
+                'endpoint_url' => 'https://eu-west-1.incus.local:8443',
+                'driver' => 'fake',
+                'is_active' => true,
+                'total_cpu_cores' => 64,
+                'total_ram_mb' => 262144,
+                'capacity_source' => 'discovered',
+                'capacity_synced_at' => now(),
+            ]
+        );
+        $usEast = Host::firstOrCreate(
+            ['name' => 'us-east-1'],
+            [
+                'region' => 'US East (N. Virginia)',
+                'endpoint_url' => 'https://us-east-1.incus.local:8443',
+                'driver' => 'fake',
+                'is_active' => true,
+                'total_cpu_cores' => 64,
+                'total_ram_mb' => 262144,
+                'capacity_source' => 'discovered',
+                'capacity_synced_at' => now(),
+            ]
+        );
+        $bgSofia = Host::firstOrCreate(
+            ['name' => 'bg-sofia-1'],
+            [
+                'region' => 'Europe East (Sofia)',
+                'endpoint_url' => 'https://bg-sofia-1.incus.local:8443',
+                'driver' => 'fake',
+                'is_active' => true,
+                'total_cpu_cores' => 32,
+                'total_ram_mb' => 131072,
+                'capacity_source' => 'discovered',
+                'capacity_synced_at' => now(),
+            ]
+        );
+        $hosts = [$euWest, $usEast, $bgSofia];
 
         foreach ($hosts as $host) {
             $host->images()->syncWithoutDetaching($imageIds);
+
+            HostStoragePool::firstOrCreate(
+                ['host_id' => $host->id, 'name' => 'default'],
+                [
+                    'driver' => StorageDriver::Zfs,
+                    'status' => StoragePoolStatus::Created,
+                    'usage' => StoragePoolUsage::InstancesAndVolumes,
+                    'allowed_instance_types' => InstanceTypeScope::Both,
+                    'is_default' => true,
+                    'default_marker' => 1,
+                    'is_active' => true,
+                    'needs_review' => false,
+                    'allow_snapshots' => true,
+                    'total_gb' => $host->name === 'bg-sofia-1' ? 4000 : 8000,
+                    'used_gb' => 0,
+                    'disk_overcommit' => 1.00,
+                    'max_physical_usage_percent' => 85,
+                    'synced_at' => now(),
+                ]
+            );
         }
+
+        // Secondary pool on eu-west-1 to exercise multi-pool UI and placement
+        HostStoragePool::firstOrCreate(
+            ['host_id' => $euWest->id, 'name' => 'lvm-fast'],
+            [
+                'driver' => StorageDriver::Lvm,
+                'status' => StoragePoolStatus::Created,
+                'usage' => StoragePoolUsage::Volumes,
+                'allowed_instance_types' => InstanceTypeScope::Both,
+                'is_default' => false,
+                'default_marker' => null,
+                'is_active' => true,
+                'needs_review' => false,
+                'allow_snapshots' => true,
+                'total_gb' => 2000,
+                'used_gb' => 0,
+                'disk_overcommit' => 1.00,
+                'max_physical_usage_percent' => 85,
+                'synced_at' => now(),
+            ]
+        );
 
         // 7. Default IP Pool
         $primaryHost = Host::where('is_active', true)->first() ?? Host::first();
@@ -283,11 +327,17 @@ final class DatabaseSeeder extends Seeder
 
         // 8. Default Development Instances (Containers & VMs)
         if ($primaryHost !== null) {
+            $primaryDefaultPool = HostStoragePool::query()
+                ->where('host_id', $primaryHost->id)
+                ->where('is_default', true)
+                ->firstOrFail();
+
             VirtualMachine::firstOrCreate(
                 ['name' => 'dev-container-01'],
                 [
                     'user_id' => $customer->id,
                     'host_id' => $primaryHost->id,
+                    'host_storage_pool_id' => $primaryDefaultPool->id,
                     'incus_project' => 'default',
                     'instance_type' => 'container',
                     'status' => 'running',
@@ -304,6 +354,7 @@ final class DatabaseSeeder extends Seeder
                 [
                     'user_id' => $customer->id,
                     'host_id' => $primaryHost->id,
+                    'host_storage_pool_id' => $primaryDefaultPool->id,
                     'incus_project' => 'default',
                     'instance_type' => 'virtual-machine',
                     'status' => 'running',

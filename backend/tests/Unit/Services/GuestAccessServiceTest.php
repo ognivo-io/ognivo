@@ -56,10 +56,12 @@ final class GuestAccessServiceTest extends TestCase
             'driver' => 'fake',
             'is_active' => true,
         ]);
+        ensureDefaultPoolId($host);
 
         $this->vm = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'guest-access-vm-01',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',

@@ -40,7 +40,6 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.1:8443',
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 2000,
             'capacity_source' => 'unknown',
         ]);
 
@@ -60,7 +59,6 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.2:8443',
             'total_cpu_cores' => 0,
             'total_ram_mb' => 0,
-            'total_storage_gb' => 0,
             'capacity_source' => 'discovered',
         ]);
 
@@ -75,9 +73,9 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.3:8443',
             'total_cpu_cores' => 4,
             'total_ram_mb' => 4096,
-            'total_storage_gb' => 100,
             'capacity_source' => 'discovered',
         ]);
+        ensureDefaultPoolId($host, 100, 2.0);
 
         // Exact fit
         $this->assertTrue($this->guard->canFit($host, 4, 4096, 100));
@@ -101,12 +99,11 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.4:8443',
             'total_cpu_cores' => 4,
             'total_ram_mb' => 4000,
-            'total_storage_gb' => 100,
             'cpu_overcommit' => 2.0,
             'ram_overcommit' => 1.5,
-            'disk_overcommit' => 1.25,
             'capacity_source' => 'discovered',
         ]);
+        ensureDefaultPoolId($host, 100, 1.25);
 
         // Overcommitted pool limits: CPU 8.0, RAM 6000.0, Disk 125.0
         $this->assertSame([
@@ -132,6 +129,7 @@ final class HostCapacityGuardTest extends TestCase
         VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'overcommit-vm-1',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -168,9 +166,9 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.5:8443',
             'total_cpu_cores' => 4,
             'total_ram_mb' => 4096,
-            'total_storage_gb' => 100,
             'capacity_source' => 'discovered',
         ]);
+        ensureDefaultPoolId($host, 100, 2.0);
 
         // Effective limits: CPU 3 (4 - 1), RAM 3072 (4096 - 1024), Disk 80 (100 - 20)
         $this->assertTrue($this->guard->canFit($host, 3, 3072, 80));
@@ -188,7 +186,6 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.6:8443',
             'total_cpu_cores' => 10,
             'total_ram_mb' => 10240,
-            'total_storage_gb' => 200,
             'capacity_source' => 'discovered',
         ]);
 
@@ -196,6 +193,7 @@ final class HostCapacityGuardTest extends TestCase
         VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'running-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -210,6 +208,7 @@ final class HostCapacityGuardTest extends TestCase
         VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'provisioning-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -224,6 +223,7 @@ final class HostCapacityGuardTest extends TestCase
         VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'failed-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -238,6 +238,7 @@ final class HostCapacityGuardTest extends TestCase
         VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'deleted-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -268,7 +269,6 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.7:8443',
             'total_cpu_cores' => 10,
             'total_ram_mb' => 10240,
-            'total_storage_gb' => 200,
             'capacity_source' => 'discovered',
         ]);
 
@@ -277,13 +277,13 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.8:8443',
             'total_cpu_cores' => 8,
             'total_ram_mb' => 8192,
-            'total_storage_gb' => 100,
             'capacity_source' => 'discovered',
         ]);
 
         $vm1 = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host1->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host1->id),
             'name' => 'res-vm-1',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -297,6 +297,7 @@ final class HostCapacityGuardTest extends TestCase
         $vm2 = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host2->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host2->id),
             'name' => 'res-vm-2',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -350,13 +351,13 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.9:8443',
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 2000,
             'capacity_source' => 'unknown',
         ]);
 
         $vmOnUnknown = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $unknownHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($unknownHost->id),
             'name' => 'unknown-vm',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -383,16 +384,16 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.10:8443',
             'total_cpu_cores' => 4,
             'total_ram_mb' => 8192,
-            'total_storage_gb' => 200,
             'cpu_overcommit' => 2.0,
             'ram_overcommit' => 1.0,
-            'disk_overcommit' => 1.0,
             'capacity_source' => 'discovered',
         ]);
+        ensureDefaultPoolId($host, 100, 2.0);
 
         $vmA = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'change-vm-a',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -406,6 +407,7 @@ final class HostCapacityGuardTest extends TestCase
         $vmB = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'change-vm-b',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -445,6 +447,7 @@ final class HostCapacityGuardTest extends TestCase
         VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'change-vm-c',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -474,12 +477,11 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.11:8443',
             'total_cpu_cores' => 8,
             'total_ram_mb' => 16384,
-            'total_storage_gb' => 200,
             'cpu_overcommit' => 2.0,
             'ram_overcommit' => 1.5,
-            'disk_overcommit' => 1.5,
             'capacity_source' => 'discovered',
         ]);
+        ensureDefaultPoolId($host, 200, 1.5);
 
         // Pool max: CPU = 8 * 2.0 - 2 = 14.0, RAM = 16384 * 1.5 - 1024 = 23552.0, Disk = 200 * 1.5 - 10 = 290.0
         $this->assertSame([
@@ -508,6 +510,7 @@ final class HostCapacityGuardTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'reserve-resize-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -538,12 +541,11 @@ final class HostCapacityGuardTest extends TestCase
             'endpoint_url' => 'https://10.0.0.12:8443',
             'total_cpu_cores' => 2,
             'total_ram_mb' => 1024,
-            'total_storage_gb' => 20,
             'cpu_overcommit' => 1.0,
             'ram_overcommit' => 1.0,
-            'disk_overcommit' => 1.0,
             'capacity_source' => 'discovered',
         ]);
+        ensureDefaultPoolId($smallHost, 20);
 
         // Never returns negative values
         $this->assertSame([
@@ -564,6 +566,7 @@ final class HostCapacityGuardTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $smallHost->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($smallHost->id),
             'name' => 'tiny-vm',
             'incus_project' => 'default',
             'instance_type' => 'container',

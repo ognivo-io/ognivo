@@ -161,8 +161,10 @@ Messages larger than the session's `max_message_bytes` (default 64 KiB) close th
 | :--- | :--- |
 | `1008` | Browser session expired (`session_expires_at` reached) or policy violation (for example, fake driver disabled in production) |
 | `4000` | Idle timeout exceeded (the proxy sends a notice line first) |
-| `1009` | Message too big |
-| `1011` | Upstream connection to the hypervisor failed |
+| `4001` | Client output buffer exceeded (`CLIENT_BUFFER_MAX_BYTES` reached under downstream backpressure) |
+| `1001` | Server shutting down (graceful `SIGTERM`/`SIGINT` shutdown) |
+| `1009` | Message too big, or pending pre-connect client buffer exceeded (`MAX_PENDING_CLIENT_MESSAGES` / `MAX_PENDING_CLIENT_BYTES`) |
+| `1011` | Upstream connection to the hypervisor failed or timed out (`UPSTREAM_HANDSHAKE_TIMEOUT_MS`) |
 | `1000` / other | Normal close, or Incus ended the session (for example, the user typed `exit`) |
 
 When a session ends because of an idle timeout, an oversized message or an explicit close, the proxy sends `SIGHUP` and `SIGTERM` on the Incus control socket (exec sessions) and cancels the Incus operation, so no orphaned shell stays behind.
@@ -376,6 +378,11 @@ Returns the container's retained console buffer (`GET /1.0/instances/{name}/cons
 | `CLIENT_CERT_PATH` / `CLIENT_KEY_PATH` | none | Fallback client certificate and key files, used only when the ticket carries none |
 | `MAX_MESSAGE_BYTES` | `65536` | Default maximum message size (the ticket value wins) |
 | `IDLE_TIMEOUT_SECONDS` | `900` | Default idle timeout (the ticket value wins) |
+| `CLIENT_BUFFER_HIGH_WATER_BYTES` | `1048576` | Downstream `clientWs.bufferedAmount` threshold (1 MiB) at which upstream Incus reads are paused until drained below half |
+| `CLIENT_BUFFER_MAX_BYTES` | `4194304` | Hard cap (4 MiB) on downstream `clientWs.bufferedAmount`; exceeding it closes the session with `4001` |
+| `MAX_PENDING_CLIENT_MESSAGES` | `64` | Maximum queued client messages while the upstream Incus WebSocket is connecting; exceeding it closes with `1009` |
+| `MAX_PENDING_CLIENT_BYTES` | `262144` | Maximum queued client payload bytes (256 KiB) while the upstream Incus WebSocket is connecting; exceeding it closes with `1009` |
+| `UPSTREAM_HANDSHAKE_TIMEOUT_MS` | `10000` | Handshake timeout (ms) for outbound WebSocket connections to Incus data and control sockets |
 
 Health check: `GET /health` on the proxy returns `{"status":"ok","service":"console-proxy"}`.
 

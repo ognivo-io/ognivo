@@ -157,6 +157,19 @@ final class VirtualMachineResource extends JsonResource
             'id' => $vm->id,
             'user_id' => $vm->user_id,
             'host_id' => $vm->host_id,
+            'storage_pool' => $this->when($isAdmin, function () use ($vm): ?array {
+                $pool = $vm->relationLoaded('storagePool') ? $vm->storagePool : $vm->storagePool()->first();
+                if ($pool === null) {
+                    return null;
+                }
+
+                return [
+                    'id' => $pool->id,
+                    'name' => $pool->name,
+                    'driver' => $pool->driver->value,
+                    'usage' => $pool->usage->value,
+                ];
+            }),
             'name' => $vm->name,
             'incus_project' => $this->when($isAdmin, $vm->incus_project),
             'instance_type' => $vm->instance_type->value,

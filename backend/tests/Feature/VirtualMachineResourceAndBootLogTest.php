@@ -74,6 +74,7 @@ final class VirtualMachineResourceAndBootLogTest extends TestCase
         $this->vm = VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'app-vm-01',
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',
@@ -235,6 +236,7 @@ final class VirtualMachineResourceAndBootLogTest extends TestCase
         $adminVm = VirtualMachine::create([
             'user_id' => $this->admin->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'admin-console-log-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',

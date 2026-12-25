@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $host_id
  * @property int|null $virtual_machine_id
+ * @property int|null $storage_volume_id
  * @property string $instance_name
  * @property string $incus_project
  * @property string $kind
@@ -26,6 +27,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read Host $host
  * @property-read VirtualMachine|null $virtualMachine
+ * @property-read StorageVolume|null $storageVolume
  */
 final class DriftReport extends Model
 {
@@ -39,6 +41,7 @@ final class DriftReport extends Model
     protected $fillable = [
         'host_id',
         'virtual_machine_id',
+        'storage_volume_id',
         'instance_name',
         'incus_project',
         'kind',
@@ -72,5 +75,13 @@ final class DriftReport extends Model
     public function virtualMachine(): BelongsTo
     {
         return $this->belongsTo(VirtualMachine::class);
+    }
+
+    /**
+     * @return BelongsTo<StorageVolume, $this>
+     */
+    public function storageVolume(): BelongsTo
+    {
+        return $this->belongsTo(StorageVolume::class);
     }
 }

@@ -6,12 +6,17 @@ namespace App\Services;
 
 use App\Enums\Hypervisor\CapacitySource;
 use App\Enums\Network\NetworkMode;
+use App\Enums\Storage\StoragePoolStatus;
+use App\Enums\Storage\StoragePoolUsage;
+use App\Enums\Vm\InstanceType;
 use App\Exceptions\Ipv6PoolUnavailableException;
 use App\Models\Host;
 use App\Models\Image;
 use App\Models\IpPool;
 use App\Models\VirtualMachine;
 use App\Queries\Ipam\GetPoolUtilizationQuery;
+use App\Services\Storage\PoolCapacityGuard;
+use App\Services\Storage\StoragePoolPlacementSelector;
 use App\States\Host\FingerprintMismatch;
 use App\States\Host\NotTrusted;
 use App\States\Host\Ok;
@@ -31,6 +36,8 @@ class HostSelector
     public function __construct(
         private readonly GetPoolUtilizationQuery $poolUtilizationQuery,
         private readonly HostCapacityGuard $capacityGuard = new HostCapacityGuard,
+        private readonly PoolCapacityGuard $poolCapacityGuard = new PoolCapacityGuard,
+        private readonly StoragePoolPlacementSelector $poolPlacementSelector = new StoragePoolPlacementSelector,
     ) {}
 
     /**
@@ -50,13 +57,22 @@ class HostSelector
     public function select(array $filters = [], array $ipFamilies = [4]): ?Host
     {
         $query = Host::query()
+            ->with('storagePools')
             ->where('is_active', true)
             ->where('status', Ok::$name)
             ->whereNotIn('status', [FingerprintMismatch::$name, NotTrusted::$name, Unreachable::$name])
             ->where('capacity_source', '!=', CapacitySource::Unknown)
             ->where('total_cpu_cores', '>', 0)
             ->where('total_ram_mb', '>', 0)
-            ->where('total_storage_gb', '>', 0);
+            ->whereHas('storagePools', static function (Builder $poolQuery): void {
+                $poolQuery->where('is_active', true)
+                    ->where('status', StoragePoolStatus::Created->value)
+                    ->whereIn('usage', [
+                        StoragePoolUsage::Instances->value,
+                        StoragePoolUsage::InstancesAndVolumes->value,
+                    ])
+                    ->where('total_gb', '>', 0);
+            });
 
         $isLocalOrTesting = app()->environment('local', 'testing')
             || in_array(config('app.env'), ['local', 'testing'], true);
@@ -92,13 +108,24 @@ class HostSelector
         $reqRam = max(1, $filters['ram_mb'] ?? 1024);
         $reqDisk = max(1, $filters['disk_gb'] ?? 10);
         $requiresNetworkLimits = (bool) ($filters['requires_network_limits'] ?? false);
+        $instanceType = InstanceType::tryFromNormalized($filters['instance_type'] ?? null);
 
-        // Filter candidates that have eligible free pools for all requested IP families AND sufficient capacity
+        // Filter candidates that have eligible free pools for all requested IP families, CPU/RAM, and root pool capacity
         $eligibleHosts = [];
         foreach ($candidateHosts as $host) {
-            if ($this->hostHasFreeIpPool($host, $requiresNetworkLimits, $ipFamilies) && $this->capacityGuard->canFit($host, $reqCpu, $reqRam, $reqDisk)) {
-                $eligibleHosts[] = $host;
+            if (! $this->hostHasFreeIpPool($host, $requiresNetworkLimits, $ipFamilies)) {
+                continue;
             }
+
+            if (! $this->capacityGuard->canFit($host, $reqCpu, $reqRam, $reqDisk, lock: false, instanceType: $instanceType)) {
+                continue;
+            }
+
+            if ($instanceType !== null && $this->poolPlacementSelector->selectForHost($host, $instanceType, $reqDisk) === null) {
+                continue;
+            }
+
+            $eligibleHosts[] = $host;
         }
 
         if (empty($eligibleHosts)) {
@@ -171,9 +198,10 @@ class HostSelector
         $cpu = max(0, $filters['cpu_cores'] ?? 0);
         $ram = max(0, $filters['ram_mb'] ?? 0);
         $disk = max(0, $filters['disk_gb'] ?? 0);
+        $instanceType = InstanceType::tryFromNormalized($filters['instance_type'] ?? null);
 
         if ($cpu > 0 || $ram > 0 || $disk > 0) {
-            $this->capacityGuard->check($host, $cpu, $ram, $disk, lock: false);
+            $this->capacityGuard->check($host, $cpu, $ram, $disk, lock: false, instanceType: $instanceType);
         } elseif (! $this->capacityGuard->hasKnownCapacity($host)) {
             throw ValidationException::withMessages([
                 'host_id' => [__('messages.host.capacity_unknown')],
@@ -382,14 +410,14 @@ class HostSelector
 
             $cpuOvercommit = $host->cpu_overcommit > 0.0 ? $host->cpu_overcommit : 1.0;
             $ramOvercommit = $host->ram_overcommit > 0.0 ? $host->ram_overcommit : 1.0;
-            $diskOvercommit = $host->disk_overcommit > 0.0 ? $host->disk_overcommit : 1.0;
+            $diskAggregate = $this->poolCapacityGuard->getHostDiskAggregate($host);
 
-            $hasTotals = ($host->total_cpu_cores > 0 || $host->total_ram_mb > 0 || $host->total_storage_gb > 0);
+            $hasTotals = ($host->total_cpu_cores > 0 || $host->total_ram_mb > 0 || $diskAggregate['total_gb'] > 0);
 
             if ($hasTotals) {
                 $effectiveCpu = max(1.0, ((float) $host->total_cpu_cores * $cpuOvercommit) - (float) $reserves['cpu']);
                 $effectiveRam = max(1.0, ((float) $host->total_ram_mb * $ramOvercommit) - (float) $reserves['ram']);
-                $effectiveDisk = max(1.0, ((float) $host->total_storage_gb * $diskOvercommit) - (float) $reserves['disk']);
+                $effectiveDisk = max(1.0, (float) $diskAggregate['max_allocatable_gb']);
 
                 $cpuScore = $host->total_cpu_cores > 0
                     ? ($committedCpu / $effectiveCpu)
@@ -397,8 +425,8 @@ class HostSelector
                 $ramScore = $host->total_ram_mb > 0
                     ? ($committedRam / $effectiveRam)
                     : 0.0;
-                $diskScore = $host->total_storage_gb > 0
-                    ? ($committedDisk / $effectiveDisk)
+                $diskScore = $diskAggregate['total_gb'] > 0
+                    ? ((float) $diskAggregate['committed_gb'] / $effectiveDisk)
                     : 0.0;
 
                 $load = ($cpuScore + $ramScore + $diskScore) / 3.0;

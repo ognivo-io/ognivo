@@ -230,14 +230,18 @@ final class HostNodeController extends Controller
      * Synchronize live compute and storage capacity from the hypervisor.
      */
     #[Post('admin/hosts/{host}/sync-resources', name: 'admin.hosts.sync_resources', middleware: ['auth:sanctum', 'active', 'admin'])]
-    public function syncResources(Host $host): JsonResponse
+    public function syncResources(Request $request, Host $host): JsonResponse
     {
         try {
-            $syncedHost = $this->hostNodeService->syncHostResources($host, force: true);
+            $result = $this->hostNodeService->syncHostResourcesWithCount(
+                $host,
+                force: $request->boolean('reset_manual_capacity', false),
+            );
 
             return response()->json([
                 'message' => 'Compute node capacity synchronized successfully from hypervisor.',
-                'host' => new HostNodeResource($syncedHost),
+                'newly_discovered_pools_count' => $result['newly_discovered_pools_count'],
+                'host' => new HostNodeResource($result['host']),
             ]);
         } catch (Throwable $e) {
             return response()->json([

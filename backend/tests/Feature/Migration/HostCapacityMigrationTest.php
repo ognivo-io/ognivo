@@ -25,7 +25,6 @@ final class HostCapacityMigrationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 2000,
             'capacity_source' => 'discovered', // Was mistakenly marked or left
             'created_at' => now(),
             'updated_at' => now(),
@@ -39,7 +38,6 @@ final class HostCapacityMigrationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 64,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 4000,
             'capacity_source' => 'manual',
             'created_at' => now(),
             'updated_at' => now(),
@@ -52,7 +50,6 @@ final class HostCapacityMigrationTest extends TestCase
         DB::table('hosts')
             ->where('total_cpu_cores', 32)
             ->where('total_ram_mb', 65536)
-            ->where('total_storage_gb', 2000)
             ->update([
                 'capacity_source' => 'unknown',
             ]);

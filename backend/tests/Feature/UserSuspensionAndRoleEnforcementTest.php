@@ -110,6 +110,7 @@ test('suspended user with an active session gets 403 on /api/vms (GET and POST) 
     $vm = VirtualMachine::create([
         'user_id' => $this->customer->id,
         'host_id' => $this->host->id,
+        'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
         'name' => 'suspended-target-vm',
         'incus_project' => 'proj-susp-1',
         'instance_type' => 'virtual-machine',

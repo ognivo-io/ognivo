@@ -9,6 +9,7 @@ use App\Http\Resources\VmSnapshotResource;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
+use App\Services\Storage\SnapshotStorageGuard;
 use App\Services\UserQuotaService;
 use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Database\Eloquent\Builder;
@@ -79,6 +80,8 @@ final class SnapshotController extends Controller
         $paginator = $query->orderByDesc('created_at')
             ->orderByDesc('id')
             ->paginate($perPage);
+
+        app(SnapshotStorageGuard::class)->annotateDiscardMetadata($paginator->items());
 
         $targetUser = ($user->hasRole('admin') && $request->filled('user_id'))
             ? (User::find($request->integer('user_id')) ?? $user)

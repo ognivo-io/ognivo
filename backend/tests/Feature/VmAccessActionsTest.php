@@ -106,7 +106,6 @@ final class VmAccessActionsTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
             'auto_attach_images' => false,
@@ -699,6 +698,7 @@ final class VmAccessActionsTest extends TestCase
         return VirtualMachine::create(array_merge([
             'user_id' => $this->owner->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'p6-vm-'.uniqid(),
             'incus_project' => 'proj-p6-owner',
             'instance_type' => 'virtual-machine',

@@ -37,6 +37,7 @@ final readonly class ProvisioningContext
         public ?ImageTypeProfile $profile = null,
         public ?InitialAccessPlan $accessPlan = null,
         public ?int $hostId = null,
+        public ?int $hostStoragePoolId = null,
     ) {}
 
     /**
@@ -88,6 +89,11 @@ final readonly class ProvisioningContext
         return clone ($this, ['hostId' => $hostId]);
     }
 
+    public function withHostStoragePoolId(int $hostStoragePoolId): self
+    {
+        return clone ($this, ['hostStoragePoolId' => $hostStoragePoolId]);
+    }
+
     /**
      * Redact nested secret-bearing DTO and access plan fields in debug output.
      *
@@ -111,6 +117,7 @@ final readonly class ProvisioningContext
             'profileId' => $this->profile?->id,
             'accessPlan' => $this->accessPlan?->__debugInfo(),
             'hostId' => $this->hostId,
+            'hostStoragePoolId' => $this->hostStoragePoolId,
         ];
     }
 }

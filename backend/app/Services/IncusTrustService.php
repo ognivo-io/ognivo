@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\Storage\SyncHostStoragePoolsAction;
 use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
@@ -75,7 +76,6 @@ final class IncusTrustService
             'is_active' => true,
             'total_cpu_cores' => 0,
             'total_ram_mb' => 0,
-            'total_storage_gb' => 0,
             'capacity_source' => CapacitySource::Unknown,
             'capacity_synced_at' => null,
         ], $extraAttributes));
@@ -344,7 +344,6 @@ final class IncusTrustService
             'is_active' => true,
             'total_cpu_cores' => 0,
             'total_ram_mb' => 0,
-            'total_storage_gb' => 0,
             'capacity_source' => CapacitySource::Unknown,
             'capacity_synced_at' => null,
         ], $extraAttributes));
@@ -466,7 +465,6 @@ final class IncusTrustService
     {
         $reqCpu = $manualRequest !== null ? Cast::int($manualRequest['total_cpu_cores'] ?? 0) : 0;
         $reqRam = $manualRequest !== null ? Cast::int($manualRequest['total_ram_mb'] ?? 0) : 0;
-        $reqDisk = $manualRequest !== null ? Cast::int($manualRequest['total_storage_gb'] ?? 0) : 0;
 
         try {
             $manager = $this->hypervisorManager ?? app(HypervisorManager::class);
@@ -495,37 +493,40 @@ final class IncusTrustService
                     ];
                 }
 
-                if ($resources->storageGb > 0 && $reqDisk > $resources->storageGb) {
-                    $errors['total_storage_gb'] = [
-                        __('messages.host.capacity_exceeds_physical', [
-                            'resource' => 'Storage',
-                            'max' => $resources->storageGb.' GB',
-                        ]),
-                    ];
-                }
-
                 if ($errors !== []) {
                     throw ValidationException::withMessages($errors);
                 }
 
-                $host->update([
+                $updateData = [
                     'total_cpu_cores' => $reqCpu > 0 ? $reqCpu : $resources->cpuCores,
                     'total_ram_mb' => $reqRam > 0 ? $reqRam : $resources->ramMb,
-                    'total_storage_gb' => $reqDisk > 0 ? $reqDisk : $resources->storageGb,
                     'capacity_source' => CapacitySource::Manual,
                     'capacity_synced_at' => now(),
-                ]);
+                ];
+
+                if ($resources->serverVersion !== null && $resources->serverVersion !== '') {
+                    $updateData['server_version'] = $resources->serverVersion;
+                }
+
+                $host->update($updateData);
+                app(SyncHostStoragePoolsAction::class)->handle($host, $resources->pools);
 
                 return;
             }
 
-            $host->update([
+            $updateData = [
                 'total_cpu_cores' => $resources->cpuCores,
                 'total_ram_mb' => $resources->ramMb,
-                'total_storage_gb' => $resources->storageGb,
                 'capacity_source' => CapacitySource::Discovered,
                 'capacity_synced_at' => now(),
-            ]);
+            ];
+
+            if ($resources->serverVersion !== null && $resources->serverVersion !== '') {
+                $updateData['server_version'] = $resources->serverVersion;
+            }
+
+            $host->update($updateData);
+            app(SyncHostStoragePoolsAction::class)->handle($host, $resources->pools);
         } catch (Throwable $e) {
             if ($e instanceof ValidationException) {
                 throw $e;
@@ -533,11 +534,10 @@ final class IncusTrustService
 
             Log::warning(sprintf('Resource discovery failed for host [%s] (%s): %s', $host->name, $host->endpoint_url, $e->getMessage()));
 
-            if ($manualRequest !== null && $reqCpu > 0 && $reqRam > 0 && $reqDisk > 0) {
+            if ($manualRequest !== null && $reqCpu > 0 && $reqRam > 0) {
                 $host->update([
                     'total_cpu_cores' => $reqCpu,
                     'total_ram_mb' => $reqRam,
-                    'total_storage_gb' => $reqDisk,
                     'capacity_source' => CapacitySource::Manual,
                     'capacity_synced_at' => null,
                 ]);
@@ -548,7 +548,6 @@ final class IncusTrustService
             $host->update([
                 'total_cpu_cores' => 0,
                 'total_ram_mb' => 0,
-                'total_storage_gb' => 0,
                 'capacity_source' => CapacitySource::Unknown,
                 'capacity_synced_at' => null,
             ]);
@@ -567,8 +566,7 @@ final class IncusTrustService
         $rawSource = $extraAttributes['capacity_source'] ?? null;
         $hasManualCapacity = ($rawSource === CapacitySource::Manual || $rawSource === CapacitySource::Manual->value)
             || (isset($extraAttributes['total_cpu_cores']) && Cast::int($extraAttributes['total_cpu_cores']) > 0)
-            || (isset($extraAttributes['total_ram_mb']) && Cast::int($extraAttributes['total_ram_mb']) > 0)
-            || (isset($extraAttributes['total_storage_gb']) && Cast::int($extraAttributes['total_storage_gb']) > 0);
+            || (isset($extraAttributes['total_ram_mb']) && Cast::int($extraAttributes['total_ram_mb']) > 0);
 
         try {
             $this->connectionChecker->check($host);

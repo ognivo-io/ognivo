@@ -51,6 +51,8 @@ Idempotency-Key: fb-order-1042-provision
 | `vms:access` | `POST /api/v1/external/vms/{virtualMachine}/access/password` |
 | `snapshots:read` | `GET /api/v1/external/vms/{virtualMachine}/snapshots` |
 | `snapshots:write` | `POST /api/v1/external/vms/{virtualMachine}/snapshots`, `POST .../restore`, `DELETE .../{snapshot}` |
+| `volumes:read` | `GET /api/v1/external/volumes`, `GET /api/v1/external/volumes/{volume}` |
+| `volumes:write` | `POST /api/v1/external/volumes` (`Idempotency-Key`), `POST .../{volume}/attach`, `POST .../{volume}/detach`, `POST .../{volume}/resize`, `DELETE .../{volume}` (no `pool` or `storage_class` input accepted; zero pool internals returned) |
 | `metrics:read` | `GET /api/v1/external/vms/{virtualMachine}/metrics` |
 
 Interactive OpenAPI 3.1 documentation for these endpoints is served at `/docs/external-api` (JSON spec at `/docs/external-api.json`).

@@ -25,7 +25,6 @@ final readonly class UpdateHostDTO
         public ?bool $isActive = null,
         public ?int $totalCpuCores = null,
         public ?int $totalRamMb = null,
-        public ?int $totalStorageGb = null,
         public ?array $settings = null,
         public ?string $serverCertificate = null,
         public bool $hasCertificateUpdate = false,
@@ -35,7 +34,6 @@ final readonly class UpdateHostDTO
         public ?ImageSelection $images = null,
         public ?float $cpuOvercommit = null,
         public ?float $ramOvercommit = null,
-        public ?float $diskOvercommit = null,
     ) {}
 
     /**
@@ -55,7 +53,6 @@ final readonly class UpdateHostDTO
             isActive: Cast::boolOrNull($data['is_active'] ?? null),
             totalCpuCores: Cast::intOrNull($data['total_cpu_cores'] ?? null),
             totalRamMb: Cast::intOrNull($data['total_ram_mb'] ?? null),
-            totalStorageGb: Cast::intOrNull($data['total_storage_gb'] ?? null),
             settings: Cast::arrayOrNull($data['settings'] ?? null),
             serverCertificate: array_key_exists('server_certificate', $data) ? Cast::stringOrNull($data['server_certificate']) : null,
             hasCertificateUpdate: array_key_exists('server_certificate', $data),
@@ -65,7 +62,6 @@ final readonly class UpdateHostDTO
             images: $images !== null ? ImageSelection::fromArray($images) : null,
             cpuOvercommit: isset($data['cpu_overcommit']) && is_numeric($data['cpu_overcommit']) ? (float) $data['cpu_overcommit'] : null,
             ramOvercommit: isset($data['ram_overcommit']) && is_numeric($data['ram_overcommit']) ? (float) $data['ram_overcommit'] : null,
-            diskOvercommit: isset($data['disk_overcommit']) && is_numeric($data['disk_overcommit']) ? (float) $data['disk_overcommit'] : null,
         );
     }
 }

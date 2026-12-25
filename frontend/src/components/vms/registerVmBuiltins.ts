@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Box, Camera, Package, RotateCcw } from "lucide-react";
+import { Activity, Box, Camera, HardDrive, Package, RotateCcw } from "lucide-react";
 import { registerVmTab, registerVmAction, VmActionContext } from "@/lib/registry/vmRegistry";
 import { vmsApi } from "@/lib/api/vms";
 import { VirtualMachine } from "@/lib/api/types";
@@ -8,6 +8,7 @@ import { VmOverviewTab } from "./VmOverviewTab";
 import { VmMetricsTab } from "./metrics/VmMetricsTab";
 import { VmSnapshotsTab } from "./snapshots/VmSnapshotsTab";
 import { VmPlanTab } from "./VmPlanTab";
+import { VmStorageTab } from "../storage/VmStorageTab";
 
 declare module "@/lib/registry/vmRegistry" {
   interface VmActionContext {
@@ -69,6 +70,15 @@ export function registerVmBuiltins(): void {
     order: 25,
     icon: Package,
     component: VmPlanTab,
+  });
+
+  // 2.7. Storage Tab (order 27)
+  registerVmTab({
+    id: "storage",
+    label: "Storage",
+    order: 27,
+    icon: HardDrive,
+    component: VmStorageTab,
   });
 
   // 3. Reinstall Action (order 50)

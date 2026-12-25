@@ -13,7 +13,7 @@ import {
   Server,
   SlidersHorizontal,
 } from "lucide-react";
-import type { VpsPlanCatalogItem } from "@/lib/api";
+import type { HostStoragePool, VpsPlanCatalogItem } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { formatNetworkLimit, formatPlanRam } from "../../plans/VpsPlanCard";
 import { planHasNetworkLimits } from "./createVmHelpers";
@@ -51,6 +51,9 @@ export interface SizeSectionProps {
     ram_mb?: number;
     disk_gb?: number;
   };
+  customStoragePools?: HostStoragePool[];
+  selectedStoragePoolId?: number | null;
+  onSelectStoragePoolId?: (poolId: number | null) => void;
 }
 
 /**
@@ -85,6 +88,9 @@ export function SizeSection({
   nodeMaxRamGb,
   nodeMaxDiskGb,
   available,
+  customStoragePools = [],
+  selectedStoragePoolId = null,
+  onSelectStoragePoolId,
 }: SizeSectionProps) {
   const { t } = useI18n();
 
@@ -470,6 +476,34 @@ export function SizeSection({
               </div>
             </div>
           </div>
+
+          {isAdmin && isCustomMode && customStoragePools.length > 0 && onSelectStoragePoolId && (
+            <div data-testid="create-vm-storage-pool-field">
+              <label className="text-xs font-medium text-gray-700 dark:text-gray-300 flex items-center gap-1.5 mb-1">
+                <HardDrive className="w-3.5 h-3.5 text-indigo-500" />
+                <span>{t("storage.pools.customDeploy.label")}</span>
+              </label>
+              <select
+                value={selectedStoragePoolId ?? ""}
+                onChange={(e) =>
+                  onSelectStoragePoolId(e.target.value === "" ? null : Number(e.target.value))
+                }
+                data-testid="create-vm-storage-pool-select"
+                className="w-full bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-xl px-3 py-2 text-xs text-gray-900 dark:text-white focus:outline-none focus:border-blue-500"
+              >
+                <option value="">{t("storage.pools.customDeploy.auto")}</option>
+                {customStoragePools.map((pool) => (
+                  <option key={pool.id} value={pool.id}>
+                    {pool.name} ({pool.driver} · {pool.free_gb} GiB free
+                    {pool.is_default ? ` · ${t("storage.pools.defaultBadge")}` : ""})
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                {t("storage.pools.customDeploy.hint")}
+              </p>
+            </div>
+          )}
         </>
       )}
     </div>

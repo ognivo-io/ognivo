@@ -28,7 +28,7 @@ export function Navbar({
 
   return (
     <header className="border-b border-gray-200 dark:border-gray-800 bg-white/80 dark:bg-gray-950/70 backdrop-blur-md sticky top-0 z-30 transition-colors">
-      <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div className="w-full px-3 sm:px-4 lg:px-5 h-16 flex items-center justify-between">
         {/* Left: Mobile hamburger & Active view title */}
         <div className="flex items-center space-x-3">
           <button

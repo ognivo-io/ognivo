@@ -23,6 +23,7 @@ import { RowActions } from "@/components/ui/rowActions/RowActions";
 import { type RowAction } from "@/components/ui/rowActions/types";
 import { StickyActionsTh, StickyActionsTd } from "@/components/ui/rowActions/StickyActionsCell";
 import { CreateSnapshotModal } from "./CreateSnapshotModal";
+import { buildRestoreConfirmMessage, getNewerSnapshotsToDiscard } from "@/lib/storage/volumeHelpers";
 
 interface VmSnapshotsTabProps {
   vm: VirtualMachine;
@@ -519,7 +520,16 @@ export function VmSnapshotsTab({ vm, user, isAdmin }: VmSnapshotsTabProps) {
       <ConfirmModal
         isOpen={!!restoreTarget}
         title={t("confirmRestoreSnapshotTitle")}
-        message={t("confirmRestoreSnapshotMessage")}
+        message={buildRestoreConfirmMessage(
+          t("confirmRestoreSnapshotMessage"),
+          restoreTarget?.has_attached_volumes ? t("storage.volumes.notice.snapshotRootOnly") : null,
+          (() => {
+            const names = getNewerSnapshotsToDiscard(restoreTarget);
+            return names.length > 0
+              ? t("confirmRestoreSnapshotDiscardNewer", { names: names.join(", ") })
+              : null;
+          })()
+        )}
         confirmText={t("confirmRestoreSnapshotBtn")}
         cancelText={t("close")}
         variant="warning"

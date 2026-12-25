@@ -6,7 +6,12 @@ export type DriftKind =
   | "missing_in_db"
   | "resource_mismatch"
   | "missing_on_host"
-  | "state_mismatch";
+  | "state_mismatch"
+  | "pool_mismatch"
+  | "orphan_volume"
+  | "volume_missing_on_host"
+  | "volume_missing_in_db"
+  | "volume_attachment_mismatch";
 
 export type DriftSeverity = "critical" | "warning" | "info";
 
@@ -30,12 +35,28 @@ export interface DriftReportVm {
   ipv6_address: string | null;
 }
 
+export interface DriftReportVolume {
+  id: number;
+  label: string;
+  incus_name: string;
+  incus_project: string;
+  content_type: string;
+  size_gb: number;
+  status: string;
+  user_id: number;
+  host_storage_pool_id: number;
+  resources_held: boolean;
+  error: string | null;
+}
+
 export interface DriftReportItem {
   id: number;
   host_id: number;
   host: DriftReportHost | null;
   virtual_machine_id: number | null;
   virtual_machine: DriftReportVm | null;
+  storage_volume_id: number | null;
+  storage_volume: DriftReportVolume | null;
   instance_name: string;
   incus_project: string;
   kind: DriftKind | string;

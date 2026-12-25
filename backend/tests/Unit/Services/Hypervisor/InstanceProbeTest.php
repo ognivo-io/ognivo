@@ -149,21 +149,26 @@ final class InstanceProbeTest extends TestCase
         $this->assertTrue($driver->probeInstance('tenant-1', 'vm-err')->isError());
     }
 
-    public function test_drift_severity_maps_all_six_kinds(): void
+    public function test_drift_severity_maps_all_drift_kinds(): void
     {
         $this->assertSame(DriftSeverity::Critical, DriftSeverity::forKind('orphan_instance'));
         $this->assertSame(DriftSeverity::Critical, DriftSeverity::forKind('cleanup_failed'));
         $this->assertSame(DriftSeverity::Critical, DriftSeverity::forKind('missing_in_db'));
+        $this->assertSame(DriftSeverity::Critical, DriftSeverity::forKind('orphan_volume'));
+        $this->assertSame(DriftSeverity::Critical, DriftSeverity::forKind('volume_missing_on_host'));
         $this->assertSame(DriftSeverity::Warning, DriftSeverity::forKind('resource_mismatch'));
         $this->assertSame(DriftSeverity::Warning, DriftSeverity::forKind('missing_on_host'));
+        $this->assertSame(DriftSeverity::Warning, DriftSeverity::forKind('pool_mismatch'));
+        $this->assertSame(DriftSeverity::Warning, DriftSeverity::forKind('volume_missing_in_db'));
+        $this->assertSame(DriftSeverity::Warning, DriftSeverity::forKind('volume_attachment_mismatch'));
         $this->assertSame(DriftSeverity::Info, DriftSeverity::forKind('state_mismatch'));
 
         $this->assertSame(
-            ['orphan_instance', 'cleanup_failed', 'missing_in_db'],
+            ['orphan_instance', 'cleanup_failed', 'missing_in_db', 'orphan_volume', 'volume_missing_on_host'],
             DriftSeverity::kindsForSeverity(DriftSeverity::Critical),
         );
         $this->assertSame(
-            ['resource_mismatch', 'missing_on_host'],
+            ['resource_mismatch', 'missing_on_host', 'pool_mismatch', 'volume_missing_in_db', 'volume_attachment_mismatch'],
             DriftSeverity::kindsForSeverity(DriftSeverity::Warning),
         );
         $this->assertSame(

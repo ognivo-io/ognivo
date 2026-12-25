@@ -56,7 +56,6 @@ final class AdminConfirmVmDeletionTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
         ]);
 
         $this->pool = IpPool::create([
@@ -80,6 +79,7 @@ final class AdminConfirmVmDeletionTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-admin-confirm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -156,6 +156,7 @@ final class AdminConfirmVmDeletionTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-customer-confirm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -180,6 +181,7 @@ final class AdminConfirmVmDeletionTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-imp-confirm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -248,6 +250,7 @@ final class AdminConfirmVmDeletionTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-val-confirm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -286,6 +289,7 @@ final class AdminConfirmVmDeletionTest extends TestCase
             $vm = VirtualMachine::create([
                 'user_id' => $this->customer->id,
                 'host_id' => $this->host->id,
+                'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
                 'name' => 'vm-409-'.strtolower(class_basename($statusClass)).'-'.uniqid(),
                 'incus_project' => 'default',
                 'instance_type' => 'virtual-machine',

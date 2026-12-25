@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\Storage\SyncHostStoragePoolsAction;
 use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
@@ -70,11 +71,10 @@ final class HostNodeService
                 'is_active',
                 'total_cpu_cores',
                 'total_ram_mb',
-                'total_storage_gb',
+                'server_version',
                 'capacity_source',
                 'cpu_overcommit',
                 'ram_overcommit',
-                'disk_overcommit',
             ])
             ->orderBy('name')
             ->get();
@@ -152,7 +152,7 @@ final class HostNodeService
             $pin = HypervisorGateway::computePinFromCertificate($dto->serverCertificate);
         }
 
-        $hasManualCapacity = $dto->totalCpuCores > 0 && $dto->totalRamMb > 0 && $dto->totalStorageGb > 0;
+        $hasManualCapacity = $dto->totalCpuCores > 0 && $dto->totalRamMb > 0;
 
         if ($hasManualCapacity) {
             $candidateHost = new Host([
@@ -168,7 +168,6 @@ final class HostNodeService
                 $candidateHost,
                 $dto->totalCpuCores,
                 $dto->totalRamMb,
-                $dto->totalStorageGb,
             );
         }
 
@@ -186,10 +185,8 @@ final class HostNodeService
                 'is_active' => $dto->isActive,
                 'total_cpu_cores' => $hasManualCapacity ? $dto->totalCpuCores : 0,
                 'total_ram_mb' => $hasManualCapacity ? $dto->totalRamMb : 0,
-                'total_storage_gb' => $hasManualCapacity ? $dto->totalStorageGb : 0,
                 'cpu_overcommit' => $dto->cpuOvercommit,
                 'ram_overcommit' => $dto->ramOvercommit,
-                'disk_overcommit' => $dto->diskOvercommit,
                 'capacity_source' => $hasManualCapacity ? CapacitySource::Manual : CapacitySource::Unknown,
                 'settings' => $dto->settings,
                 'auto_attach_images' => $dto->autoAttachImages,
@@ -259,10 +256,8 @@ final class HostNodeService
             'is_active' => $dto->isActive ?? $host->is_active,
             'total_cpu_cores' => $dto->totalCpuCores ?? $host->total_cpu_cores,
             'total_ram_mb' => $dto->totalRamMb ?? $host->total_ram_mb,
-            'total_storage_gb' => $dto->totalStorageGb ?? $host->total_storage_gb,
             'cpu_overcommit' => $dto->cpuOvercommit ?? $host->cpu_overcommit,
             'ram_overcommit' => $dto->ramOvercommit ?? $host->ram_overcommit,
-            'disk_overcommit' => $dto->diskOvercommit ?? $host->disk_overcommit,
             'settings' => $dto->settings ?? $host->settings,
             'auto_attach_images' => $dto->autoAttachImages ?? $host->auto_attach_images,
         ];
@@ -289,15 +284,13 @@ final class HostNodeService
         }
 
         $totalsEdited = ($dto->totalCpuCores !== null && $dto->totalCpuCores !== $host->total_cpu_cores)
-            || ($dto->totalRamMb !== null && $dto->totalRamMb !== $host->total_ram_mb)
-            || ($dto->totalStorageGb !== null && $dto->totalStorageGb !== $host->total_storage_gb);
+            || ($dto->totalRamMb !== null && $dto->totalRamMb !== $host->total_ram_mb);
 
         if ($totalsEdited) {
             $this->validateManualCapacityAgainstPhysical(
                 $host,
                 Cast::int($attributes['total_cpu_cores']),
                 Cast::int($attributes['total_ram_mb']),
-                Cast::int($attributes['total_storage_gb']),
             );
 
             $attributes['capacity_source'] = CapacitySource::Manual;
@@ -411,10 +404,17 @@ final class HostNodeService
             abort(422, 'Cannot delete compute node with active virtual machines deployed on it.');
         }
 
+        if (DB::table('storage_volumes')->where('host_id', $host->id)->exists()) {
+            abort(409, 'Cannot delete compute node while custom storage volumes exist on it.');
+        }
+
         $parsedDeleteHost = parse_url($host->endpoint_url, PHP_URL_HOST);
 
         DB::transaction(function () use ($host, $parsedDeleteHost): void {
-            $host->virtualMachines()->where('status', 'deleted')->update(['host_id' => null]);
+            $host->virtualMachines()->where('status', 'deleted')->update([
+                'host_id' => null,
+                'host_storage_pool_id' => null,
+            ]);
             $host->ipPools()->delete();
 
             $this->logger()->record(new AuditEntry(
@@ -440,21 +440,39 @@ final class HostNodeService
      */
     public function syncHostResources(Host $host, bool $force = false): Host
     {
-        if (! $force && $host->capacity_source->isManual()) {
-            return $host;
-        }
+        return $this->syncHostResourcesWithCount($host, $force)['host'];
+    }
 
+    /**
+     * Synchronize live compute resources, server version, and storage pools from the hypervisor.
+     *
+     * @return array{host: Host, newly_discovered_pools_count: int}
+     */
+    public function syncHostResourcesWithCount(Host $host, bool $force = false): array
+    {
         $manager = app(HypervisorManager::class);
         $driver = $manager->driverForHost($host);
         $resources = $driver->getHostResources($host);
 
-        $host->update([
-            'total_cpu_cores' => $resources->cpuCores,
-            'total_ram_mb' => $resources->ramMb,
-            'total_storage_gb' => $resources->storageGb,
-            'capacity_source' => CapacitySource::Discovered,
+        $preserveManualCompute = $host->capacity_source->isManual() && ! $force;
+
+        $updateData = [
             'capacity_synced_at' => now(),
-        ]);
+        ];
+
+        if (! $preserveManualCompute) {
+            $updateData['total_cpu_cores'] = $resources->cpuCores;
+            $updateData['total_ram_mb'] = $resources->ramMb;
+            $updateData['capacity_source'] = CapacitySource::Discovered;
+        }
+
+        if ($resources->serverVersion !== null && $resources->serverVersion !== '') {
+            $updateData['server_version'] = $resources->serverVersion;
+        }
+
+        $host->update($updateData);
+
+        $newlyDiscoveredPools = app(SyncHostStoragePoolsAction::class)->handle($host, $resources->pools);
 
         $parsedEndpointHost = parse_url((string) $host->endpoint_url, PHP_URL_HOST);
 
@@ -467,14 +485,19 @@ final class HostNodeService
             context: [
                 'name' => $host->name,
                 'endpoint_host' => is_string($parsedEndpointHost) && $parsedEndpointHost !== '' ? $parsedEndpointHost : (string) $host->endpoint_url,
-                'total_cpu_cores' => $resources->cpuCores,
-                'total_ram_mb' => $resources->ramMb,
-                'total_storage_gb' => $resources->storageGb,
-                'capacity_source' => CapacitySource::Discovered->value,
+                'total_cpu_cores' => $preserveManualCompute ? $host->total_cpu_cores : $resources->cpuCores,
+                'total_ram_mb' => $preserveManualCompute ? $host->total_ram_mb : $resources->ramMb,
+                'server_version' => $resources->serverVersion,
+                'pools_count' => count($resources->pools),
+                'newly_discovered_pools_count' => $newlyDiscoveredPools,
+                'capacity_source' => $preserveManualCompute ? CapacitySource::Manual->value : CapacitySource::Discovered->value,
             ],
         ));
 
-        return $host->fresh(['ipPools', 'virtualMachines']) ?? $host;
+        return [
+            'host' => $host->fresh(['ipPools', 'virtualMachines', 'storagePools']) ?? $host,
+            'newly_discovered_pools_count' => $newlyDiscoveredPools,
+        ];
     }
 
     /**
@@ -482,7 +505,7 @@ final class HostNodeService
      *
      * @throws ValidationException
      */
-    private function validateManualCapacityAgainstPhysical(Host $host, int $reqCpu, int $reqRam, int $reqDisk): void
+    private function validateManualCapacityAgainstPhysical(Host $host, int $reqCpu, int $reqRam): void
     {
         $physical = $this->resolvePhysicalCapacityBaseline($host);
         if ($physical === null) {
@@ -510,15 +533,6 @@ final class HostNodeService
             ];
         }
 
-        if ($reqDisk > 0 && $physical->storageGb > 0 && $reqDisk > $physical->storageGb) {
-            $errors['total_storage_gb'] = [
-                __('messages.host.capacity_exceeds_physical', [
-                    'resource' => 'Storage',
-                    'max' => $physical->storageGb.' GB',
-                ]),
-            ];
-        }
-
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
         }
@@ -530,12 +544,10 @@ final class HostNodeService
             && $host->capacity_source->isDiscovered()
             && $host->total_cpu_cores > 0
             && $host->total_ram_mb > 0
-            && $host->total_storage_gb > 0
                 ? new HostResourcesDTO(
                     cpuCores: $host->total_cpu_cores,
                     ramMb: $host->total_ram_mb,
-                    storageGb: $host->total_storage_gb,
-                    storagePool: 'default',
+                    serverVersion: $host->server_version,
                 )
                 : null;
 

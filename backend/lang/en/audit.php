@@ -58,6 +58,9 @@ $actions = [
     'host.deleted' => 'Compute host removed',
     'host.retrusted' => 'Compute host trust re-established',
     'host.resources.synced' => 'Compute host resources synchronized',
+    'host.storage_pool.discovered' => 'Compute host storage pool discovered',
+    'host.storage_pool.updated' => 'Compute host storage pool policy updated',
+    'host.storage_pool.default_changed' => 'Compute host default storage pool changed',
 
     'image.created' => 'OS image added to catalog',
     'image.updated' => 'OS image updated',
@@ -122,6 +125,13 @@ $actions = [
 
     'drift.resolved' => 'Drift report manually dismissed',
     'drift.state_synced' => 'VM state synchronized from hypervisor drift',
+
+    'storage.volume.created' => 'Custom storage volume created',
+    'storage.volume.attached' => 'Custom storage volume attached to instance',
+    'storage.volume.detached' => 'Custom storage volume detached from instance',
+    'storage.volume.resized' => 'Custom storage volume resized',
+    'storage.volume.deleted' => 'Custom storage volume deleted',
+    'storage.volume.admin_confirmed_deletion' => 'Storage volume deletion confirmed by admin',
 ];
 
 $nested = [];

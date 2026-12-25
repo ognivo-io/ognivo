@@ -6,6 +6,7 @@ namespace App\Queries\Vm;
 
 use App\Models\VirtualMachine;
 use App\Models\VmSnapshot;
+use App\Services\Storage\SnapshotStorageGuard;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
@@ -13,14 +14,23 @@ use Illuminate\Database\Eloquent\Collection;
  */
 final readonly class ListVmSnapshotsQuery
 {
+    public function __construct(
+        private SnapshotStorageGuard $storageGuard,
+    ) {}
+
     /**
      * @return Collection<int, VmSnapshot>
      */
     public function handle(VirtualMachine $virtualMachine): Collection
     {
-        return $virtualMachine->snapshots()
+        /** @var Collection<int, VmSnapshot> $snapshots */
+        $snapshots = $virtualMachine->snapshots()
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
+
+        $this->storageGuard->annotateDiscardMetadata($snapshots);
+
+        return $snapshots;
     }
 }

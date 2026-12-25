@@ -60,7 +60,6 @@ final class IpManagementInspectorAndSearchTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 2000,
         ]);
     }
 
@@ -69,6 +68,7 @@ final class IpManagementInspectorAndSearchTest extends TestCase
         return VirtualMachine::create([
             'user_id' => $this->tenant->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => $name,
             'incus_project' => 'user-'.$this->tenant->id,
             'instance_type' => 'virtual-machine',

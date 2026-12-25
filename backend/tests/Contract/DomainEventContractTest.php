@@ -21,7 +21,9 @@ use App\Events\Instance\InstanceTerminated;
 use App\Events\Storage\SnapshotCreated;
 use App\Events\Storage\VolumeAttached;
 use App\Events\Storage\VolumeCreated;
+use App\Events\Storage\VolumeDeleted;
 use App\Events\Storage\VolumeDetached;
+use App\Events\Storage\VolumeResized;
 use App\Events\Vps\VpsPlanArchived;
 use App\Events\Vps\VpsPlanChangeCancelled;
 use App\Events\Vps\VpsPlanChangeCompleted;
@@ -384,6 +386,18 @@ function experimentalVpsDomainEventContractFactories(): array
             stage: 'rollback',
             actor: $actor,
         ),
+        VolumeResized::class => fn (): AbstractOgnivoEvent => new VolumeResized(
+            volumeId: 10,
+            oldSizeGb: 20,
+            newSizeGb: 40,
+            actor: $actor,
+        ),
+        VolumeDeleted::class => fn (): AbstractOgnivoEvent => new VolumeDeleted(
+            volumeId: 10,
+            name: 'vol-01',
+            pool: 'default',
+            actor: $actor,
+        ),
     ];
 }
 
@@ -397,15 +411,15 @@ dataset('experimentalVpsDomainEvents', function (): array {
     return $rows;
 });
 
-it('registers all 14 experimental VPS domain events with unique dot-notation event names', function (): void {
+it('registers all 16 experimental domain events with unique dot-notation event names', function (): void {
     $factories = experimentalVpsDomainEventContractFactories();
     $names = array_map(
         static fn (callable $factory): string => $factory()->getEventName(),
         $factories,
     );
 
-    expect($factories)->toHaveCount(14)
-        ->and(array_unique($names))->toHaveCount(14);
+    expect($factories)->toHaveCount(16)
+        ->and(array_unique($names))->toHaveCount(16);
 });
 
 /**

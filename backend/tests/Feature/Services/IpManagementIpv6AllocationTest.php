@@ -42,17 +42,20 @@ final class IpManagementIpv6AllocationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
         ]);
+        $this->defaultPoolId = ensureDefaultPoolId($this->host->id);
 
         $this->user = User::factory()->create();
     }
+
+    private int $defaultPoolId;
 
     private function createVm(string $name, array $overrides = []): VirtualMachine
     {
         return VirtualMachine::create(array_merge([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => $this->defaultPoolId,
             'name' => $name,
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',

@@ -18,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 import { type Placement } from "./menuPlacement";
 import {
+  ACTION_BADGE_TONES,
   MENU_CONTAINER,
   MENU_DIVIDER,
   MENU_ITEM_BASE,
@@ -184,6 +185,19 @@ export function ActionMenu({
                 <Icon className={styles.icon} />
               )}
               <span className="truncate">{item.label}</span>
+              {item.badge !== undefined &&
+                item.badge !== "" &&
+                item.badge !== 0 && (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "ml-auto min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold leading-none inline-flex items-center justify-center shrink-0",
+                      ACTION_BADGE_TONES[item.badgeTone ?? "amber"],
+                    )}
+                  >
+                    {item.badge}
+                  </span>
+                )}
             </button>
           </Fragment>
         );

@@ -6,13 +6,13 @@ namespace App\Jobs;
 
 use App\Enums\QueueName;
 use App\Models\VirtualMachine;
+use App\Services\Hypervisor\VmOperationLease;
 use App\Services\VmLifecycleService;
 use App\States\Vm\Deleted;
 use App\States\Vm\Failed;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Throwable;
@@ -51,8 +51,9 @@ final class ExecuteVmActionJob implements ShouldQueue
     {
         return [
             (new WithoutOverlapping("vm:{$this->vm->id}"))
-                ->releaseAfter(30)
-                ->expireAfter(240),
+                ->shared()
+                ->releaseAfter(15)
+                ->expireAfter(360),
         ];
     }
 
@@ -106,23 +107,35 @@ final class ExecuteVmActionJob implements ShouldQueue
      */
     private function markDeleteFailed(): void
     {
-        Cache::lock("vm:{$this->vm->id}", 15)->block(5, function (): void {
+        $lease = VmOperationLease::forVm($this->vm->id);
+
+        if (! $lease->acquire()) {
+            Log::warning(sprintf('Could not acquire VM operation lease to mark delete failed for VM #%d.', $this->vm->id));
+
+            return;
+        }
+
+        try {
             $this->vm->refresh();
 
-            if (! $this->vm->status->equals(Deleted::class)) {
-                $changed = false;
-                if (! $this->vm->resources_held) {
-                    $this->vm->resources_held = true;
-                    $changed = true;
-                }
-                if (! $this->vm->status->equals(Failed::class)) {
-                    $this->vm->status->transitionTo(Failed::class);
-                    $changed = true;
-                }
-                if ($changed) {
-                    $this->vm->save();
-                }
+            if ($this->vm->status->equals(Deleted::class)) {
+                return;
             }
-        });
+
+            $changed = false;
+            if (! $this->vm->resources_held) {
+                $this->vm->resources_held = true;
+                $changed = true;
+            }
+            if (! $this->vm->status->equals(Failed::class)) {
+                $this->vm->status->transitionTo(Failed::class);
+                $changed = true;
+            }
+            if ($changed) {
+                $this->vm->save();
+            }
+        } finally {
+            $lease->release();
+        }
     }
 }

@@ -8,14 +8,17 @@ use App\DTO\Host\HostResourcesDTO;
 use App\DTO\Hypervisor\RawInstanceMetricsDTO;
 use App\Exceptions\DriverUnavailableException;
 use App\Models\Host;
+use App\Models\StorageVolume;
 use App\Models\VirtualMachine;
 use App\ValueObjects\Hypervisor\ExecResult;
 use App\ValueObjects\Hypervisor\GuestFile;
 use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
+use App\ValueObjects\Hypervisor\InstanceStorageLayout;
 use App\ValueObjects\Hypervisor\OperationStatus;
 use App\ValueObjects\Hypervisor\ResourceUpdateAssessment;
 use App\ValueObjects\Hypervisor\ResourceUpdateResult;
+use App\ValueObjects\Hypervisor\StoragePoolResources;
 
 /**
  * Interface contract for hypervisor providers (Incus, Fake/Mock, Proxmox, etc.).
@@ -174,6 +177,13 @@ interface HypervisorDriverInterface
     public function getInstanceResourceSpec(VirtualMachine $vm): InstanceResourceSpec;
 
     /**
+     * Retrieve the live root pool, root size, and attached custom disk volumes of an instance.
+     *
+     * @throws DriverUnavailableException When the hypervisor host is unreachable or fails to respond.
+     */
+    public function getInstanceStorageLayout(VirtualMachine $vm): InstanceStorageLayout;
+
+    /**
      * Assess whether a target resource specification can be applied online, requires stop, or is unsupported.
      */
     public function assessResourceUpdate(VirtualMachine $vm, InstanceResourceSpec $target): ResourceUpdateAssessment;
@@ -214,4 +224,59 @@ interface HypervisorDriverInterface
      * Determine whether the instance is running and its guest agent is ready to accept exec and file calls.
      */
     public function isAgentReady(VirtualMachine $vm): bool;
+
+    /**
+     * Fetch live physical space resources for a single storage pool.
+     */
+    public function getPoolResources(Host $host, string $poolName): StoragePoolResources;
+
+    /**
+     * List custom storage volumes inside a tenant project on a storage pool.
+     *
+     * @return list<array{name: string, content_type: string, config: array<string, mixed>, used_by: list<string>}>
+     */
+    public function listCustomVolumes(Host $host, string $poolName, string $project): array;
+
+    /**
+     * Create a custom storage volume in the tenant project.
+     */
+    public function createCustomVolume(StorageVolume $volume, string $poolName): bool;
+
+    /**
+     * Scale up a custom storage volume to the target size in GiB.
+     */
+    public function resizeCustomVolume(StorageVolume $volume, string $poolName, int $targetSizeGb): bool;
+
+    /**
+     * Delete a detached custom storage volume. Returns true on confirmed deletion or verified 404.
+     */
+    public function deleteCustomVolume(StorageVolume $volume, string $poolName): bool;
+
+    /**
+     * Attach a custom storage volume to an instance via GET + PUT + If-Match.
+     */
+    public function attachCustomVolume(
+        VirtualMachine $vm,
+        StorageVolume $volume,
+        string $poolName,
+        string $deviceName,
+        ?string $mountPath,
+        bool $readonly,
+    ): bool;
+
+    /**
+     * Detach a custom storage volume device from an instance via GET + PUT + If-Match.
+     */
+    public function detachCustomVolume(VirtualMachine $vm, string $deviceName): bool;
+
+    /**
+     * Reconcile desired custom volume devices and optional root.size via GET + PUT + If-Match.
+     *
+     * @param  array<string, array<string, string>>  $desiredVolumeDevices
+     */
+    public function reconcileInstanceStorageDevices(
+        VirtualMachine $vm,
+        array $desiredVolumeDevices,
+        ?int $rootSizeGb = null,
+    ): bool;
 }

@@ -66,6 +66,17 @@ enum AuditAction: string
     case HostDeleted = 'host.deleted';
     case HostRetrusted = 'host.retrusted';
     case HostResourcesSynced = 'host.resources.synced';
+    case HostStoragePoolDiscovered = 'host.storage_pool.discovered';
+    case HostStoragePoolUpdated = 'host.storage_pool.updated';
+    case HostStoragePoolDefaultChanged = 'host.storage_pool.default_changed';
+
+    // Storage Volumes
+    case StorageVolumeCreated = 'storage.volume.created';
+    case StorageVolumeAttached = 'storage.volume.attached';
+    case StorageVolumeDetached = 'storage.volume.detached';
+    case StorageVolumeResized = 'storage.volume.resized';
+    case StorageVolumeDeleted = 'storage.volume.deleted';
+    case StorageVolumeDeletionConfirmed = 'storage.volume.admin_confirmed_deletion';
 
     // Image
     case ImageCreated = 'image.created';

@@ -107,7 +107,6 @@ function setupAuthorizerTestEnvironment(): array
         'capacity_source' => 'discovered',
         'total_cpu_cores' => 32,
         'total_ram_mb' => 65536,
-        'total_storage_gb' => 1000,
     ]);
 
     $pool = IpPool::factory()->create([

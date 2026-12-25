@@ -136,17 +136,18 @@ The development example (`.env.development.example`) differs from the production
 | `RUN_SEEDERS` | `true` when `APP_ENV` is not `production`, otherwise never | `false` | `true` | Seeders run only when `APP_ENV` is not `production`, so an unset value seeds demo data in development. Must be `false` in production (enforced on boot) |
 
 ### Provisioning & Capacity
-Read by `HostSelector` (placement) and `HostCapacityGuard` (hard capacity limits). Overcommit multipliers (`cpu_overcommit`, `ram_overcommit`, `disk_overcommit`, default `1.0x`) are configured **per compute node** in the Compute Nodes UI or API rather than via global environment variables. A node accepts a new instance only if both `committed + requested <= (total * overcommit) - reserve` and `requested <= total - reserve` (single-instance physical hardware cap) hold for CPU, RAM, and disk. Committed usage sums all VMs whose status is not `deleted`, excluding `failed` VMs only when `resources_held = false` (so `failed` VMs with unconfirmed deletion and `resources_held = true` remain counted alongside provisioning and active VMs).
+Read by `HostSelector` (placement), `HostCapacityGuard`, and `PoolCapacityGuard` (hard capacity limits). `cpu_overcommit` and `ram_overcommit` (default `1.0x`) are configured **per compute node**, while `disk_overcommit`, `manual_total_gb`, and `max_physical_usage_percent` are configured **per storage pool** (`host_storage_pools`) in the Compute Nodes UI or API rather than via global environment variables. A node accepts a new instance only if both `committed + requested <= (total * overcommit) - reserve` and `requested <= total - reserve` (single-instance physical hardware cap) hold for CPU, RAM, and the selected storage pool. `HostNodeResource` exposes `capacity.cpu.reserved`, `capacity.cpu.usable`, `capacity.ram.reserved`, and `capacity.ram.usable` (`max(0, total - reserve)`), and the Compute Nodes table displays usable CPU/RAM after subtracting host OS reserves. Committed usage sums all VMs whose status is not `deleted`, excluding `failed` VMs only when `resources_held = false` (so `failed` VMs with unconfirmed deletion and `resources_held = true` remain counted alongside provisioning and active VMs).
 
 | Variable | Code default | In `.env.production.example` | Description |
 | :--- | :--- | :--- | :--- |
-| `PROVISION_HOST_CPU_RESERVE_CORES` | `0` | `1` | CPU cores reserved for the host OS |
-| `PROVISION_HOST_RAM_RESERVE_MB` | `1024` | `2048` | RAM reserved for the host OS and Incus |
-| `PROVISION_HOST_DISK_RESERVE_GB` | `0` | `20` | Disk reserved for snapshots, images, and logs |
-| `PROVISION_STORAGE_POOL` | `default` | `default` | Incus storage pool used for instances and disk capacity |
+| `PROVISION_HOST_CPU_RESERVE_CORES` | `0` | `2` | CPU cores reserved for the host OS |
+| `PROVISION_HOST_RAM_RESERVE_MB` | `1024` | `4096` | RAM reserved for the host OS and Incus |
+| `PROVISION_HOST_DISK_RESERVE_GB` | `0` | `20` | Global fallback disk reserve (GiB) when `host_storage_pools.disk_reserve_gb` is `null` |
 | `PROVISION_NETWORK_WAIT_SECONDS` | `120` | `120` | How long the provisioning job waits for the instance network |
 | `PROVISION_POLL_INTERVAL_SECONDS` | `10` | `10` | Polling interval of the provisioning job |
 | `PROVISION_JOB_DEADLINE_SECONDS` | `900` | `900` | Overall provisioning job deadline |
+| `PROVISION_VM_OPERATION_LEASE_TTL_SECONDS` | `300` | `300` | Default Redis TTL in seconds for `VmOperationLease` guarding concurrent VM/volume mutations (safely above the 120 s hypervisor operation wait) |
+| `STORAGE_MAX_VOLUMES_PER_INSTANCE` | `8` | `8` | Maximum custom storage volumes attachable per instance (clamped to `1–32`) |
 | `ACCESS_MATERIAL_TTL_MINUTES` | `30` | `30` | Lifetime in minutes for ephemeral encrypted guest password hashes stored in `access_provisions` before expiration and purge |
 | `PASSWORD_HASH_ROUNDS` | `100000` | `100000` | SHA-512 crypt (`$6$rounds=...`) cost used by `GuestPasswordHasher` (clamped to `1000`–`999999999`) |
 | `ACCESS_PROVISION_SWEEP_SECONDS` | `120` | `120` | Age threshold in seconds after which stale `pending` guest access provisions are re-dispatched by `VmReconciliationService` |
@@ -232,7 +233,7 @@ Read from `config/hypervisor.php` by the backend. Each value is copied into the 
 | `CONSOLE_ALLOWED_ORIGINS` | `http://localhost` in non-prod; fails closed in prod | `https://panel.example.com` | Comma-separated exact WebSocket `Origin` allowlist for `console-proxy` (no wildcard `*`). Compose falls back to `APP_URL` in production if unset |
 
 > [!NOTE]
-> The `console-proxy` container does not read `.env.production` directly. Compose passes it only `PORT`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_PREFIX`, `APP_KEY`, `APP_PREVIOUS_KEYS`, `NODE_ENV`, `ALLOW_FAKE_DRIVER`, and `CONSOLE_ALLOWED_ORIGINS`. Its own defaults for `MAX_MESSAGE_BYTES` and `IDLE_TIMEOUT_SECONDS` (`65536` / `900`) are used only when a ticket does not carry the value, which the backend always provides. To change them, edit the `console-proxy` service in the Compose file.
+> The `console-proxy` container does not read `.env.production` directly. Compose passes it only `PORT`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_PREFIX`, `APP_KEY`, `APP_PREVIOUS_KEYS`, `NODE_ENV`, `ALLOW_FAKE_DRIVER`, and `CONSOLE_ALLOWED_ORIGINS`. Its own defaults for `MAX_MESSAGE_BYTES` and `IDLE_TIMEOUT_SECONDS` (`65536` / `900`) are used only when a ticket does not carry the value, which the backend always provides. It also supports optional runtime overrides for downstream backpressure and upstream limits: `CLIENT_BUFFER_HIGH_WATER_BYTES` (`1048576`), `CLIENT_BUFFER_MAX_BYTES` (`4194304`), `MAX_PENDING_CLIENT_MESSAGES` (`64`), `MAX_PENDING_CLIENT_BYTES` (`262144`), and `UPSTREAM_HANDSHAKE_TIMEOUT_MS` (`10000`). To change them, edit the `console-proxy` service in the Compose file.
 
 ### 3.11 Instance Metrics & Telemetry
 Read from `backend/config/metrics.php`. Details: [Instance Metrics](../features/metrics.md).

@@ -22,6 +22,8 @@ enum TokenAbility: string
     case VmsAccess = 'vms:access';
     case SnapshotsRead = 'snapshots:read';
     case SnapshotsWrite = 'snapshots:write';
+    case VolumesRead = 'volumes:read';
+    case VolumesWrite = 'volumes:write';
     case MetricsRead = 'metrics:read';
 
     /**

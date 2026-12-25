@@ -1263,6 +1263,7 @@ final class AccessProvisionJobTest extends TestCase
         return VirtualMachine::create(array_merge([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'access-vm-'.uniqid(),
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',

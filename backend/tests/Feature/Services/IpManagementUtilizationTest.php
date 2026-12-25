@@ -41,7 +41,6 @@ final class IpManagementUtilizationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
         ]);
 
         $this->user = User::factory()->create();
@@ -133,6 +132,7 @@ final class IpManagementUtilizationTest extends TestCase
         $vm128 = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-128-util',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',

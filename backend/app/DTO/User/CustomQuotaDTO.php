@@ -18,6 +18,8 @@ final readonly class CustomQuotaDTO
         public ?int $maxStorageGb = null,
         public ?int $maxIps = null,
         public ?int $maxSnapshots = null,
+        public ?int $maxVolumes = null,
+        public ?int $maxVolumeStorageGb = null,
     ) {}
 
     /**
@@ -32,11 +34,13 @@ final readonly class CustomQuotaDTO
             maxStorageGb: Cast::intOrNull($data['max_storage_gb'] ?? null),
             maxIps: Cast::intOrNull($data['max_ips'] ?? null),
             maxSnapshots: Cast::intOrNull($data['max_snapshots'] ?? null),
+            maxVolumes: Cast::intOrNull($data['max_volumes'] ?? null),
+            maxVolumeStorageGb: Cast::intOrNull($data['max_volume_storage_gb'] ?? null),
         );
     }
 
     /**
-     * @return array{max_vms?: int, max_cpu_cores?: int, max_ram_mb?: int, max_storage_gb?: int, max_ips?: int, max_snapshots?: int}
+     * @return array{max_vms?: int, max_cpu_cores?: int, max_ram_mb?: int, max_storage_gb?: int, max_ips?: int, max_snapshots?: int, max_volumes?: int, max_volume_storage_gb?: int}
      */
     public function toArray(): array
     {
@@ -58,6 +62,12 @@ final readonly class CustomQuotaDTO
         }
         if ($this->maxSnapshots !== null) {
             $result['max_snapshots'] = $this->maxSnapshots;
+        }
+        if ($this->maxVolumes !== null) {
+            $result['max_volumes'] = $this->maxVolumes;
+        }
+        if ($this->maxVolumeStorageGb !== null) {
+            $result['max_volume_storage_gb'] = $this->maxVolumeStorageGb;
         }
 
         return $result;

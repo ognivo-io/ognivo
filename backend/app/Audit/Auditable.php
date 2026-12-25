@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Audit;
 
 use App\Models\Host;
+use App\Models\HostStoragePool;
 use App\Models\IpPool;
 use App\Models\QuotaGroup;
 use App\Models\SystemSetting;
@@ -32,6 +33,7 @@ trait Auditable
     protected static array $auditModelActionMap = [
         User::class => AuditAction::UserUpdated,
         Host::class => AuditAction::HostUpdated,
+        HostStoragePool::class => AuditAction::HostStoragePoolUpdated,
         IpPool::class => AuditAction::IpPoolUpdated,
         QuotaGroup::class => AuditAction::QuotaGroupUpdated,
         UserQuota::class => AuditAction::UserQuotaAssigned,

@@ -42,10 +42,10 @@ test('two concurrent provisioning requests from different users where only one f
         'is_active' => true,
         'total_cpu_cores' => 4,
         'total_ram_mb' => 4096,
-        'total_storage_gb' => 100,
         'capacity_source' => 'discovered',
         'capacity_synced_at' => now(),
     ]);
+    ensureDefaultPoolId($host);
 
     IpPool::create([
         'host_id' => $host->id,

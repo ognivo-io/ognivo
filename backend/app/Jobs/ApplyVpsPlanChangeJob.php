@@ -14,6 +14,7 @@ use App\Models\VirtualMachine;
 use App\Models\VpsPlanChange;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\VmOperationLease;
 use App\Services\Vps\VpsPlanChangeService;
 use App\States\Host\Ok as HostOk;
 use App\States\Vm\Running as VmRunning;
@@ -94,8 +95,9 @@ final class ApplyVpsPlanChangeJob implements ShouldQueue
 
         return [
             (new WithoutOverlapping($lockKey))
-                ->releaseAfter(10)
-                ->expireAfter(180),
+                ->shared()
+                ->releaseAfter(15)
+                ->expireAfter(360),
         ];
     }
 
@@ -103,6 +105,25 @@ final class ApplyVpsPlanChangeJob implements ShouldQueue
      * Execute or resume the plan-change workflow.
      */
     public function handle(VpsPlanChangeService $planChangeService, HypervisorManager $hypervisorManager): void
+    {
+        $leaseVmId = $this->virtualMachineId
+            ?? VpsPlanChange::query()->where('id', $this->planChangeId)->value('virtual_machine_id');
+        $lease = $leaseVmId !== null ? VmOperationLease::forVm(Cast::int($leaseVmId)) : null;
+
+        if ($lease !== null && ! $lease->acquire()) {
+            $this->release(15);
+
+            return;
+        }
+
+        try {
+            $this->handleWithLease($planChangeService, $hypervisorManager);
+        } finally {
+            $lease?->release();
+        }
+    }
+
+    private function handleWithLease(VpsPlanChangeService $planChangeService, HypervisorManager $hypervisorManager): void
     {
         /** @var VpsPlanChange|null $change */
         $change = VpsPlanChange::query()

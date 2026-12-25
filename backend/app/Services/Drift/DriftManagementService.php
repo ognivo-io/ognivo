@@ -17,6 +17,7 @@ use App\Models\VirtualMachine;
 use App\Models\VpsPlanChange;
 use App\Services\Hypervisor\Contracts\HypervisorDriverInterface;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\VmOperationLease;
 use App\Services\VmLifecycleService;
 use App\States\Host\Ok as HostOk;
 use App\States\Host\Unreachable as HostUnreachable;
@@ -27,8 +28,8 @@ use App\States\Vm\Suspended as VmSuspended;
 use App\States\VpsPlanChange\ReconciliationRequired;
 use App\ValueObjects\Hypervisor\InstanceProbeResult;
 use App\ValueObjects\Hypervisor\InstanceResourceSpec;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -50,13 +51,20 @@ final readonly class DriftManagementService
      */
     public function recheck(DriftReport $drift, User $admin): array
     {
-        $drift->loadMissing(['host', 'virtualMachine']);
+        $drift->loadMissing(['host', 'virtualMachine', 'storageVolume']);
         if ($drift->resolved_at !== null) {
             return $this->response($drift, 'already_resolved', 'Drift report is already resolved.');
         }
 
         $host = $drift->host;
         $driver = $this->resolveDriver($host);
+        if (VolumeDriftRecheck::supports($drift->kind)) {
+            $this->stampRecheck($drift, $admin);
+            $res = (new VolumeDriftRecheck)->handle($drift, $driver, fn (string $s) => $this->markResolved($drift, 'recheck_resolved', $admin, $s));
+
+            return $this->response($drift, $res['outcome'], $res['message']);
+        }
+
         $probe = $driver !== null
             ? $driver->probeInstance($drift->incus_project, $drift->instance_name)
             : InstanceProbeResult::unreachable('Hypervisor driver could not be initialized.');
@@ -76,10 +84,7 @@ final readonly class DriftManagementService
         $this->transitionHostState($host, HostOk::class);
 
         $vm = $drift->virtualMachine;
-        if ($probe->isNotFound()
-            && $vm !== null
-            && $vm->status->equals(VmDeleted::class)
-            && in_array($drift->kind, ['missing_on_host', 'state_mismatch', 'resource_mismatch'], true)) {
+        if ($probe->isNotFound() && $vm !== null && $vm->status->equals(VmDeleted::class) && in_array($drift->kind, ['missing_on_host', 'state_mismatch', 'resource_mismatch'], true)) {
             $this->markResolved($drift, 'recheck_vm_deleted', $admin, 'not_found');
 
             return $this->response($drift, 'resolved', 'Virtual machine is already deleted and absent on the hypervisor. Drift resolved.');
@@ -91,6 +96,7 @@ final readonly class DriftManagementService
             'missing_on_host' => $this->recheckMissingOnHost($drift, $probe, $admin),
             'state_mismatch' => $this->recheckStateMismatch($drift, $probe, $admin),
             'resource_mismatch' => $this->recheckResourceMismatch($drift, $driver, $admin),
+            'pool_mismatch' => (new PoolMismatchRecheck)->handle($drift, $driver, fn (string $s) => $this->markResolved($drift, 'recheck_resolved', $admin, $s)),
             default => ['outcome' => 'unchanged', 'message' => 'Drift kind does not support automated re-check resolution.'],
         };
 
@@ -126,7 +132,18 @@ final readonly class DriftManagementService
         }
 
         $syncedStatus = $probe->status ?? 'Unknown';
-        Cache::lock("vm:{$vm->id}", 30)->block(10, function () use ($vm, $drift, $admin, $targetClass, $syncedStatus): void {
+        $lease = VmOperationLease::forVm($vm->id);
+        $deadline = microtime(true) + 10.0;
+
+        while (! $lease->acquire()) {
+            if (microtime(true) >= $deadline) {
+                throw new RuntimeException(sprintf('Could not acquire VM operation lease for VM #%d.', $vm->id));
+            }
+
+            usleep(100_000);
+        }
+
+        try {
             DB::transaction(function () use ($vm, $drift, $admin, $targetClass, $syncedStatus): void {
                 $vm->refresh();
                 $previous = $vm->status->getValue();
@@ -153,7 +170,9 @@ final readonly class DriftManagementService
                     ],
                 ));
             });
-        });
+        } finally {
+            $lease->release();
+        }
 
         return $this->response($drift, 'state_synced', 'Virtual machine state synchronized from hypervisor.');
     }
@@ -163,13 +182,13 @@ final readonly class DriftManagementService
      */
     public function resolveManually(DriftReport $drift, User $admin, string $reason): DriftReport
     {
-        $drift->loadMissing(['host', 'virtualMachine']);
+        $drift->loadMissing(['host', 'virtualMachine', 'storageVolume']);
         if ($drift->resolved_at !== null) {
             return $drift;
         }
 
-        if (in_array($drift->kind, ['orphan_instance', 'cleanup_failed'], true) && $drift->virtualMachine?->resources_held === true) {
-            abort(409, 'This drift cannot be manually dismissed while VM resources are held. Use Retry Delete, Re-check, or Confirm Absence & Release Resources.');
+        if ((in_array($drift->kind, ['orphan_instance', 'cleanup_failed'], true) && $drift->virtualMachine?->resources_held === true) || VolumeDriftRecheck::isVolumeHoldActive($drift)) {
+            abort(409, 'This drift cannot be manually dismissed while resources are held. Use Re-check or Confirm Deletion.');
         }
 
         DB::transaction(function () use ($drift, $admin, $reason): void {
@@ -188,13 +207,13 @@ final readonly class DriftManagementService
                 action: AuditAction::DriftResolved,
                 outcome: AuditOutcome::Success,
                 subject: $drift,
-                tenantUserId: $drift->virtualMachine?->user_id,
+                tenantUserId: $drift->virtualMachine !== null ? $drift->virtualMachine->user_id : $drift->storageVolume?->user_id,
                 visibility: 'admin',
                 context: ['drift_id' => $drift->id, 'kind' => $drift->kind, 'reason' => $reason, 'resolution_action' => 'manual_dismiss'],
             ));
         });
 
-        return $drift->fresh(['host', 'virtualMachine']) ?? $drift;
+        return $drift->fresh(['host', 'virtualMachine', 'storageVolume']) ?? $drift;
     }
 
     /** @return array{outcome: string, message: string} */
@@ -265,10 +284,7 @@ final readonly class DriftManagementService
 
         $drift->update(['actual_state' => $probe->isFound() ? $probe->status : 'not_found']);
 
-        return [
-            'outcome' => $probe->isFound() ? 'still_mismatched' : 'still_missing',
-            'message' => $probe->isFound() ? 'Hypervisor state still differs from database state.' : 'Instance is missing on the hypervisor.',
-        ];
+        return ['outcome' => $probe->isFound() ? 'still_mismatched' : 'still_missing', 'message' => $probe->isFound() ? 'Hypervisor state still differs from database state.' : 'Instance is missing on the hypervisor.'];
     }
 
     /** @return array{outcome: string, message: string} */
@@ -311,16 +327,13 @@ final readonly class DriftManagementService
         $networkMatches = $isManualPool
             || ($observed->network?->downloadMbps === $expectedDownload && $observed->network?->uploadMbps === $expectedUpload);
 
-        return $observed->cpuCores === (int) $vm->cpu_cores
-            && $observed->ramMb === (int) $vm->ram_mb
-            && $observed->diskGb === (int) $vm->disk_gb
-            && $networkMatches;
+        return $observed->cpuCores === (int) $vm->cpu_cores && $observed->ramMb === (int) $vm->ram_mb && $observed->diskGb === (int) $vm->disk_gb && $networkMatches;
     }
 
     /** @return array{outcome: string, message: string, drift: DriftReport} */
     private function response(DriftReport $drift, string $outcome, string $message): array
     {
-        return ['outcome' => $outcome, 'message' => $message, 'drift' => $drift->fresh(['host', 'virtualMachine']) ?? $drift];
+        return ['outcome' => $outcome, 'message' => $message, 'drift' => $drift->fresh(['host', 'virtualMachine', 'storageVolume']) ?? $drift];
     }
 
     private function resolveDriver(Host $host): ?HypervisorDriverInterface

@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Enums\Storage\InstanceTypeScope;
+use App\Enums\Storage\StorageDriver;
+use App\Enums\Storage\StoragePoolStatus;
+use App\Enums\Storage\StoragePoolUsage;
+use App\Models\Host;
+use App\Models\HostStoragePool;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
@@ -59,7 +65,7 @@ function runWorkerUntilEmpty(int $maxSeconds = 10): int
     ];
 
     $cleanEnv = [];
-    foreach (array_merge(getenv(), $_ENV, $_SERVER) as $k => $v) {
+    foreach (array_merge($_SERVER, $_ENV, getenv()) as $k => $v) {
         if (is_scalar($v)) {
             $cleanEnv[(string) $k] = (string) $v;
         }
@@ -85,4 +91,41 @@ function runWorkerUntilEmpty(int $maxSeconds = 10): int
     $process->run();
 
     return $process->getExitCode() ?? 1;
+}
+
+/**
+ * Resolve or create the default active storage pool ID for a test host.
+ */
+function ensureDefaultPoolId(int|Host $host, int $totalGb = 4000, float $overcommit = 1.0): int
+{
+    $hostId = $host instanceof Host ? $host->id : $host;
+
+    $existing = HostStoragePool::query()
+        ->where('host_id', $hostId)
+        ->orderByDesc('is_default')
+        ->orderBy('id')
+        ->first();
+
+    if ($existing instanceof HostStoragePool) {
+        return $existing->id;
+    }
+
+    return HostStoragePool::query()->create([
+        'host_id' => $hostId,
+        'name' => 'default',
+        'driver' => StorageDriver::Zfs,
+        'status' => StoragePoolStatus::Created,
+        'usage' => StoragePoolUsage::InstancesAndVolumes,
+        'allowed_instance_types' => InstanceTypeScope::Both,
+        'is_default' => true,
+        'default_marker' => 1,
+        'is_active' => true,
+        'needs_review' => false,
+        'allow_snapshots' => true,
+        'total_gb' => max(0, $totalGb),
+        'used_gb' => 0,
+        'disk_overcommit' => max(1.0, min(4.0, $overcommit)),
+        'max_physical_usage_percent' => 85,
+        'synced_at' => now(),
+    ])->id;
 }

@@ -116,12 +116,13 @@ docker exec -it ognivo-backend php artisan scramble:cache && docker exec -it ogn
 | :--- | :--- |
 | `incus:generate-cert [--days=365] [--force]` | Generate or rotate the panel's self-signed mTLS client certificate. `--force` rotates even when an active certificate exists |
 | `incus:listen [host] [--once]` | Listen to Incus lifecycle events over WebSocket and sync VM states. Runs continuously in the `incus-events` container. `host` is a host ID or name. `--once` runs a single pass over active hosts and exits |
-| `vm:reconcile [host]` | Compare VMs in the database with the Incus nodes and record drift. `host` (ID or name) limits it to one node |
+| `vm:reconcile [host]` | Compare VMs in the database with the Incus nodes and record drift (including `pool_mismatch`). `host` (ID or name) limits it to one node |
 | `vps:reconcile-plan-changes` | Sweep stale `pending` / `applying` VPS plan changes and expire `awaiting_authorization` requests past timeout. See [VPS Plan Reconciliation](vps-plan-reconciliation.md) |
 | `snapshots:sync [host]` | Synchronize virtual machine snapshots from hypervisor backup targets to detect out-of-band snapshot changes. host (ID or name) limits it to one node |
+| `volumes:sync [host]` | Reconcile custom storage volumes and VM disk device attachments against hypervisor hosts (`orphan_volume`, `volume_missing_on_host`, `volume_missing_in_db`, `volume_attachment_mismatch`). `host` (ID or name) limits it to one node |
 | `vm:sweep-stale-provisioning [--max-age-seconds=]` | Fail and compensate VMs stuck in `provisioning` past the job deadline. `--max-age-seconds` overrides the cutoff |
 | `access:purge-expired` | Scrub expired ephemeral encrypted guest password material from `access_provisions` in bounded chunks |
-| `hosts:sync-resources [host]` | Sync CPU, RAM and storage capacity from the hypervisors for hosts with `discovered` or `unknown` capacity (never overwrites capacity you set manually) |
+| `hosts:sync-resources [host]` | Sync CPU, RAM, `server_version`, and all storage pools (`host_storage_pools`) from hypervisors for hosts with `discovered` or `unknown` capacity (never overwrites manual CPU/RAM or per-pool `manual_total_gb`) |
 | `hosts:backfill-pins [--force]` | Compute and store `server_public_key_pin` (SPKI hash) for existing hosts from their stored server certificate. `--force` overwrites existing pins |
 | `hypervisor:cleanup-cert-keys` | Remove leftover `panel_cert_*.key` files from storage and temporary directories |
 | `images:verify-catalog [--skip-disabled] [--id=]` | Verify allowlist catalog images against their remote servers (simplestreams, Incus, LXD) and report reachability or missing aliases |
@@ -134,6 +135,7 @@ docker exec -it ognivo-backend php artisan vm:reconcile eu-west-1
 docker exec -it ognivo-backend php artisan access:purge-expired
 docker exec -it ognivo-backend php artisan vps:reconcile-plan-changes
 docker exec -it ognivo-backend php artisan snapshots:sync eu-west-1
+docker exec -it ognivo-backend php artisan volumes:sync eu-west-1
 docker exec -it ognivo-backend php artisan hosts:sync-resources eu-west-1
 docker exec -it ognivo-backend php artisan hosts:backfill-pins
 docker exec -it ognivo-backend php artisan images:verify-catalog
@@ -182,6 +184,7 @@ The `scheduler` container runs `php artisan schedule:work` and triggers these ta
 | `audit:verify` | Hourly | Emails active admins when verification fails |
 | `hosts:sync-resources` | Hourly | No overlapping runs |
 | `snapshots:sync` | Hourly | Synchronize external snapshot changes from hypervisors (runs in background, without overlapping) |
+| `volumes:sync` | Hourly | Reconcile custom storage volumes and attachments between DB and hypervisors (runs in background, without overlapping 15 min) |
 | `audit:prune` | Daily | |
 | Panel certificate expiry warning (`WarnExpiringPanelCertificateJob`) | Daily | Warns before the panel mTLS certificate expires |
 | Image catalog health (`images:verify-catalog`) | Daily | Warns if remote images are retired, unreachable, or missing |

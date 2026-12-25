@@ -58,6 +58,9 @@ $actions = [
     'host.deleted' => 'Премахнат изчислителен възел (host)',
     'host.retrusted' => 'Подновено доверие към възел (host)',
     'host.resources.synced' => 'Синхронизирани изчислителни ресурси на хост',
+    'host.storage_pool.discovered' => 'Открит е нов пул за съхранение на хост',
+    'host.storage_pool.updated' => 'Обновена политика на пул за съхранение',
+    'host.storage_pool.default_changed' => 'Сменен пул за съхранение по подразбиране',
 
     'image.created' => 'Добавено OS изображение в каталога',
     'image.updated' => 'Обновено OS изображение',
@@ -122,6 +125,13 @@ $actions = [
 
     'drift.resolved' => 'Докладът за разминаване е ръчно отхвърлен',
     'drift.state_synced' => 'Състоянието на инстанцията е синхронизирано от хипервайзора',
+
+    'storage.volume.created' => 'Създаден потребителски обем за съхранение',
+    'storage.volume.attached' => 'Закачен потребителски обем към инстанция',
+    'storage.volume.detached' => 'Откачен потребителски обем от инстанция',
+    'storage.volume.resized' => 'Променен размер на потребителски обем',
+    'storage.volume.deleted' => 'Изтрит потребителски обем за съхранение',
+    'storage.volume.admin_confirmed_deletion' => 'Потвърдено изтриване на обем за съхранение от администратор',
 ];
 
 $nested = [];

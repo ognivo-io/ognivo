@@ -44,6 +44,7 @@ final class SnapshotGlobalListTest extends TestCase
         return VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => $name,
             'incus_project' => 'project-'.$user->id,
             'instance_type' => 'virtual-machine',

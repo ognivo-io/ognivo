@@ -75,6 +75,42 @@ final class ResourceReservationService
     }
 
     /**
+     * Sum positive resource deltas across all active plan changes on a specific set of storage pool IDs.
+     *
+     * @param  list<int>  $poolIds
+     * @return array{cpu: int, ram: int, disk: int}
+     */
+    public function getPoolReservations(array $poolIds, ?int $excludeChangeId = null, bool $lock = false): array
+    {
+        if ($poolIds === []) {
+            return ['cpu' => 0, 'ram' => 0, 'disk' => 0];
+        }
+
+        $query = DB::table('vps_plan_changes')
+            ->join('virtual_machines', 'virtual_machines.id', '=', 'vps_plan_changes.virtual_machine_id')
+            ->whereIn('virtual_machines.host_storage_pool_id', $poolIds)
+            ->whereIn('vps_plan_changes.status', VpsPlanChangeState::activeValues())
+            ->select(['vps_plan_changes.old_resources', 'vps_plan_changes.new_resources']);
+
+        if ($excludeChangeId !== null) {
+            $query->where('vps_plan_changes.id', '!=', $excludeChangeId);
+        }
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        $totals = ['cpu' => 0, 'ram' => 0, 'disk' => 0];
+
+        foreach ($query->get() as $row) {
+            /** @var object{old_resources: mixed, new_resources: mixed} $row */
+            $this->accumulateRowDelta($totals, $row->old_resources, $row->new_resources);
+        }
+
+        return $totals;
+    }
+
+    /**
      * Batch-compute positive resource deltas for multiple host IDs in a single query.
      *
      * @param  array<int>  $hostIds

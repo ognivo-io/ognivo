@@ -52,7 +52,6 @@ final class InstanceSpecBuilderTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
         ]);
 
         $this->user = User::factory()->create();
@@ -85,6 +84,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'srv-web-01',
             'incus_project' => 'tenant-uuid-1234',
             'instance_type' => 'virtual-machine',
@@ -177,6 +177,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $container = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'lxc-worker',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -200,7 +201,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'allocated_at' => now(),
         ]);
 
-        $spec = $this->builder->build($container, $allocation);
+        $spec = $this->builder->build($container, $allocation, 'default');
 
         $this->assertEquals('container', $spec['type']);
         $this->assertArrayNotHasKey('agent', $spec['devices']);
@@ -240,6 +241,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'manual-vm-01',
             'incus_project' => 'tenant-uuid-1234',
             'instance_type' => 'virtual-machine',
@@ -262,7 +264,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'allocated_at' => now(),
         ]);
 
-        $payload = $this->builder->build($vm, $allocation);
+        $payload = $this->builder->build($vm, $allocation, 'default');
 
         // devices must NOT contain eth0
         $this->assertArrayNotHasKey('eth0', $payload['devices']);
@@ -281,6 +283,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'evil-vm',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -294,7 +297,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage("OS image 'unapproved/image:latest' is not in the approved allowlist");
 
-        $this->builder->build($vm);
+        $this->builder->build($vm, null, 'default');
     }
 
     public function test_build_virtual_machine_spec_with_bridged_and_macvlan_modes(): void
@@ -314,6 +317,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vmBridged = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-bridged-01',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -336,7 +340,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'allocated_at' => now(),
         ]);
 
-        $bridgedSpec = $this->builder->build($vmBridged, $allocBridged);
+        $bridgedSpec = $this->builder->build($vmBridged, $allocBridged, 'default');
         $this->assertSame([
             'type' => 'disk',
             'source' => 'agent:config',
@@ -387,6 +391,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $debianContainer = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'debian-lxc-routed',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -425,6 +430,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vmMacvlan = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-macvlan-01',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -482,6 +488,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-missing-iface',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -528,6 +535,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-empty-iface',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -552,7 +560,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $this->expectException(DomainException::class);
         $this->expectExceptionMessage('parent_interface');
 
-        $this->builder->build($vm, $alloc);
+        $this->builder->build($vm, $alloc, 'default');
     }
 
     public function test_manual_pool_never_needs_parent_interface(): void
@@ -570,6 +578,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-manual-empty-iface',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -645,6 +654,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $debianVm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'srv-debian-01',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -668,7 +678,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'allocated_at' => now(),
         ]);
 
-        $debianSpec = $this->builder->build($debianVm, $debianAlloc);
+        $debianSpec = $this->builder->build($debianVm, $debianAlloc, 'default');
         $debianNetplan = $debianSpec['config']['cloud-init.network-config'];
         $debianParsed = Yaml::parse($debianNetplan);
         $this->assertSame([
@@ -680,6 +690,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $almaVm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'srv-alma-01',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -703,7 +714,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'allocated_at' => now(),
         ]);
 
-        $almaSpec = $this->builder->build($almaVm, $almaAlloc);
+        $almaSpec = $this->builder->build($almaVm, $almaAlloc, 'default');
         $almaNetplan = $almaSpec['config']['cloud-init.network-config'];
         $almaParsed = Yaml::parse($almaNetplan);
         $this->assertSame([
@@ -740,6 +751,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'srv-alpine-01',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -763,7 +775,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'allocated_at' => now(),
         ]);
 
-        $spec = $this->builder->build($vm, $allocation);
+        $spec = $this->builder->build($vm, $allocation, 'default');
 
         $this->assertArrayHasKey('cloud-init.vendor-data', $spec['config']);
         $this->assertStringContainsString('manage_resolv_conf: true', $spec['config']['cloud-init.vendor-data']);
@@ -798,6 +810,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $container = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'ct-rocky-01',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -821,7 +834,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'allocated_at' => now(),
         ]);
 
-        $containerSpec = $this->builder->build($container, $containerAllocation);
+        $containerSpec = $this->builder->build($container, $containerAllocation, 'default');
 
         $this->assertArrayHasKey('cloud-init.vendor-data', $containerSpec['config']);
         $this->assertStringContainsString('#cloud-config', $containerSpec['config']['cloud-init.vendor-data']);
@@ -836,6 +849,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-rocky-01',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -859,7 +873,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'allocated_at' => now(),
         ]);
 
-        $vmSpec = $this->builder->build($vm, $vmAllocation);
+        $vmSpec = $this->builder->build($vm, $vmAllocation, 'default');
 
         $this->assertArrayHasKey('cloud-init.vendor-data', $vmSpec['config']);
         $this->assertStringContainsString('10-ognivo-net-reconcile.sh', $vmSpec['config']['cloud-init.vendor-data']);
@@ -1015,6 +1029,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $routedVm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-alpine-no-ci-routed',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -1039,7 +1054,7 @@ final class InstanceSpecBuilderTest extends TestCase
         ]);
 
         try {
-            $this->builder->build($routedVm, $routedAlloc);
+            $this->builder->build($routedVm, $routedAlloc, 'default');
             $this->fail('Expected ImageCloudInitRequiredException for routed VM using image with has_cloud_init=false.');
         } catch (ImageCloudInitRequiredException $e) {
             $this->assertSame(422, $e->getCode());
@@ -1058,6 +1073,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $manualContainer = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'ct-alpine-no-ci-manual',
             'incus_project' => 'default',
             'instance_type' => 'container',
@@ -1082,7 +1098,7 @@ final class InstanceSpecBuilderTest extends TestCase
 
         $this->expectException(ImageCloudInitRequiredException::class);
 
-        $this->builder->build($manualContainer, $manualAlloc);
+        $this->builder->build($manualContainer, $manualAlloc, 'default');
     }
 
     public function test_build_bsd_virtual_machine_spec_overrides_eth0_attaches_cloud_init_disk_and_resolves_cloud_alias(): void
@@ -1125,6 +1141,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'srv-freebsd-01',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -1148,7 +1165,7 @@ final class InstanceSpecBuilderTest extends TestCase
             'allocated_at' => now(),
         ]);
 
-        $spec = $this->builder->build($vm, $allocation);
+        $spec = $this->builder->build($vm, $allocation, 'default');
 
         $this->assertSame('freebsd/15.1/cloud', $spec['source']['alias']);
         $this->assertSame('false', $spec['config']['security.secureboot']);

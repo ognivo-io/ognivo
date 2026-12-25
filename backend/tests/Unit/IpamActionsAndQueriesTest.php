@@ -53,7 +53,6 @@ final class IpamActionsAndQueriesTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
         ]);
 
         $this->user = User::factory()->create();
@@ -64,6 +63,7 @@ final class IpamActionsAndQueriesTest extends TestCase
         return VirtualMachine::create([
             'user_id' => $this->user->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => $name,
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -672,8 +672,8 @@ final class IpamActionsAndQueriesTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
         ]);
+        ensureDefaultPoolId($host2);
 
         $poolHost1 = IpPool::create([
             'host_id' => $this->host->id,

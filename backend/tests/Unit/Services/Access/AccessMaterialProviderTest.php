@@ -268,8 +268,8 @@ final class AccessMaterialProviderTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 16,
             'total_ram_mb' => 32768,
-            'total_storage_gb' => 500,
         ]);
+        ensureDefaultPoolId($host);
         $user = User::factory()->create();
 
         $image = Image::firstOrCreate(
@@ -311,6 +311,7 @@ final class AccessMaterialProviderTest extends TestCase
         $cloudInitVm = VirtualMachine::create([
             'user_id' => $user->id,
             'host_id' => $host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host->id),
             'name' => 'vm-ci-access',
             'incus_project' => 'default',
             'instance_type' => 'virtual-machine',
@@ -359,7 +360,7 @@ final class AccessMaterialProviderTest extends TestCase
 
         try {
             $builder = new InstanceSpecBuilder;
-            $spec = $builder->build($cloudInitVm, $ciAlloc);
+            $spec = $builder->build($cloudInitVm, $ciAlloc, 'default');
 
             $this->assertSame('alpine/3.21/cloud', $spec['source']['alias']);
             $this->assertArrayHasKey('cloud-init.user-data', $spec['config']);
@@ -383,6 +384,7 @@ final class AccessMaterialProviderTest extends TestCase
             $execVm = VirtualMachine::create([
                 'user_id' => $user->id,
                 'host_id' => $host->id,
+                'host_storage_pool_id' => ensureDefaultPoolId($host->id),
                 'name' => 'vm-exec-access',
                 'incus_project' => 'default',
                 'instance_type' => 'virtual-machine',
@@ -418,7 +420,7 @@ final class AccessMaterialProviderTest extends TestCase
                 'expires_at' => Carbon::now()->addMinutes(20),
             ]);
 
-            $execSpec = $builder->build($execVm, $execAlloc);
+            $execSpec = $builder->build($execVm, $execAlloc, 'default');
             $this->assertSame($tenantUserData, $execSpec['config']['cloud-init.user-data']);
             $this->assertStringNotContainsString($hash, (string) $execSpec['config']['cloud-init.user-data']);
             $this->assertStringNotContainsString($sshKey->public_key, (string) $execSpec['config']['cloud-init.user-data']);

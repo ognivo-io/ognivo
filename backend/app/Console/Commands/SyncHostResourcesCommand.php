@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Enums\Hypervisor\CapacitySource;
 use App\Models\Host;
 use App\Services\HostNodeService;
+use App\Services\Storage\PoolCapacityGuard;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -25,7 +25,7 @@ final class SyncHostResourcesCommand extends Command
      *
      * @var string
      */
-    protected $description = 'Synchronize compute and storage capacity from hypervisors for discovered and unknown hosts (never overwrites manual)';
+    protected $description = 'Synchronize storage pools, server version, and compute capacity from active hypervisors (preserves manual CPU/RAM caps)';
 
     /**
      * Execute the console command.
@@ -45,21 +45,28 @@ final class SyncHostResourcesCommand extends Command
                 return self::FAILURE;
             }
 
-            if ($host->capacity_source->isManual()) {
-                $this->warn(sprintf('Host [%s] has manually configured capacity; skipping sync.', $host->name));
-
-                return self::SUCCESS;
-            }
-
             try {
-                $hostNodeService->syncHostResources($host);
-                $this->info(sprintf(
-                    'Host [%s] resources synced: %d cores, %d MB RAM, %d GB storage.',
-                    $host->name,
-                    $host->total_cpu_cores,
-                    $host->total_ram_mb,
-                    $host->total_storage_gb
-                ));
+                $wasManual = $host->capacity_source->isManual();
+                $synced = $hostNodeService->syncHostResources($host);
+                $diskTotal = app(PoolCapacityGuard::class)->getHostDiskAggregate($synced)['total_gb'];
+                $poolCount = $synced->storagePools()->count();
+
+                if ($wasManual) {
+                    $this->warn(sprintf(
+                        'Host [%s] has manual CPU/RAM capacity preserved; storage pools synced (%d pools).',
+                        $synced->name,
+                        $poolCount,
+                    ));
+                } else {
+                    $this->info(sprintf(
+                        'Host [%s] resources synced: %d cores, %d MB RAM, %d GB storage (%d pools).',
+                        $synced->name,
+                        $synced->total_cpu_cores,
+                        $synced->total_ram_mb,
+                        $diskTotal,
+                        $poolCount,
+                    ));
+                }
 
                 return self::SUCCESS;
             } catch (Throwable $e) {
@@ -70,12 +77,10 @@ final class SyncHostResourcesCommand extends Command
             }
         }
 
-        $hosts = Host::whereIn('capacity_source', [CapacitySource::Discovered, CapacitySource::Unknown])
-            ->where('is_active', true)
-            ->get();
+        $hosts = Host::where('is_active', true)->get();
 
         if ($hosts->isEmpty()) {
-            $this->info('No discovered or unknown hosts found to synchronize.');
+            $this->info('No active hosts found to synchronize.');
 
             return self::SUCCESS;
         }

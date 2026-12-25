@@ -47,14 +47,18 @@ function makePlanAdmin(): User
 
 function createEligibleHost(array $attributes = [], string $poolNetworkMode = 'routed', bool $createPool = true): Host
 {
+    $storageGb = $attributes['total_storage_gb'] ?? 500;
+    unset($attributes['total_storage_gb'], $attributes['disk_overcommit']);
+
     $host = Host::factory()->create(array_merge([
         'is_active' => true,
         'status' => HostOk::class,
         'capacity_source' => 'discovered',
         'total_cpu_cores' => 16,
         'total_ram_mb' => 16384,
-        'total_storage_gb' => 500,
     ], $attributes));
+
+    $host->storagePools()->update(['total_gb' => (int) $storageGb]);
 
     if ($createPool) {
         IpPool::factory()->create([

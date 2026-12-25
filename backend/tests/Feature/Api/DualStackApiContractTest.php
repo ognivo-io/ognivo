@@ -104,10 +104,10 @@ final class DualStackApiContractTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 64,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 4000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($host);
 
         $host->images()->syncWithoutDetaching([$this->image->id]);
 
@@ -499,6 +499,7 @@ final class DualStackApiContractTest extends TestCase
             $vm = VirtualMachine::create([
                 'user_id' => $this->tenant->id,
                 'host_id' => $host->id,
+                'host_storage_pool_id' => ensureDefaultPoolId($host->id),
                 'name' => "summary-vm-{$idx}",
                 'incus_project' => 'user-'.$this->tenant->id,
                 'instance_type' => 'virtual-machine',

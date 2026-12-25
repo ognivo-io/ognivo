@@ -23,6 +23,7 @@ Schedule::command('vm:reconcile')->everyFiveMinutes()->withoutOverlapping(10)->r
 Schedule::command('vm:sweep-stale-provisioning')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('vps:reconcile-plan-changes')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('snapshots:sync')->hourly()->withoutOverlapping(15)->runInBackground();
+Schedule::command('volumes:sync')->hourly()->withoutOverlapping(15)->runInBackground();
 Schedule::call(fn (PruneCoolingAllocationsAction $action) => $action->handle())
     ->everyMinute()
     ->name('ipam:prune-cooling');

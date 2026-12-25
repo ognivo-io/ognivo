@@ -36,6 +36,8 @@ final class CreateUserRequest extends FormRequest
             'quota.max_cpu_cores' => ['nullable', 'integer', 'min:-1'],
             'quota.max_ram_mb' => ['nullable', 'integer', 'min:-1'],
             'quota.max_storage_gb' => ['nullable', 'integer', 'min:-1'],
+            'quota.max_volumes' => ['sometimes', 'nullable', 'integer', 'min:-1'],
+            'quota.max_volume_storage_gb' => ['sometimes', 'nullable', 'integer', 'min:-1'],
             'quota.max_ips' => ['nullable', 'integer', 'min:-1'],
             'quota.max_snapshots' => ['nullable', 'integer', 'min:-1'],
         ];

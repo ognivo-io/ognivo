@@ -82,10 +82,10 @@ final class Ipv4OnlyWithLowerIdIpv6PoolRegressionTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 64,
             'total_ram_mb' => 131072,
-            'total_storage_gb' => 4000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
         ]);
+        ensureDefaultPoolId($host);
 
         $host->images()->syncWithoutDetaching([$this->image->id]);
 

@@ -56,9 +56,12 @@ class InstanceSpecBuilder
     public function build(
         VirtualMachine $vm,
         IpAllocation|array|null $allocation = null,
-        string $storagePool = 'default',
+        string $storagePool = '',
         ?array $availableNetworks = null,
     ): array {
+        if (trim($storagePool) === '') {
+            throw new InvalidArgumentException('An explicit storage pool name is required to build an instance spec.');
+        }
         // Enforce admin-approved image allowlist
         $image = Image::where('name', $vm->os_image)->where('enabled', true)->first();
         if (! $image instanceof Image) {

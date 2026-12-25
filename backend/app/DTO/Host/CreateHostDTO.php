@@ -24,7 +24,6 @@ final readonly class CreateHostDTO
         public bool $isActive = true,
         public int $totalCpuCores = 0,
         public int $totalRamMb = 0,
-        public int $totalStorageGb = 0,
         public ?array $settings = null,
         public ?string $serverCertificate = null,
         public ?string $serverFingerprint = null,
@@ -33,7 +32,6 @@ final readonly class CreateHostDTO
         public ?ImageSelection $images = null,
         public float $cpuOvercommit = 1.0,
         public float $ramOvercommit = 1.0,
-        public float $diskOvercommit = 1.0,
     ) {}
 
     /**
@@ -52,7 +50,6 @@ final readonly class CreateHostDTO
             isActive: Cast::bool($data['is_active'] ?? true, true),
             totalCpuCores: Cast::int($data['total_cpu_cores'] ?? 0),
             totalRamMb: Cast::int($data['total_ram_mb'] ?? 0),
-            totalStorageGb: Cast::int($data['total_storage_gb'] ?? 0),
             settings: Cast::arrayOrNull($data['settings'] ?? null),
             serverCertificate: Cast::stringOrNull($data['server_certificate'] ?? null),
             serverFingerprint: Cast::stringOrNull($data['server_fingerprint'] ?? $data['expected_fingerprint'] ?? null),
@@ -61,7 +58,6 @@ final readonly class CreateHostDTO
             images: $images !== null ? ImageSelection::fromArray($images) : null,
             cpuOvercommit: Cast::float($data['cpu_overcommit'] ?? 1.0, 1.0),
             ramOvercommit: Cast::float($data['ram_overcommit'] ?? 1.0, 1.0),
-            diskOvercommit: Cast::float($data['disk_overcommit'] ?? 1.0, 1.0),
         );
     }
 }

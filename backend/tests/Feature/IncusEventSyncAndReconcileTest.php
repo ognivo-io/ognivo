@@ -93,6 +93,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'web-app-01',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -164,6 +165,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'agent-vm-01',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -221,6 +223,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-with-ip',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -272,6 +275,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $provisioningVm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'vm-provisioning',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -301,6 +305,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $provisioningVm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'ct-provisioning',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'container',
@@ -341,6 +346,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'worker-node-1',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -377,10 +383,12 @@ final class IncusEventSyncAndReconcileTest extends TestCase
             'is_active' => true,
             'status' => 'ok',
         ]);
+        ensureDefaultPoolId($host2);
 
         $vm1 = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'worker-node-multi-1',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -394,6 +402,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $vm2 = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $host2->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($host2->id),
             'name' => 'worker-node-multi-2',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -463,6 +472,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'already-deleted-vm',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -534,6 +544,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'ghost-vm-in-db',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -577,6 +588,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'desync-vm',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -622,6 +634,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'repaired-vm',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -722,6 +735,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'offline-host-vm',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -772,6 +786,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'surviving-vm',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -847,6 +862,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'now-registered-vm',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -870,6 +886,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $restoredVm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'restored-vm',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -924,6 +941,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $provisioningVm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'provisioning-vm',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -938,6 +956,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $failedVm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'failed-vm',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -952,6 +971,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $provisioningOnHost = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'provisioning-on-host',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -966,6 +986,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         $failedOnHost = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'failed-on-host',
             'incus_project' => 'tenant-cust-1',
             'instance_type' => 'virtual-machine',
@@ -1040,6 +1061,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
                 'is_active' => true,
                 'status' => 'ok',
             ]);
+            ensureDefaultPoolId($host);
 
             app(PanelCertificateService::class)->generate(365);
             $transport = app(WebSocketIncusEventTransport::class);
@@ -1074,6 +1096,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
                 'is_active' => true,
                 'status' => 'ok',
             ]);
+            ensureDefaultPoolId($host);
 
             app(PanelCertificateService::class)->generate(365);
             $transport = app(WebSocketIncusEventTransport::class);
@@ -1106,6 +1129,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
                 'is_active' => true,
                 'status' => 'ok',
             ]);
+            ensureDefaultPoolId($host);
 
             app(PanelCertificateService::class)->generate(365);
             $transport = app(WebSocketIncusEventTransport::class);
@@ -1138,6 +1162,7 @@ final class IncusEventSyncAndReconcileTest extends TestCase
                 'is_active' => true,
                 'status' => 'ok',
             ]);
+            ensureDefaultPoolId($host);
 
             app(PanelCertificateService::class)->generate(365);
 

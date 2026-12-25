@@ -357,11 +357,11 @@ final class ImageProfileProvisioningValidationTest extends TestCase
             'is_active' => true,
             'total_cpu_cores' => 32,
             'total_ram_mb' => 65536,
-            'total_storage_gb' => 1000,
             'capacity_source' => 'discovered',
             'capacity_synced_at' => now(),
             'auto_attach_images' => false,
         ]);
+        ensureDefaultPoolId($host);
 
         IpPool::create([
             'host_id' => $host->id,

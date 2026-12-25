@@ -80,6 +80,7 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'running-test-vm',
             'incus_project' => 'tenant-cust',
             'instance_type' => 'virtual-machine',
@@ -108,6 +109,7 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'stopped-test-vm',
             'incus_project' => 'tenant-cust',
             'instance_type' => 'virtual-machine',
@@ -135,6 +137,7 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'delete-force-vm',
             'incus_project' => 'tenant-cust',
             'instance_type' => 'virtual-machine',
@@ -165,6 +168,7 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'admin-delete-force-vm',
             'incus_project' => 'tenant-cust',
             'instance_type' => 'virtual-machine',
@@ -193,6 +197,7 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'fail-prov-vm',
             'incus_project' => 'tenant-cust',
             'instance_type' => 'virtual-machine',
@@ -233,6 +238,7 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'fail-start-vm',
             'incus_project' => 'tenant-cust',
             'instance_type' => 'virtual-machine',
@@ -269,6 +275,7 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'fail-delete-vm',
             'incus_project' => 'tenant-cust',
             'instance_type' => 'virtual-machine',
@@ -306,6 +313,7 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'not-found-delete-vm',
             'incus_project' => 'tenant-cust',
             'instance_type' => 'virtual-machine',
@@ -340,6 +348,7 @@ final class QueuedVmOperationsCorrectnessTest extends TestCase
         $vm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
             'name' => 'middleware-vm',
             'incus_project' => 'tenant-cust',
             'instance_type' => 'virtual-machine',
