@@ -170,23 +170,35 @@ export function useDashboardRealtime({
       }
     };
 
+    const handleVolumeUpdate = () => {
+      scheduleDebouncedQuotaRefresh();
+    };
+
     userChannel.listen(".VirtualMachineStatusUpdated", handleVmUpdate);
     userChannel.listen("VirtualMachineStatusUpdated", handleVmUpdate);
+    userChannel.listen(".StorageVolumeStatusUpdated", handleVolumeUpdate);
+    userChannel.listen("StorageVolumeStatusUpdated", handleVolumeUpdate);
 
     if (adminChannel) {
       adminChannel.listen(".VirtualMachineStatusUpdated", handleVmUpdate);
       adminChannel.listen("VirtualMachineStatusUpdated", handleVmUpdate);
+      adminChannel.listen(".StorageVolumeStatusUpdated", handleVolumeUpdate);
+      adminChannel.listen("StorageVolumeStatusUpdated", handleVolumeUpdate);
     }
 
     // Cleanup: stop listeners and explicitly leave channels to prevent connection leaks
     return () => {
       userChannel.stopListening(".VirtualMachineStatusUpdated");
       userChannel.stopListening("VirtualMachineStatusUpdated");
+      userChannel.stopListening(".StorageVolumeStatusUpdated");
+      userChannel.stopListening("StorageVolumeStatusUpdated");
       echo.leave(`users.${user.id}`);
 
       if (adminChannel) {
         adminChannel.stopListening(".VirtualMachineStatusUpdated");
         adminChannel.stopListening("VirtualMachineStatusUpdated");
+        adminChannel.stopListening(".StorageVolumeStatusUpdated");
+        adminChannel.stopListening("StorageVolumeStatusUpdated");
         echo.leave("admin.workloads");
       }
     };

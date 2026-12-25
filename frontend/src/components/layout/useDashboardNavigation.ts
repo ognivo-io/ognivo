@@ -21,6 +21,7 @@ export type TabType =
   | "vms"
   | "plans"
   | "snapshots"
+  | "storage"
   | "networking"
   | "sshKeys"
   | "users"
@@ -40,6 +41,8 @@ export function resolveTabFromPathname(
       return "plans";
     case "/snapshots":
       return "snapshots";
+    case "/storage":
+      return "storage";
     case "/networking":
       return "networking";
     case "/ssh-keys":
@@ -222,6 +225,7 @@ export function useDashboardNavigation({
         vms: "/instances",
         plans: "/plans",
         snapshots: "/snapshots",
+        storage: "/storage",
         networking: "/networking",
         sshKeys: "/ssh-keys",
         users: "/users",

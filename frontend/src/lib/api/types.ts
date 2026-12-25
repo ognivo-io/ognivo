@@ -52,6 +52,11 @@ export interface TenantHost {
   driver: "incus" | "lxd" | "fake" | string;
   is_active: boolean;
   status?: HostState;
+  volumes_supported?: boolean;
+  max_volume_gb?: {
+    block: number;
+    filesystem: number;
+  };
   max_instance?: HostMaxInstanceLimits;
   ip_families_available?: (4 | 6)[];
 }
@@ -137,6 +142,8 @@ export interface QuotaGroup {
   max_cpu_cores: number;
   max_ram_mb: number;
   max_storage_gb: number;
+  max_volumes?: number;
+  max_volume_storage_gb?: number;
   max_ips: number;
   max_snapshots: number;
   users_count?: number;
@@ -195,8 +202,36 @@ export interface UserQuota {
   max_cpu_cores: number;
   max_ram_mb: number;
   max_storage_gb: number;
+  max_volumes?: number;
+  max_volume_storage_gb?: number;
   max_ips: number;
   max_snapshots: number;
+}
+
+export interface StorageVolumeAttachment {
+  virtual_machine_id: number;
+  virtual_machine_name?: string | null;
+  device_name: string;
+  mount_path: string | null;
+  readonly: boolean;
+  status: "attaching" | "attached" | "detaching" | "failed";
+  error?: string | null;
+}
+
+export interface StorageVolume {
+  id: number;
+  user_id: number;
+  host_id: number;
+  host_name?: string;
+  host_driver?: string;
+  label: string;
+  content_type: "block" | "filesystem";
+  size_gb: number;
+  status: "creating" | "available" | "resizing" | "deleting" | "failed";
+  error?: string | null;
+  attachment: StorageVolumeAttachment | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface QuotaResponse {

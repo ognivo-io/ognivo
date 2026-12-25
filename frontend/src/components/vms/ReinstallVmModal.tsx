@@ -401,6 +401,14 @@ export function ReinstallVmModal({
           </button>
         </div>
 
+        {/* Attached block volumes notice */}
+        {vm.instance_type === "virtual-machine" && (
+          <div className="mx-6 mt-4 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{t("storage.volumes.notice.reinstallFstab")}</span>
+          </div>
+        )}
+
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           <div className="p-6 space-y-5 overflow-y-auto flex-1">

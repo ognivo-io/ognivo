@@ -95,4 +95,9 @@ export default {
   "audit.host.storage_pool.discovered": "Compute host storage pool discovered",
   "audit.host.storage_pool.updated": "Compute host storage pool policy updated",
   "audit.host.storage_pool.default_changed": "Compute host default storage pool changed",
+  "audit.storage.volume.created": "Custom storage volume created",
+  "audit.storage.volume.attached": "Custom storage volume attached to instance",
+  "audit.storage.volume.detached": "Custom storage volume detached from instance",
+  "audit.storage.volume.resized": "Custom storage volume resized",
+  "audit.storage.volume.deleted": "Custom storage volume deleted",
 }

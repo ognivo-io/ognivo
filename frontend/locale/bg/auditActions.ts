@@ -95,4 +95,9 @@ export default {
   "audit.host.storage_pool.discovered": "Открит е нов пул за съхранение на хост",
   "audit.host.storage_pool.updated": "Обновена политика на пул за съхранение",
   "audit.host.storage_pool.default_changed": "Сменен пул за съхранение по подразбиране",
+  "audit.storage.volume.created": "Създаден потребителски обем за съхранение",
+  "audit.storage.volume.attached": "Закачен потребителски обем към инстанция",
+  "audit.storage.volume.detached": "Откачен потребителски обем от инстанция",
+  "audit.storage.volume.resized": "Променен размер на потребителски обем",
+  "audit.storage.volume.deleted": "Изтрит потребителски обем за съхранение",
 }
