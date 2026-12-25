@@ -5,6 +5,7 @@ import { UserPlus, Sliders, Edit2, Trash2, Shield, ShieldCheck, ShieldOff, User,
 import { AdminUserItem } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { formatPlanRam } from "@/components/plans/VpsPlanCard";
+import { isVolumeQuotaEnabled } from "@/components/quotas/quotaLimitsForm";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { RowActions } from "@/components/ui/rowActions/RowActions";
 import { type RowAction } from "@/components/ui/rowActions/types";
@@ -318,6 +319,20 @@ export function UserManagementTable({
                         <span title="Max Disk">
                           {formatQuotaLimit(quota?.max_storage_gb, "GB")}
                         </span>
+                        <span className="text-gray-300 dark:text-gray-700">|</span>
+                        {isVolumeQuotaEnabled(quota) ? (
+                          <span title={t("storageVolumes")}>
+                            {formatQuotaLimit(quota?.max_volumes ?? 0)} Vols /{" "}
+                            {formatQuotaLimit(quota?.max_volume_storage_gb ?? 0, "GB")}
+                          </span>
+                        ) : (
+                          <span
+                            title={t("storageVolumes")}
+                            className="text-gray-400 dark:text-gray-500"
+                          >
+                            Vols: {t("quotaDisabled")}
+                          </span>
+                        )}
                         <span className="text-gray-300 dark:text-gray-700">|</span>
                         <span title="Max IPs">
                           {formatQuotaLimit(quota?.max_ips)} IPs

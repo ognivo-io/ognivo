@@ -182,6 +182,8 @@ final class DatabaseSeeder extends Seeder
                 'max_cpu_cores' => -1,
                 'max_ram_mb' => -1,
                 'max_storage_gb' => -1,
+                'max_volumes' => -1,
+                'max_volume_storage_gb' => -1,
                 'max_ips' => -1,
                 'max_snapshots' => -1,
             ]

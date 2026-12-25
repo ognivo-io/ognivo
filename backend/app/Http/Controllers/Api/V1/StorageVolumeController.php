@@ -38,10 +38,10 @@ final class StorageVolumeController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $forcedUserId = $user->hasRole('admin') ? null : $user->id;
+        $isAdmin = $user->hasRole('admin');
         /** @var array<string, mixed> $params */
         $params = $request->query();
-        $dto = StorageVolumeFilterDTO::fromArray($params, $forcedUserId);
+        $dto = StorageVolumeFilterDTO::fromArray($params, $isAdmin ? null : $user->id, $isAdmin);
 
         return StorageVolumeResource::collection($query->handle($dto));
     }

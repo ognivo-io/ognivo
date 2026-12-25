@@ -1,9 +1,10 @@
 "use client";
 
 import React from "react";
-import { Server, Cpu, Layers, HardDrive, Camera } from "lucide-react";
+import { Server, Cpu, Layers, HardDrive, Camera, Database } from "lucide-react";
 import { QuotaResponse, AdminStats } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { isVolumeQuotaEnabled } from "./quotaLimitsForm";
 
 interface QuotaOverviewProps {
   quotaData: QuotaResponse | null;
@@ -121,7 +122,21 @@ export function QuotaOverview({
     return Math.min(100, Math.round((used / max) * 100));
   };
 
-  const items = [
+  const showVolumesCard = isVolumeQuotaEnabled(quota) || (usage.volumes ?? 0) > 0;
+  const maxVolumes = quota.max_volumes ?? 0;
+  const maxVolumeStorageGb = quota.max_volume_storage_gb ?? 0;
+
+  const items: Array<{
+    title: string;
+    icon: typeof Server;
+    used: number;
+    max: number;
+    unit: string;
+    percentage: number;
+    isInfinite: boolean;
+    color: string;
+    footerText?: string;
+  }> = [
     {
       title: t("instances"),
       icon: Server,
@@ -162,6 +177,21 @@ export function QuotaOverview({
       isInfinite: isUnlimited(quota.max_storage_gb),
       color: "from-amber-600 to-orange-600",
     },
+    ...(showVolumesCard
+      ? [
+          {
+            title: t("volumeStorage"),
+            icon: Database,
+            used: usage.volume_storage_gb ?? 0,
+            max: maxVolumeStorageGb,
+            unit: "GB",
+            percentage: calcPercentage(usage.volume_storage_gb ?? 0, maxVolumeStorageGb),
+            isInfinite: isUnlimited(maxVolumeStorageGb),
+            color: "from-cyan-600 to-sky-600",
+            footerText: `${usage.volumes ?? 0}/${maxVolumes === -1 ? "∞" : maxVolumes} ${t("volumesUnit")}`,
+          },
+        ]
+      : []),
     {
       title: t("snapshots"),
       icon: Camera,
@@ -174,8 +204,13 @@ export function QuotaOverview({
     },
   ];
 
+  const gridColsClass =
+    items.length === 6
+      ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4"
+      : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4";
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+    <div className={gridColsClass}>
       {items.map((item) => {
         const Icon = item.icon;
         const isNearLimit = !item.isInfinite && item.percentage >= 80;
@@ -211,7 +246,8 @@ export function QuotaOverview({
 
             <div className="mt-2 flex justify-between items-center text-[11px] text-gray-500 dark:text-gray-400">
               <span>
-                {item.isInfinite ? t("unlimited") : `${item.percentage}% ${t("allocated")}`}
+                {item.footerText ??
+                  (item.isInfinite ? t("unlimited") : `${item.percentage}% ${t("allocated")}`)}
                 {hasActiveFilters && (
                   <span className="ml-1 text-blue-600 dark:text-blue-400 font-medium">({t("filtered")})</span>
                 )}

@@ -30,7 +30,7 @@ final class AdminStorageVolumeController extends Controller
     {
         /** @var array<string, mixed> $params */
         $params = $request->query();
-        $dto = StorageVolumeFilterDTO::fromArray($params);
+        $dto = StorageVolumeFilterDTO::fromArray($params, null, true);
 
         return AdminStorageVolumeResource::collection($query->handle($dto));
     }

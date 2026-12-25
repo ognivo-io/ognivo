@@ -40,6 +40,8 @@ export const quotasApi = {
     max_cpu_cores: number;
     max_ram_mb: number;
     max_storage_gb: number;
+    max_volumes?: number;
+    max_volume_storage_gb?: number;
     max_ips: number;
     max_snapshots?: number;
   }): Promise<{ message: string; quota: UserQuota }> {
@@ -68,6 +70,8 @@ export const quotasApi = {
     max_cpu_cores: number;
     max_ram_mb: number;
     max_storage_gb: number;
+    max_volumes?: number;
+    max_volume_storage_gb?: number;
     max_ips: number;
     max_snapshots?: number;
   }): Promise<{ message: string; quota_group: QuotaGroup }> {
@@ -87,6 +91,8 @@ export const quotasApi = {
       max_cpu_cores: number;
       max_ram_mb: number;
       max_storage_gb: number;
+      max_volumes?: number;
+      max_volume_storage_gb?: number;
       max_ips: number;
       max_snapshots?: number;
     }

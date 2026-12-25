@@ -21,8 +21,19 @@ use App\Services\Storage\StoragePoolPlacementSelector;
 use App\Services\UserQuotaService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Spatie\Permission\Models\Role;
 
 uses(RefreshDatabase::class);
+
+function makeQuotaTestAdmin(): User
+{
+    Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
+    Role::firstOrCreate(['name' => 'customer', 'guard_name' => 'web']);
+    $admin = User::factory()->create();
+    $admin->assignRole('admin');
+
+    return $admin;
+}
 
 test('volume placement selector ranks dedicated volumes-only pool ahead of instances_and_volumes', function (): void {
     $host = Host::factory()->create(['is_active' => true, 'status' => 'ok']);
@@ -187,4 +198,164 @@ test('IncusStorageClient detaches via PUT with If-Match and retries HTTP 412 up 
 
     expect($response->successful())->toBeTrue();
     expect($attempts)->toBe(3);
+});
+
+test('admin create user persists custom volume quotas for positive, zero, and unlimited values', function (int $maxVolumes, int $maxVolumeStorageGb): void {
+    $admin = makeQuotaTestAdmin();
+    $email = "vol-user-{$maxVolumes}-{$maxVolumeStorageGb}@example.com";
+
+    $response = $this->actingAs($admin)->postJson('/api/v1/admin/users', [
+        'name' => 'Volume User',
+        'email' => $email,
+        'password' => 'StrongPass123!',
+        'role' => 'customer',
+        'status' => 'active',
+        'quota' => [
+            'max_vms' => 2,
+            'max_cpu_cores' => 4,
+            'max_ram_mb' => 4096,
+            'max_storage_gb' => 80,
+            'max_volumes' => $maxVolumes,
+            'max_volume_storage_gb' => $maxVolumeStorageGb,
+            'max_ips' => 1,
+            'max_snapshots' => 3,
+        ],
+    ]);
+
+    $response->assertCreated();
+    $user = User::query()->where('email', $email)->firstOrFail();
+    $quota = $user->quota()->firstOrFail();
+
+    expect($quota->max_volumes)->toBe($maxVolumes);
+    expect($quota->max_volume_storage_gb)->toBe($maxVolumeStorageGb);
+})->with([
+    'positive' => [5, 250],
+    'disabled zero' => [0, 0],
+    'unlimited' => [-1, -1],
+]);
+
+test('admin update user persists custom volume quotas and preserves them when omitted', function (): void {
+    $admin = makeQuotaTestAdmin();
+    $user = User::factory()->create();
+    UserQuota::factory()->create([
+        'user_id' => $user->id,
+        'quota_group_id' => null,
+        'max_vms' => 2,
+        'max_cpu_cores' => 4,
+        'max_ram_mb' => 4096,
+        'max_storage_gb' => 80,
+        'max_volumes' => 0,
+        'max_volume_storage_gb' => 0,
+        'max_ips' => 1,
+        'max_snapshots' => 3,
+    ]);
+
+    $this->actingAs($admin)->putJson("/api/v1/admin/users/{$user->id}", [
+        'name' => $user->name,
+        'email' => $user->email,
+        'role' => 'customer',
+        'quota_group_id' => null,
+        'quota' => [
+            'max_vms' => 3,
+            'max_volumes' => 6,
+            'max_volume_storage_gb' => 300,
+        ],
+    ])->assertOk();
+
+    $quota = $user->quota()->firstOrFail();
+    expect($quota->max_volumes)->toBe(6);
+    expect($quota->max_volume_storage_gb)->toBe(300);
+
+    $this->actingAs($admin)->putJson("/api/v1/admin/users/{$user->id}", [
+        'name' => $user->name,
+        'email' => $user->email,
+        'role' => 'customer',
+        'quota_group_id' => null,
+        'quota' => [
+            'max_vms' => 4,
+        ],
+    ])->assertOk();
+
+    $quota->refresh();
+    expect($quota->max_vms)->toBe(4);
+    expect($quota->max_volumes)->toBe(6);
+    expect($quota->max_volume_storage_gb)->toBe(300);
+});
+
+test('admin create user with quota_group_id copies volume quotas from group', function (): void {
+    $admin = makeQuotaTestAdmin();
+    $group = QuotaGroup::create([
+        'name' => 'Storage Tier',
+        'is_default' => false,
+        'max_vms' => 4,
+        'max_cpu_cores' => 8,
+        'max_ram_mb' => 8192,
+        'max_storage_gb' => 100,
+        'max_volumes' => 7,
+        'max_volume_storage_gb' => 500,
+        'max_ips' => 2,
+        'max_snapshots' => 5,
+    ]);
+
+    $this->actingAs($admin)->postJson('/api/v1/admin/users', [
+        'name' => 'Group Volume User',
+        'email' => 'group-vol-user@example.com',
+        'password' => 'StrongPass123!',
+        'role' => 'customer',
+        'status' => 'active',
+        'quota_group_id' => $group->id,
+    ])->assertCreated();
+
+    $user = User::query()->where('email', 'group-vol-user@example.com')->firstOrFail();
+    $quota = $user->quota()->firstOrFail();
+
+    expect($quota->max_volumes)->toBe(7);
+    expect($quota->max_volume_storage_gb)->toBe(500);
+});
+
+test('admin assign quota group copies volume quotas from group', function (): void {
+    $admin = makeQuotaTestAdmin();
+    $user = User::factory()->create();
+    UserQuota::factory()->create([
+        'user_id' => $user->id,
+        'max_volumes' => 0,
+        'max_volume_storage_gb' => 0,
+    ]);
+
+    $group = QuotaGroup::create([
+        'name' => 'Assigned Storage Tier',
+        'is_default' => false,
+        'max_vms' => 4,
+        'max_cpu_cores' => 8,
+        'max_ram_mb' => 8192,
+        'max_storage_gb' => 100,
+        'max_volumes' => 9,
+        'max_volume_storage_gb' => 750,
+        'max_ips' => 2,
+        'max_snapshots' => 5,
+    ]);
+
+    $this->actingAs($admin)
+        ->postJson("/api/v1/admin/users/{$user->id}/assign-quota-group", [
+            'quota_group_id' => $group->id,
+        ])
+        ->assertOk();
+
+    $quota = $user->quota()->firstOrFail();
+    expect($quota->max_volumes)->toBe(9);
+    expect($quota->max_volume_storage_gb)->toBe(750);
+});
+
+test('admin:create command grants unlimited volume quotas', function (): void {
+    $this->artisan('admin:create', [
+        'email' => 'cli-admin-vol@example.com',
+        '--name' => 'CLI Admin',
+        '--password' => 'StrongPass123!',
+    ])->assertExitCode(0);
+
+    $admin = User::query()->where('email', 'cli-admin-vol@example.com')->firstOrFail();
+    $quota = $admin->quota()->firstOrFail();
+
+    expect($quota->max_volumes)->toBe(-1);
+    expect($quota->max_volume_storage_gb)->toBe(-1);
 });

@@ -8,6 +8,9 @@ import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { useAuth } from "@/lib/auth/AuthContext";
+import { useDashboard } from "@/components/layout/DashboardContext";
+import { isVolumeQuotaEnabled } from "@/components/quotas/quotaLimitsForm";
 import { isExperimentalLxdHost } from "@/lib/storage/volumeHelpers";
 import { CreateVolumeModal } from "./CreateVolumeModal";
 import { ResizeVolumeModal } from "./ResizeVolumeModal";
@@ -16,11 +19,14 @@ import { useStorageVolumes } from "./useStorageVolumes";
 export function VmStorageTab({ vm }: VmTabContext) {
   const { t } = useI18n();
   const { toast } = useToast();
+  const { isAdmin } = useAuth();
+  const { quotaData } = useDashboard();
   const { confirmDialog, requestConfirm, closeConfirmDialog } = useConfirmDialog();
   const { volumes, loading, refetch } = useStorageVolumes({
     userId: vm.user_id,
     virtualMachineId: vm.id,
   });
+  const canAddVolume = isAdmin || quotaData === null || isVolumeQuotaEnabled(quotaData.quota);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [resizeTarget, setResizeTarget] = useState<StorageVolume | null>(null);
@@ -69,20 +75,26 @@ export function VmStorageTab({ vm }: VmTabContext) {
           <h4 className="text-sm font-bold text-gray-900 dark:text-white">{t("storage.volumes.vmTabTitle")}</h4>
           <p className="text-xs text-gray-500 dark:text-gray-400">{t("storage.volumes.notice.snapshotRootOnly")}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          {t("storage.volumes.addInline")}
-        </button>
+        {canAddVolume && (
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {t("storage.volumes.addInline")}
+          </button>
+        )}
       </div>
 
       {loading && volumes.length === 0 ? (
         <p className="text-xs text-gray-500">{t("storage.volumes.loading")}</p>
       ) : volumes.length === 0 ? (
-        <p className="text-xs text-gray-500">{t("storage.volumes.vmEmpty")}</p>
+        <p className="text-xs text-gray-500">
+          {canAddVolume
+            ? t("storage.volumes.vmEmpty")
+            : t("storage.volumes.quotaDisabledNotice")}
+        </p>
       ) : (
         <div className="space-y-2">
           {volumes.map((volume) => (

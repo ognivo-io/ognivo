@@ -1,109 +1,26 @@
 "use client";
 
 import React from "react";
+import { AlertTriangle, Info } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import {
+  type QuotaLimitsFormValue,
+  quotaRecordToFormValue,
+  quotaFormValueToPayload,
+  hasPartialVolumeQuota,
+} from "./quotaLimitsForm";
 
-export interface QuotaLimitsFormValue {
-  unlimitedVms: boolean;
-  maxVms: number;
-  unlimitedCpu: boolean;
-  maxCpu: number;
-  unlimitedRam: boolean;
-  maxRamGb: number;
-  unlimitedStorage: boolean;
-  maxStorageGb: number;
-  unlimitedIps: boolean;
-  maxIps: number;
-  unlimitedSnapshots: boolean;
-  maxSnapshots: number;
-}
-
-const DEFAULT_QUOTA_FORM_VALUE: QuotaLimitsFormValue = {
-  unlimitedVms: false,
-  maxVms: 2,
-  unlimitedCpu: false,
-  maxCpu: 4,
-  unlimitedRam: false,
-  maxRamGb: 4,
-  unlimitedStorage: false,
-  maxStorageGb: 80,
-  unlimitedIps: false,
-  maxIps: 1,
-  unlimitedSnapshots: false,
-  maxSnapshots: 3,
+export {
+  type QuotaLimitsFormValue,
+  quotaRecordToFormValue,
+  quotaFormValueToPayload,
 };
-
-export function quotaRecordToFormValue(
-  source?: Partial<{
-    max_vms: number;
-    max_cpu_cores: number;
-    max_ram_mb: number;
-    max_storage_gb: number;
-    max_ips: number;
-    max_snapshots: number;
-  }> | null,
-  defaults?: Partial<QuotaLimitsFormValue>
-): QuotaLimitsFormValue {
-  const base: QuotaLimitsFormValue = {
-    ...DEFAULT_QUOTA_FORM_VALUE,
-    ...defaults,
-  };
-
-  if (!source) {
-    return base;
-  }
-
-  return {
-    unlimitedVms: source.max_vms === -1,
-    maxVms: source.max_vms !== undefined && source.max_vms > 0 ? source.max_vms : base.maxVms,
-    unlimitedCpu: source.max_cpu_cores === -1,
-    maxCpu:
-      source.max_cpu_cores !== undefined && source.max_cpu_cores > 0
-        ? source.max_cpu_cores
-        : base.maxCpu,
-    unlimitedRam: source.max_ram_mb === -1,
-    maxRamGb:
-      source.max_ram_mb !== undefined && source.max_ram_mb > 0
-        ? Math.round(source.max_ram_mb / 1024)
-        : base.maxRamGb,
-    unlimitedStorage: source.max_storage_gb === -1,
-    maxStorageGb:
-      source.max_storage_gb !== undefined && source.max_storage_gb > 0
-        ? source.max_storage_gb
-        : base.maxStorageGb,
-    unlimitedIps: source.max_ips === -1,
-    maxIps: source.max_ips !== undefined && source.max_ips > 0 ? source.max_ips : base.maxIps,
-    unlimitedSnapshots: source.max_snapshots === -1,
-    maxSnapshots:
-      source.max_snapshots !== undefined && source.max_snapshots > 0
-        ? source.max_snapshots
-        : base.maxSnapshots,
-  };
-}
-
-export function quotaFormValueToPayload(val: QuotaLimitsFormValue): {
-  max_vms: number;
-  max_cpu_cores: number;
-  max_ram_mb: number;
-  max_storage_gb: number;
-  max_ips: number;
-  max_snapshots: number;
-} {
-  return {
-    max_vms: val.unlimitedVms ? -1 : val.maxVms,
-    max_cpu_cores: val.unlimitedCpu ? -1 : val.maxCpu,
-    max_ram_mb: val.unlimitedRam ? -1 : val.maxRamGb * 1024,
-    max_storage_gb: val.unlimitedStorage ? -1 : val.maxStorageGb,
-    max_ips: val.unlimitedIps ? -1 : val.maxIps,
-    max_snapshots: val.unlimitedSnapshots ? -1 : val.maxSnapshots,
-  };
-}
 
 export interface QuotaLimitsFormSectionProps {
   value: QuotaLimitsFormValue;
   onChange: (next: QuotaLimitsFormValue) => void;
   disabled?: boolean;
-  columns?: 2 | 3;
+  columns?: 2 | 3 | 4;
 }
 
 export function QuotaLimitsFormSection({
@@ -129,6 +46,7 @@ export function QuotaLimitsFormSection({
     unlimitedKey: keyof QuotaLimitsFormValue;
     maxKey: keyof QuotaLimitsFormValue;
     min: number;
+    zeroHint?: string;
   }> = [
     {
       label: t("instances"),
@@ -155,7 +73,21 @@ export function QuotaLimitsFormSection({
       min: 1,
     },
     {
-      label: columns === 3 ? "Max IPs" : "Max Public IPs",
+      label: t("storageVolumes"),
+      unlimitedKey: "unlimitedVolumes",
+      maxKey: "maxVolumes",
+      min: 0,
+      zeroHint: t("quotaZeroDisabledHint"),
+    },
+    {
+      label: `${t("volumeStorage")} (GB)`,
+      unlimitedKey: "unlimitedVolumeStorage",
+      maxKey: "maxVolumeStorageGb",
+      min: 0,
+      zeroHint: t("quotaZeroDisabledHint"),
+    },
+    {
+      label: columns >= 3 ? "Max IPs" : "Max Public IPs",
       unlimitedKey: "unlimitedIps",
       maxKey: "maxIps",
       min: 1,
@@ -169,63 +101,92 @@ export function QuotaLimitsFormSection({
   ];
 
   const gridClass =
-    columns === 3
+    columns === 4
+      ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+      : columns === 3
       ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"
       : "grid grid-cols-1 sm:grid-cols-2 gap-3.5";
 
-  return (
-    <div className={gridClass}>
-      {fields.map((field) => {
-        const isUnlimited = Boolean(value[field.unlimitedKey]);
-        const numVal = Number(value[field.maxKey]);
+  const showPartialVolumeWarning = !disabled && hasPartialVolumeQuota(value);
 
-        return (
-          <div
-            key={field.maxKey}
-            className={`p-3.5 rounded-xl bg-white dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 ${
-              disabled ? "opacity-75" : ""
-            }`}
-          >
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
-                {field.label}
-              </span>
-              <label
-                className={`flex items-center space-x-1 ${
-                  disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  disabled={disabled}
-                  checked={isUnlimited}
-                  onChange={(e) => updateField(field.unlimitedKey, e.target.checked)}
-                  className="rounded border-gray-300 text-blue-600 focus:ring-blue-500 disabled:opacity-50"
-                />
-                <span className="text-[10px] text-gray-500 dark:text-gray-400">
-                  {t("infinite")}
+  return (
+    <div className="space-y-3">
+      <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-blue-700 dark:text-blue-300 flex items-center space-x-2">
+        <Info className="w-4 h-4 flex-shrink-0" />
+        <span>{t("quotaGlobalScopeNotice")}</span>
+      </div>
+
+      <div className={gridClass}>
+        {fields.map((field) => {
+          const isUnlimited = Boolean(value[field.unlimitedKey]);
+          const numVal = Number(value[field.maxKey]);
+
+          return (
+            <div
+              key={field.maxKey}
+              className={`p-3 rounded-xl bg-white dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 flex flex-col justify-between ${
+                disabled ? "opacity-75" : ""
+              }`}
+            >
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                  {field.label}
                 </span>
-              </label>
-            </div>
-            {isUnlimited ? (
-              <div className="py-2 text-center text-xs font-semibold text-blue-600 dark:text-blue-400">
-                ∞ {t("unlimited")}
+                <label
+                  className={`flex items-center space-x-1 ${
+                    disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={disabled}
+                    checked={isUnlimited}
+                    onChange={(e) => updateField(field.unlimitedKey, e.target.checked)}
+                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500 disabled:opacity-50"
+                  />
+                  <span className="text-[10px] text-gray-500 dark:text-gray-400">
+                    {t("infinite")}
+                  </span>
+                </label>
               </div>
-            ) : (
-              <input
-                type="number"
-                min={field.min}
-                disabled={disabled}
-                value={numVal}
-                onChange={(e) =>
-                  updateField(field.maxKey, parseInt(e.target.value, 10) || field.min)
-                }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs text-gray-900 dark:text-white disabled:opacity-60 disabled:cursor-not-allowed"
-              />
-            )}
-          </div>
-        );
-      })}
+              {isUnlimited ? (
+                <div className="py-2 text-center text-xs font-semibold text-blue-600 dark:text-blue-400">
+                  ∞ {t("unlimited")}
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="number"
+                    min={field.min}
+                    disabled={disabled}
+                    value={numVal}
+                    onChange={(e) => {
+                      const parsed = parseInt(e.target.value, 10);
+                      updateField(
+                        field.maxKey,
+                        Number.isNaN(parsed) ? field.min : Math.max(field.min, parsed)
+                      );
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs text-gray-900 dark:text-white disabled:opacity-60 disabled:cursor-not-allowed"
+                  />
+                  {field.zeroHint && numVal === 0 && (
+                    <p className="mt-1 text-[10px] text-gray-400 dark:text-gray-500">
+                      {field.zeroHint}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {showPartialVolumeWarning && (
+        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400 flex items-center space-x-2">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+          <span>{t("volumeQuotaPartialWarning")}</span>
+        </div>
+      )}
     </div>
   );
 }

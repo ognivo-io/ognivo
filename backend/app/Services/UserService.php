@@ -176,6 +176,8 @@ final class UserService
                     'max_cpu_cores' => $targetGroup->max_cpu_cores,
                     'max_ram_mb' => $targetGroup->max_ram_mb,
                     'max_storage_gb' => $targetGroup->max_storage_gb,
+                    'max_volumes' => $targetGroup->max_volumes,
+                    'max_volume_storage_gb' => $targetGroup->max_volume_storage_gb,
                     'max_ips' => $targetGroup->max_ips,
                     'max_snapshots' => $targetGroup->max_snapshots ?? 3,
                 ]);
@@ -190,6 +192,8 @@ final class UserService
                     'max_cpu_cores' => $customQuota['max_cpu_cores'] ?? $defaultQuota['max_cpu_cores'],
                     'max_ram_mb' => $customQuota['max_ram_mb'] ?? $defaultQuota['max_ram_mb'],
                     'max_storage_gb' => $customQuota['max_storage_gb'] ?? $defaultQuota['max_storage_gb'],
+                    'max_volumes' => $customQuota['max_volumes'] ?? $defaultQuota['max_volumes'],
+                    'max_volume_storage_gb' => $customQuota['max_volume_storage_gb'] ?? $defaultQuota['max_volume_storage_gb'],
                     'max_ips' => $customQuota['max_ips'] ?? $defaultQuota['max_ips'],
                     'max_snapshots' => $customQuota['max_snapshots'] ?? $defaultQuota['max_snapshots'],
                 ]);
@@ -325,6 +329,8 @@ final class UserService
                         'max_cpu_cores' => $targetGroup->max_cpu_cores,
                         'max_ram_mb' => $targetGroup->max_ram_mb,
                         'max_storage_gb' => $targetGroup->max_storage_gb,
+                        'max_volumes' => $targetGroup->max_volumes,
+                        'max_volume_storage_gb' => $targetGroup->max_volume_storage_gb,
                         'max_ips' => $targetGroup->max_ips,
                         'max_snapshots' => $targetGroup->max_snapshots ?? 3,
                     ]
@@ -340,6 +346,8 @@ final class UserService
                     'max_cpu_cores' => $customQuota['max_cpu_cores'] ?? ($userQuota !== null ? $userQuota->max_cpu_cores : $defaultQuota['max_cpu_cores']),
                     'max_ram_mb' => $customQuota['max_ram_mb'] ?? ($userQuota !== null ? $userQuota->max_ram_mb : $defaultQuota['max_ram_mb']),
                     'max_storage_gb' => $customQuota['max_storage_gb'] ?? ($userQuota !== null ? $userQuota->max_storage_gb : $defaultQuota['max_storage_gb']),
+                    'max_volumes' => $customQuota['max_volumes'] ?? ($userQuota !== null ? $userQuota->max_volumes : $defaultQuota['max_volumes']),
+                    'max_volume_storage_gb' => $customQuota['max_volume_storage_gb'] ?? ($userQuota !== null ? $userQuota->max_volume_storage_gb : $defaultQuota['max_volume_storage_gb']),
                     'max_ips' => $customQuota['max_ips'] ?? ($userQuota !== null ? $userQuota->max_ips : $defaultQuota['max_ips']),
                     'max_snapshots' => $customQuota['max_snapshots'] ?? ($userQuota !== null && $userQuota->max_snapshots !== null ? $userQuota->max_snapshots : $defaultQuota['max_snapshots']),
                 ];
@@ -589,6 +597,8 @@ final class UserService
                     'max_cpu_cores' => $group->max_cpu_cores,
                     'max_ram_mb' => $group->max_ram_mb,
                     'max_storage_gb' => $group->max_storage_gb,
+                    'max_volumes' => $group->max_volumes,
+                    'max_volume_storage_gb' => $group->max_volume_storage_gb,
                     'max_ips' => $group->max_ips,
                     'max_snapshots' => $group->max_snapshots ?? 3,
                 ]

@@ -223,13 +223,23 @@ export interface StorageVolumeAttachment {
 export interface StorageVolume {
   id: number;
   user_id: number;
+  user_email?: string;
   host_id: number;
   host_name?: string;
   host_driver?: string;
+  host_storage_pool_id?: number;
+  storage_pool?: {
+    id: number;
+    name: string;
+    driver: string;
+  } | null;
   label: string;
+  incus_name?: string;
+  incus_project?: string;
   content_type: "block" | "filesystem";
   size_gb: number;
   status: "creating" | "available" | "resizing" | "deleting" | "failed";
+  resources_held?: boolean;
   error?: string | null;
   attachment: StorageVolumeAttachment | null;
   created_at?: string | null;
@@ -248,6 +258,8 @@ export interface QuotaResponse {
     cpu_cores: number;
     ram_mb: number;
     disk_gb: number;
+    volumes?: number;
+    volume_storage_gb?: number;
     snapshots?: number;
     ips?: number;
   };
@@ -256,6 +268,8 @@ export interface QuotaResponse {
     cpu_cores: number;
     ram_mb: number;
     disk_gb: number;
+    volumes?: number;
+    volume_storage_gb?: number;
     snapshots?: number;
     ips?: number;
   };

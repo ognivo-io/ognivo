@@ -6,6 +6,7 @@ import { api, AdminUserItem, QuotaGroup } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 import { formatPlanRam } from "@/components/plans/VpsPlanCard";
+import { isVolumeQuotaEnabled } from "./quotaLimitsForm";
 
 interface AssignQuotaGroupModalProps {
   user: AdminUserItem;
@@ -82,7 +83,7 @@ export function AssignQuotaGroupModal({
                 {t("assignQuotaGroup")}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Change resource tier and synchronization plan for this tenant
+                Change the quota group assigned to this tenant
               </p>
             </div>
           </div>
@@ -165,7 +166,7 @@ export function AssignQuotaGroupModal({
                       </p>
                     )}
 
-                    <div className="pl-6 text-[11px] text-gray-600 dark:text-gray-300 flex items-center space-x-2 font-mono">
+                    <div className="pl-6 text-[11px] text-gray-600 dark:text-gray-300 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono">
                       <span>{formatQuota(g.max_vms)} VMs</span>
                       <span className="text-gray-300 dark:text-gray-700">•</span>
                       <span>{formatQuota(g.max_cpu_cores)} vCPU</span>
@@ -173,6 +174,16 @@ export function AssignQuotaGroupModal({
                       <span>{g.max_ram_mb === -1 ? "∞" : formatPlanRam(g.max_ram_mb)} RAM</span>
                       <span className="text-gray-300 dark:text-gray-700">•</span>
                       <span>{formatQuota(g.max_storage_gb, "GB")} Disk</span>
+                      <span className="text-gray-300 dark:text-gray-700">•</span>
+                      {isVolumeQuotaEnabled(g) ? (
+                        <span>
+                          {formatQuota(g.max_volumes ?? 0)} Vols ({formatQuota(g.max_volume_storage_gb ?? 0, "GB")})
+                        </span>
+                      ) : (
+                        <span className="text-gray-400 dark:text-gray-500">
+                          Vols: {t("quotaDisabled")}
+                        </span>
+                      )}
                       <span className="text-gray-300 dark:text-gray-700">•</span>
                       <span>{formatQuota(g.max_ips)} IPs</span>
                       <span className="text-gray-300 dark:text-gray-700">•</span>
@@ -187,7 +198,7 @@ export function AssignQuotaGroupModal({
           <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-800/80 text-[11px] text-gray-500 dark:text-gray-400 flex items-start space-x-2">
             <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-blue-500" />
             <span>
-              Assigning this group will update this user&apos;s active quotas to match the plan, and any future changes made to this group will keep them in sync.
+              Assigning this group will update this user&apos;s active quotas to match the group, and any future changes made to this group will keep them in sync.
             </span>
           </div>
 

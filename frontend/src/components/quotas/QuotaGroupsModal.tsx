@@ -211,7 +211,7 @@ export function QuotaGroupsModal({
                     </div>
 
                     {/* Limits table/badges */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-4 pt-4 border-t border-gray-200 dark:border-gray-800/80 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4 pt-4 border-t border-gray-200 dark:border-gray-800/80 text-xs">
                       <div className="p-2 rounded-xl bg-white dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/60">
                         <span className="text-[10px] text-gray-400 uppercase tracking-wider block font-semibold">
                           {t("instances")}
@@ -246,6 +246,36 @@ export function QuotaGroupsModal({
                         <span className="font-mono font-bold text-gray-900 dark:text-white">
                           {formatQuotaLimit(group.max_storage_gb, "GB")}
                         </span>
+                      </div>
+
+                      <div className="p-2 rounded-xl bg-white dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/60">
+                        <span className="text-[10px] text-gray-400 uppercase tracking-wider block font-semibold">
+                          {t("storageVolumes")}
+                        </span>
+                        {(group.max_volumes ?? 0) === 0 ? (
+                          <span className="text-[11px] font-medium text-gray-400 dark:text-gray-500">
+                            {t("quotaDisabled")}
+                          </span>
+                        ) : (
+                          <span className="font-mono font-bold text-gray-900 dark:text-white">
+                            {formatQuotaLimit(group.max_volumes ?? 0)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-2 rounded-xl bg-white dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/60">
+                        <span className="text-[10px] text-gray-400 uppercase tracking-wider block font-semibold">
+                          {t("volumeStorage")}
+                        </span>
+                        {(group.max_volume_storage_gb ?? 0) === 0 ? (
+                          <span className="text-[11px] font-medium text-gray-400 dark:text-gray-500">
+                            {t("quotaDisabled")}
+                          </span>
+                        ) : (
+                          <span className="font-mono font-bold text-gray-900 dark:text-white">
+                            {formatQuotaLimit(group.max_volume_storage_gb ?? 0, "GB")}
+                          </span>
+                        )}
                       </div>
 
                       <div className="p-2 rounded-xl bg-white dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/60">
