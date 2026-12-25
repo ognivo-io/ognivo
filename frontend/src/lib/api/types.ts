@@ -83,6 +83,8 @@ export interface HostResourcesResponse {
 
 export interface HostResourceCapacityMetrics {
   total: number;
+  reserved?: number;
+  usable?: number;
   committed: number;
   free: number;
   overcommit?: number;

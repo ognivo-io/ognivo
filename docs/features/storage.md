@@ -13,9 +13,9 @@ Ognivo automatically discovers storage pools from each connected Incus (or exper
 ## Discovery & Review Workflow
 
 1. **Initial onboarding:** Only the default root-capable candidate (`default` if present and root-capable, otherwise the first root-capable pool sorted alphabetically) starts `is_active = true`, `is_default = true`, and `needs_review = false`. Every other pool discovered on that node starts `is_active = false` and `needs_review = true`.
-2. **Subsequent syncs:** Executed hourly by `php artisan hosts:sync-resources` and on demand via **Sync Pools** (`POST /api/v1/admin/hosts/{host}/sync-resources`). Newly discovered pools start `is_active = false, needs_review = true`, and `is_default` is never moved automatically. Existing policy columns are preserved.
+2. **Subsequent syncs:** Executed hourly by `php artisan hosts:sync-resources` and on demand via **Sync Pools** (`POST /api/v1/admin/hosts/{host}/sync-resources`). Syncs always refresh storage pools and `server_version` even on nodes with `manual` CPU/RAM capacity (manual CPU/RAM caps are preserved unless `reset_manual_capacity=true` is explicitly passed). Newly discovered pools start `is_active = false, needs_review = true`, and `is_default` is never moved automatically. Existing policy columns are preserved.
 3. **Failure safety:** A pool is marked `missing` only after a verified successful `GET /1.0/storage-pools?recursion=1` response omits it. Unreachable or malformed responses never mark existing pools missing.
-4. **Admin notifications:** Pending pools surface via an amber sidebar badge on **Compute Nodes** (`/nodes`, computed client-side from `hosts[].pending_storage_pools_count`), a `+N new pool(s)` chip on `NodesTable`, the Sync toast count, and the `host.storage_pool.discovered` audit event. Admins enable or dismiss pending pools inside the node's Storage Pools drawer via the single `PATCH` endpoint.
+4. **Admin notifications & review UI:** Pending pools surface via an amber sidebar badge on **Compute Nodes** (`/nodes`, computed client-side from `hosts[].pending_storage_pools_count`), an amber counter badge directly on the node's **Storage Pools** row action icon, the Sync toast count, and the `host.storage_pool.discovered` audit event. Both the Storage Pools drawer and Step 3 of the Compute Node onboarding wizard render reusable pool cards with visual usage bars, inline 1-click role/keep-inactive actions for `needs_review` pools, copyable ZFS `use_refquota` commands, and an edit modal with collapsible advanced capacity limits.
 
 ## Pool Roles (`usage`) & Invariants
 
@@ -61,7 +61,7 @@ Ognivo automatically discovers storage pools from each connected Incus (or exper
 2. Remove `PROVISION_STORAGE_POOL` from `.env` (no longer read).
 3. Run `php artisan migrate --force` (creates `host_storage_pools`, backfills one `default` pool per host migrating `disk_overcommit`/manual cap, adds `virtual_machines.host_storage_pool_id` as `nullable` with `nullOnDelete` matching `host_id` so historical deleted VMs do not block host deletion, backfills existing VMs to each host's `default` pool, and drops `hosts.total_storage_gb` and `hosts.disk_overcommit`).
 4. Run `php artisan hosts:sync-resources` to discover real pools, drivers, `server_version`, and capacities.
-5. Open `/nodes` and click the `+N new pool(s)` chip on any node to enable or dismiss newly discovered non-default pools.
+5. Open `/nodes` and click the badged **Storage Pools** action icon on any node to enable or dismiss newly discovered non-default pools.
 6. Run `php artisan vm:reconcile` and inspect `/admin/drift` for any `pool_mismatch` entries.
 
 ## Custom Storage Volumes

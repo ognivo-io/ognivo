@@ -1,10 +1,16 @@
-import { type RowActionSeverity, type RowActionTone } from "./types";
+import { type RowActionBadgeTone, type RowActionSeverity, type RowActionTone } from "./types";
+
+export const ACTION_BADGE_TONES: Record<RowActionBadgeTone, string> = {
+  amber: "bg-amber-500 text-white",
+  red: "bg-red-500 text-white",
+  blue: "bg-blue-500 text-white",
+};
 
 export const INLINE_BUTTON_BASE =
-  "p-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 transition inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40";
+  "relative p-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 transition inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40";
 
 export const INLINE_BUTTON_DISABLED =
-  "p-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 transition inline-flex items-center justify-center opacity-40 cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40";
+  "relative p-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 transition inline-flex items-center justify-center opacity-40 cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40";
 
 export const INLINE_TONE_HOVER: Record<RowActionTone, string> = {
   neutral:

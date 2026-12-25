@@ -80,6 +80,8 @@ export interface IpPoolFormFieldsProps {
   beforeGatewaySlot?: React.ReactNode;
   /** Optional slot rendered after the toggles (e.g. submit/cancel footer). */
   afterFieldsSlot?: React.ReactNode;
+  /** Enables a balanced 2-column layout on lg+ viewports (1 column on mobile). */
+  twoColumnLayout?: boolean;
 }
 
 /**
@@ -122,6 +124,7 @@ export function IpPoolFormFields({
   children,
   beforeGatewaySlot,
   afterFieldsSlot,
+  twoColumnLayout = false,
 }: IpPoolFormFieldsProps) {
   const { t } = useI18n();
 
@@ -177,7 +180,16 @@ export function IpPoolFormFields({
     ? renderToggleCard(active, (val) => onActiveChange?.(val), t("poolEnabledActive"))
     : null;
 
-  return (
+  const renderSectionHeader = (title: string, hint: string) => (
+    <div>
+      <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300">
+        {title}
+      </h3>
+      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">{hint}</p>
+    </div>
+  );
+
+  const networkSection = (
     <>
       {children}
 
@@ -218,141 +230,218 @@ export function IpPoolFormFields({
           )}
         </div>
       </div>
+    </>
+  );
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-            {t("firstUsableIp")}
-          </label>
-          <input
-            type="text"
-            value={firstUsable}
-            onChange={(e) => onFirstUsableChange(e.target.value)}
-            placeholder={firstUsablePlaceholder}
-            className={`w-full ${usablePaddingClass} rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
-              firstUsableError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
-            } text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50 font-mono`}
-          />
-          {firstUsableError && (
-            <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{firstUsableError}</p>
-          )}
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-            {t("lastUsableIp")}
-          </label>
-          <input
-            type="text"
-            value={lastUsable}
-            onChange={(e) => onLastUsableChange(e.target.value)}
-            placeholder={lastUsablePlaceholder}
-            className={`w-full ${usablePaddingClass} rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
-              lastUsableError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
-            } text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50 font-mono`}
-          />
-          {lastUsableError && (
-            <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{lastUsableError}</p>
-          )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-            {t("dnsServersLabel")}
-          </label>
-          <input
-            type="text"
-            value={dnsServers}
-            onChange={(e) => onDnsServersChange(e.target.value)}
-            placeholder={dnsPlaceholder}
-            className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
-              dnsServersError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
-            } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}
-          />
-          {dnsServersError && (
-            <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{dnsServersError}</p>
-          )}
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-            {t("cooldownQuarantineSeconds")}
-          </label>
-          <input
-            type="number"
-            min={60}
-            max={86400}
-            value={cooldownSeconds}
-            onChange={(e) => onCooldownSecondsChange(Number(e.target.value))}
-            placeholder={cooldownPlaceholder}
-            className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
-              cooldownError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
-            } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}
-          />
-          {cooldownError && (
-            <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{cooldownError}</p>
-          )}
-        </div>
+  const usableRangeFields = (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div>
+        <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+          {t("firstUsableIp")}
+        </label>
+        <input
+          type="text"
+          value={firstUsable}
+          onChange={(e) => onFirstUsableChange(e.target.value)}
+          placeholder={firstUsablePlaceholder}
+          className={`w-full ${usablePaddingClass} rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
+            firstUsableError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
+          } text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50 font-mono`}
+        />
+        {firstUsableError && (
+          <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{firstUsableError}</p>
+        )}
       </div>
 
       <div>
         <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-          {t("excludedReservedIps")}
+          {t("lastUsableIp")}
         </label>
-        {gateway.trim() && (
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-              <span className="font-semibold">{t("gatewayReservedBadgeLabel")}:</span>
-              <span className="font-mono">{gateway.trim()}</span>
-            </span>
-            <span className="text-[11px] text-gray-400">{t("gatewayReservedDesc")}</span>
+        <input
+          type="text"
+          value={lastUsable}
+          onChange={(e) => onLastUsableChange(e.target.value)}
+          placeholder={lastUsablePlaceholder}
+          className={`w-full ${usablePaddingClass} rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
+            lastUsableError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
+          } text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50 font-mono`}
+        />
+        {lastUsableError && (
+          <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{lastUsableError}</p>
+        )}
+      </div>
+    </div>
+  );
+
+  const dnsCooldownFields = (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div>
+        <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+          {t("dnsServersLabel")}
+        </label>
+        <input
+          type="text"
+          value={dnsServers}
+          onChange={(e) => onDnsServersChange(e.target.value)}
+          placeholder={dnsPlaceholder}
+          className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
+            dnsServersError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
+          } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}
+        />
+        {dnsServersError && (
+          <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{dnsServersError}</p>
+        )}
+      </div>
+
+      <div>
+        <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+          {t("cooldownQuarantineSeconds")}
+        </label>
+        <input
+          type="number"
+          min={60}
+          max={86400}
+          value={cooldownSeconds}
+          onChange={(e) => onCooldownSecondsChange(Number(e.target.value))}
+          placeholder={cooldownPlaceholder}
+          className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
+            cooldownError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
+          } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}
+        />
+        {cooldownError && (
+          <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{cooldownError}</p>
+        )}
+      </div>
+    </div>
+  );
+
+  const excludedIpsField = (
+    <div>
+      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+        {t("excludedReservedIps")}
+      </label>
+      {gateway.trim() && (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+            <span className="font-semibold">{t("gatewayReservedBadgeLabel")}:</span>
+            <span className="font-mono">{gateway.trim()}</span>
+          </span>
+          <span className="text-[11px] text-gray-400">{t("gatewayReservedDesc")}</span>
+        </div>
+      )}
+      <input
+        type="text"
+        value={excludedIps}
+        onChange={(e) => onExcludedIpsChange(e.target.value)}
+        placeholder={excludedPlaceholder}
+        className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
+          excludedIpsError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
+        } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}
+      />
+      {excludedIpsError ? (
+        <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{excludedIpsError}</p>
+      ) : (
+        <span className="text-[11px] text-gray-400 mt-1 block">{t("excludedIpsHint")}</span>
+      )}
+    </div>
+  );
+
+  const descriptionField = (
+    <div>
+      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+        {t("description")}
+      </label>
+      <input
+        type="text"
+        value={description}
+        onChange={(e) => onDescriptionChange(e.target.value)}
+        placeholder={showDescriptionPlaceholder ? t("poolDescriptionPlaceholder") : undefined}
+        className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
+          descriptionError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
+        } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}
+      />
+      {descriptionError && (
+        <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{descriptionError}</p>
+      )}
+    </div>
+  );
+
+  const toggleGroup =
+    showPublicToggle && showActiveToggle ? (
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {publicToggle}
+        {activeToggle}
+      </div>
+    ) : (
+      <>
+        {publicToggle}
+        {activeToggle}
+      </>
+    );
+
+  const compactToggles = (
+    <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1">
+      {showPublicToggle && (
+        <label className="flex items-center space-x-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isPublic}
+            onChange={(e) => onIsPublicChange(e.target.checked)}
+            className="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+          />
+          <span className="text-xs font-medium text-gray-800 dark:text-gray-200">
+            {t("isPublic")}
+          </span>
+        </label>
+      )}
+      {showActiveToggle && (
+        <label className="flex items-center space-x-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={active}
+            onChange={(e) => onActiveChange?.(e.target.checked)}
+            className="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+          />
+          <span className="text-xs font-medium text-gray-800 dark:text-gray-200">
+            {t("poolEnabledActive")}
+          </span>
+        </label>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      {twoColumnLayout ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          <section className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700/60 space-y-3.5">
+            {renderSectionHeader(t("ipPoolSectionNetwork"), t("ipPoolSectionNetworkHint"))}
+            {networkSection}
+          </section>
+
+          <div className="space-y-4">
+            <section className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700/60 space-y-3.5">
+              {renderSectionHeader(t("ipPoolSectionRange"), t("ipPoolSectionRangeHint"))}
+              {usableRangeFields}
+              {excludedIpsField}
+            </section>
+
+            <section className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700/60 space-y-3.5">
+              {renderSectionHeader(t("ipPoolSectionDefaults"), t("ipPoolSectionDefaultsHint"))}
+              {dnsCooldownFields}
+              {descriptionField}
+              {compactToggles}
+            </section>
           </div>
-        )}
-        <input
-          type="text"
-          value={excludedIps}
-          onChange={(e) => onExcludedIpsChange(e.target.value)}
-          placeholder={excludedPlaceholder}
-          className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
-            excludedIpsError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
-          } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}
-        />
-        {excludedIpsError ? (
-          <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{excludedIpsError}</p>
-        ) : (
-          <span className="text-[11px] text-gray-400 mt-1 block">{t("excludedIpsHint")}</span>
-        )}
-      </div>
-
-      <div>
-        <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-          {t("description")}
-        </label>
-        <input
-          type="text"
-          value={description}
-          onChange={(e) => onDescriptionChange(e.target.value)}
-          placeholder={showDescriptionPlaceholder ? t("poolDescriptionPlaceholder") : undefined}
-          className={`w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border ${
-            descriptionError ? "border-red-500 dark:border-red-500/70" : "border-gray-200 dark:border-gray-700"
-          } text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50`}
-        />
-        {descriptionError && (
-          <p className="text-[11px] text-red-500 dark:text-red-400 mt-1">{descriptionError}</p>
-        )}
-      </div>
-
-      {showPublicToggle && showActiveToggle ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {publicToggle}
-          {activeToggle}
         </div>
       ) : (
         <>
-          {publicToggle}
-          {activeToggle}
+          {networkSection}
+          {usableRangeFields}
+          {dnsCooldownFields}
+          {excludedIpsField}
+          {descriptionField}
+          {toggleGroup}
         </>
       )}
 

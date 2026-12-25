@@ -197,20 +197,21 @@ export function EditHostModal({ host, onClose, onSuccess }: EditHostModalProps) 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div className="relative w-full max-w-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden transition-colors">
-        <div className="flex items-center justify-between px-6 sm:px-8 pt-6 sm:pt-8 pb-4 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
+      <div className="relative w-full max-w-5xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden transition-colors">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
           <div className="flex items-center space-x-3">
-            <div className="p-2.5 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-              <Server className="w-6 h-6" />
+            <div className="p-2 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+              <Server className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-gray-900 dark:text-white tracking-tight">
+              <h2 className="text-lg font-bold text-gray-900 dark:text-white tracking-tight">
                 {t("editNode")}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400">{t("nodesSubtitle")}</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
           >
@@ -218,9 +219,10 @@ export function EditHostModal({ host, onClose, onSuccess }: EditHostModalProps) 
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 pb-6 sm:pb-8 pt-6">
+        <form method="post" onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-3.5">
           {host.needs_retrust && (
-          <div className="mb-4 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs flex items-start space-x-2.5">
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs flex items-start space-x-2.5">
             <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div>
               <span className="font-bold">Re-trust Required:</span> A new panel certificate was rotated. Please add the new public certificate on this host or provide a new trust token.
@@ -229,12 +231,13 @@ export function EditHostModal({ host, onClose, onSuccess }: EditHostModalProps) 
         )}
 
         {error && (
-          <div className="mb-4 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
+          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
             {error}
           </div>
         )}
 
-        <form method="post" onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7 space-y-3.5">
           <HostConnectionFields
             name={name}
             onNameChange={setName}
@@ -281,6 +284,15 @@ export function EditHostModal({ host, onClose, onSuccess }: EditHostModalProps) 
           </HostConnectionFields>
 
           <HostCapacityFields
+            section="capacity"
+            values={capacity}
+            onChange={(patch) => setCapacity((prev) => ({ ...prev, ...patch }))}
+          />
+            </div>
+
+            <div className="lg:col-span-5 space-y-3.5">
+          <HostCapacityFields
+            section="overcommit"
             values={capacity}
             onChange={(patch) => setCapacity((prev) => ({ ...prev, ...patch }))}
           />
@@ -310,8 +322,11 @@ export function EditHostModal({ host, onClose, onSuccess }: EditHostModalProps) 
               <span className="text-xs font-medium text-gray-800 dark:text-gray-200">{t("activeNode")}</span>
             </label>
           </div>
+            </div>
+          </div>
+          </div>
 
-          <div className="flex items-center justify-end space-x-3 pt-4 border-t border-gray-100 dark:border-gray-800">
+          <div className="flex-shrink-0 flex items-center justify-end space-x-3 px-6 py-3.5 border-t border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900">
             <button
               type="button"
               onClick={onClose}
@@ -330,7 +345,6 @@ export function EditHostModal({ host, onClose, onSuccess }: EditHostModalProps) 
             </button>
           </div>
         </form>
-        </div>
 
         {detachPreview !== null && pendingUpdatePayload !== null && (
           <ConfirmModal

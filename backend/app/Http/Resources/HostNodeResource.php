@@ -61,6 +61,12 @@ final class HostNodeResource extends JsonResource
 
         /** @var mixed $precomputedDiskAggregate */
         $precomputedDiskAggregate = $host->getAttribute('precomputed_disk_aggregate');
+        $reserves = $guard->getHostReserves();
+        $reservedCpu = $isLightweight ? 0 : $reserves['cpu'];
+        $reservedRam = $isLightweight ? 0 : $reserves['ram'];
+        $usableCpu = $isLightweight ? 0 : max(0, (int) $host->total_cpu_cores - $reservedCpu);
+        $usableRam = $isLightweight ? 0 : max(0, (int) $host->total_ram_mb - $reservedRam);
+
         if (is_array($precomputedDiskAggregate) && isset($precomputedDiskAggregate['total_gb'], $precomputedDiskAggregate['used_gb'], $precomputedDiskAggregate['committed_gb'], $precomputedDiskAggregate['max_allocatable_gb'], $precomputedDiskAggregate['free_gb'])) {
             $diskAggregate = [
                 'total_gb' => Cast::int($precomputedDiskAggregate['total_gb']),
@@ -71,18 +77,17 @@ final class HostNodeResource extends JsonResource
             ];
             $cpuOvercommit = Cast::float($host->cpu_overcommit, 1.0);
             $ramOvercommit = Cast::float($host->ram_overcommit, 1.0);
-            $reserves = $guard->getHostReserves();
             $max = [
-                'cpu' => max(0.0, ((float) $host->total_cpu_cores * $cpuOvercommit) - (float) $reserves['cpu']),
-                'ram' => max(0.0, ((float) $host->total_ram_mb * $ramOvercommit) - (float) $reserves['ram']),
+                'cpu' => max(0.0, ((float) $host->total_cpu_cores * $cpuOvercommit) - (float) $reservedCpu),
+                'ram' => max(0.0, ((float) $host->total_ram_mb * $ramOvercommit) - (float) $reservedRam),
                 'disk' => (float) $diskAggregate['max_allocatable_gb'],
             ];
             $hasKnown = ! $host->capacity_source->isUnknown()
                 && $host->total_cpu_cores > 0
                 && $host->total_ram_mb > 0
                 && (bool) $host->getAttribute('precomputed_has_active_root_pool');
-            $physCpu = $hasKnown ? max(0, (int) $host->total_cpu_cores - $reserves['cpu']) : 0;
-            $physRam = $hasKnown ? max(0, (int) $host->total_ram_mb - $reserves['ram']) : 0;
+            $physCpu = $hasKnown ? $usableCpu : 0;
+            $physRam = $hasKnown ? $usableRam : 0;
             $maxInstance = [
                 'cpu' => $hasKnown ? min($physCpu, max(0, (int) floor($max['cpu'] - (float) $committed['cpu']))) : 0,
                 'ram' => $hasKnown ? min($physRam, max(0, (int) floor($max['ram'] - (float) $committed['ram']))) : 0,
@@ -176,6 +181,8 @@ final class HostNodeResource extends JsonResource
                 'synced_at' => $host->capacity_synced_at?->toISOString(),
                 'cpu' => [
                     'total' => $host->total_cpu_cores,
+                    'reserved' => $reservedCpu,
+                    'usable' => $usableCpu,
                     'committed' => $committed['cpu'],
                     'free' => $freeCpu,
                     'overcommit' => $cpuOvercommit,
@@ -183,6 +190,8 @@ final class HostNodeResource extends JsonResource
                 ],
                 'ram' => [
                     'total' => $host->total_ram_mb,
+                    'reserved' => $reservedRam,
+                    'usable' => $usableRam,
                     'committed' => $committed['ram'],
                     'free' => $freeRam,
                     'overcommit' => $ramOvercommit,

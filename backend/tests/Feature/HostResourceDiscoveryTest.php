@@ -168,6 +168,7 @@ final class HostResourceDiscoveryTest extends TestCase
         $this->assertSame(128, $host->total_cpu_cores);
         $this->assertSame(524288, $host->total_ram_mb);
         $this->assertSame(CapacitySource::Manual, $host->capacity_source);
+        $this->assertSame(2, $host->storagePools()->count());
     }
 
     public function test_manual_edit_flips_capacity_source_to_manual(): void
@@ -251,5 +252,65 @@ final class HostResourceDiscoveryTest extends TestCase
 
         $host->refresh();
         $this->assertSame(CapacitySource::Discovered, $host->capacity_source);
+    }
+
+    public function test_api_sync_resources_preserves_manual_compute_capacity_while_syncing_storage_pools(): void
+    {
+        $fakeDriver = new FakeHypervisorDriver;
+        HypervisorManager::fake($fakeDriver);
+
+        $host = Host::create([
+            'name' => 'api-manual-sync-host',
+            'endpoint_url' => 'https://10.99.99.6:8443',
+            'driver' => 'fake',
+            'total_cpu_cores' => 12,
+            'total_ram_mb' => 16384,
+            'capacity_source' => 'manual',
+            'is_active' => true,
+        ]);
+
+        $response = $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/v1/admin/hosts/{$host->id}/sync-resources");
+
+        $response->assertOk()
+            ->assertJsonPath('host.capacity.source', 'manual')
+            ->assertJsonPath('host.total_cpu_cores', 12)
+            ->assertJsonPath('host.total_ram_mb', 16384)
+            ->assertJsonPath('newly_discovered_pools_count', 2);
+
+        $host->refresh();
+        $this->assertSame(CapacitySource::Manual, $host->capacity_source);
+        $this->assertSame(12, $host->total_cpu_cores);
+        $this->assertSame(16384, $host->total_ram_mb);
+        $this->assertSame(2, $host->storagePools()->count());
+    }
+
+    public function test_host_node_resource_exposes_reserved_and_usable_cpu_and_ram(): void
+    {
+        config([
+            'provisioning.host_cpu_reserve_cores' => 2,
+            'provisioning.host_ram_reserve_mb' => 4096,
+        ]);
+
+        $host = Host::create([
+            'name' => 'reserved-host',
+            'endpoint_url' => 'https://10.99.99.7:8443',
+            'driver' => 'fake',
+            'total_cpu_cores' => 8,
+            'total_ram_mb' => 16384,
+            'capacity_source' => 'discovered',
+            'is_active' => true,
+        ]);
+
+        $response = $this->actingAs($this->admin, 'sanctum')
+            ->getJson('/api/v1/admin/hosts?search=reserved-host');
+
+        $response->assertOk()
+            ->assertJsonPath('data.0.capacity.cpu.total', 8)
+            ->assertJsonPath('data.0.capacity.cpu.reserved', 2)
+            ->assertJsonPath('data.0.capacity.cpu.usable', 6)
+            ->assertJsonPath('data.0.capacity.ram.total', 16384)
+            ->assertJsonPath('data.0.capacity.ram.reserved', 4096)
+            ->assertJsonPath('data.0.capacity.ram.usable', 12288);
     }
 }

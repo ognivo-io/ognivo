@@ -415,6 +415,10 @@ export function DashboardModals(props: DashboardModalsProps) {
             loadStaticData?.();
             loadData();
           }}
+          onHostChanged={() => {
+            loadStaticData?.();
+            loadData();
+          }}
         />
       )}
 

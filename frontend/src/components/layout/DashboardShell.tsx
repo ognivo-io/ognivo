@@ -203,7 +203,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           />
         </div>
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-8">
+        <main className="flex-1 w-full px-3 sm:px-4 lg:px-5 py-5 sm:py-6 space-y-6">
           {/* Dynamic Resource Quotas / Cluster Overview Section */}
           {(isAdmin
             ? activeTab === "vms"

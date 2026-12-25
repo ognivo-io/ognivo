@@ -241,6 +241,25 @@ export function NodesTable({
                 const committedCpu = host.capacity?.cpu?.committed ?? 0;
                 const committedRamMb = host.capacity?.ram?.committed ?? 0;
                 const committedDisk = host.capacity?.disk?.committed ?? 0;
+                const usableCpu = host.capacity?.cpu?.usable ?? host.total_cpu_cores;
+                const reservedCpu = host.capacity?.cpu?.reserved ?? 0;
+                const usableRamMb = host.capacity?.ram?.usable ?? host.total_ram_mb;
+                const reservedRamMb = host.capacity?.ram?.reserved ?? 0;
+                const pendingPoolsCount = host.pending_storage_pools_count ?? 0;
+                const cpuTooltip =
+                  reservedCpu > 0
+                    ? `${t("nodeTotalVcpusHint")} (${t("nodeReserveTooltip", {
+                        total: host.total_cpu_cores,
+                        reserved: reservedCpu,
+                      })})`
+                    : t("nodeTotalVcpusHint");
+                const ramTooltip =
+                  reservedRamMb > 0
+                    ? t("nodeReserveTooltip", {
+                        total: formatPlanRam(host.total_ram_mb),
+                        reserved: formatPlanRam(reservedRamMb),
+                      })
+                    : undefined;
 
                 const actions: RowAction[] = [
                   {
@@ -256,9 +275,14 @@ export function NodesTable({
                         {
                           id: "storage-pools",
                           icon: HardDrive,
-                          label: t("storage.pools.manage"),
+                          label:
+                            pendingPoolsCount > 0
+                              ? `${t("storage.pools.manage")} (${t("storage.pools.pendingChip", { count: pendingPoolsCount })})`
+                              : t("storage.pools.manage"),
                           severity: "safe" as const,
                           tone: "neutral" as const,
+                          badge: pendingPoolsCount > 0 ? pendingPoolsCount : undefined,
+                          badgeTone: "amber" as const,
                           onSelect: () => onManageStoragePools(host),
                         },
                       ]
@@ -425,15 +449,15 @@ export function NodesTable({
                           <div>
                             <span
                               className="text-[10px] text-gray-400 block cursor-help"
-                              title={`${t("nodeTotalVcpus")}: ${t("nodeTotalVcpusHint")}`}
+                              title={`${t("nodeTotalVcpus")}: ${cpuTooltip}`}
                             >
                               {t("nodeTotalVcpus")}
                             </span>
                             <span
-                              className="font-mono font-semibold text-gray-900 dark:text-white"
-                              title={t("nodeTotalVcpusHint")}
+                              className="font-mono font-semibold text-gray-900 dark:text-white cursor-help"
+                              title={cpuTooltip}
                             >
-                              {committedCpu} / {host.total_cpu_cores}
+                              {committedCpu} / {usableCpu}
                             </span>
                             {(host.cpu_overcommit ?? 1) > 1 && (
                               <span className="ml-1 text-[10px] text-indigo-500 font-mono">
@@ -443,8 +467,11 @@ export function NodesTable({
                           </div>
                           <div>
                             <span className="text-[10px] text-gray-400 block">RAM</span>
-                            <span className="font-mono font-semibold text-gray-900 dark:text-white">
-                              {formatPlanRam(committedRamMb)} / {formatPlanRam(host.total_ram_mb)}
+                            <span
+                              className={`font-mono font-semibold text-gray-900 dark:text-white${ramTooltip ? " cursor-help" : ""}`}
+                              title={ramTooltip}
+                            >
+                              {formatPlanRam(committedRamMb)} / {formatPlanRam(usableRamMb)}
                             </span>
                             {(host.ram_overcommit ?? 1) > 1 && (
                               <span className="ml-1 text-[10px] text-indigo-500 font-mono">
@@ -457,17 +484,6 @@ export function NodesTable({
                             <span className="font-mono font-semibold text-gray-900 dark:text-white">
                               {committedDisk} / {host.capacity?.disk?.total ?? 0} GB
                             </span>
-                            {(host.pending_storage_pools_count ?? 0) > 0 && onManageStoragePools && (
-                              <button
-                                type="button"
-                                onClick={() => onManageStoragePools(host)}
-                                className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 hover:bg-amber-200 dark:hover:bg-amber-900/60 transition-colors"
-                              >
-                                {t("storage.pools.pendingChip", {
-                                  count: String(host.pending_storage_pools_count),
-                                })}
-                              </button>
-                            )}
                           </div>
                         </div>
                       </td>

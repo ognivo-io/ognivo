@@ -450,20 +450,21 @@ final class HostNodeService
      */
     public function syncHostResourcesWithCount(Host $host, bool $force = false): array
     {
-        if (! $force && $host->capacity_source->isManual()) {
-            return ['host' => $host, 'newly_discovered_pools_count' => 0];
-        }
-
         $manager = app(HypervisorManager::class);
         $driver = $manager->driverForHost($host);
         $resources = $driver->getHostResources($host);
 
+        $preserveManualCompute = $host->capacity_source->isManual() && ! $force;
+
         $updateData = [
-            'total_cpu_cores' => $resources->cpuCores,
-            'total_ram_mb' => $resources->ramMb,
-            'capacity_source' => CapacitySource::Discovered,
             'capacity_synced_at' => now(),
         ];
+
+        if (! $preserveManualCompute) {
+            $updateData['total_cpu_cores'] = $resources->cpuCores;
+            $updateData['total_ram_mb'] = $resources->ramMb;
+            $updateData['capacity_source'] = CapacitySource::Discovered;
+        }
 
         if ($resources->serverVersion !== null && $resources->serverVersion !== '') {
             $updateData['server_version'] = $resources->serverVersion;
@@ -484,12 +485,12 @@ final class HostNodeService
             context: [
                 'name' => $host->name,
                 'endpoint_host' => is_string($parsedEndpointHost) && $parsedEndpointHost !== '' ? $parsedEndpointHost : (string) $host->endpoint_url,
-                'total_cpu_cores' => $resources->cpuCores,
-                'total_ram_mb' => $resources->ramMb,
+                'total_cpu_cores' => $preserveManualCompute ? $host->total_cpu_cores : $resources->cpuCores,
+                'total_ram_mb' => $preserveManualCompute ? $host->total_ram_mb : $resources->ramMb,
                 'server_version' => $resources->serverVersion,
                 'pools_count' => count($resources->pools),
                 'newly_discovered_pools_count' => $newlyDiscoveredPools,
-                'capacity_source' => CapacitySource::Discovered->value,
+                'capacity_source' => $preserveManualCompute ? CapacitySource::Manual->value : CapacitySource::Discovered->value,
             ],
         ));
 

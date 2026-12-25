@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import { X, Edit3, AlertTriangle } from "lucide-react";
+import React, { useState } from "react";
+import { X, Edit3, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
@@ -13,6 +13,7 @@ import {
   type InstanceTypeScope,
 } from "@/lib/api/storagePools";
 import { shouldShowAllowedInstanceTypes } from "@/lib/storage/poolHelpers";
+import { ZfsRefquotaTip } from "./StoragePoolCard";
 
 export interface EditStoragePoolModalProps {
   hostId: number;
@@ -54,15 +55,17 @@ export function EditStoragePoolModal({
   const [maxVolumeSizeGb, setMaxVolumeSizeGb] = useState<string>(
     pool.max_volume_size_gb !== null ? String(pool.max_volume_size_gb) : ""
   );
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
 
-  useModalEscape(onClose, true);
+  useModalEscape(onClose, !saving);
 
   const unsupportedDriver = pool.supported_volume_types.length === 0;
-  const showAllowedTypes = useMemo(
-    () => shouldShowAllowedInstanceTypes(usage),
-    [usage]
-  );
+  const showAllowedTypes = shouldShowAllowedInstanceTypes(usage);
+  const showMaxVolumeSize = usage !== "instances";
+  const effectiveCapLabel = manualTotalGb.trim()
+    ? `${manualTotalGb.trim()} GiB`
+    : t("storage.pools.edit.autoCapSummary", { total: pool.total_gb });
 
   const parseOptionalInt = (raw: string): number | null => {
     const trimmed = raw.trim();
@@ -106,7 +109,7 @@ export function EditStoragePoolModal({
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
       data-testid="edit-storage-pool-modal"
     >
-      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden">
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-800">
           <div className="flex items-center space-x-2.5">
             <Edit3 className="w-5 h-5 text-indigo-500" />
@@ -129,7 +132,34 @@ export function EditStoragePoolModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700/70 text-xs">
+            <div>
+              <span className="text-[10px] text-gray-500 dark:text-gray-400 block">
+                {t("storage.pools.metric.discovered")}
+              </span>
+              <span className="font-mono font-semibold text-gray-900 dark:text-white">
+                {pool.total_gb} GiB
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] text-gray-500 dark:text-gray-400 block">
+                {t("storage.pools.metric.used")}
+              </span>
+              <span className="font-mono font-semibold text-gray-900 dark:text-white">
+                {pool.used_gb} GiB
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] text-gray-500 dark:text-gray-400 block">
+                {t("storage.pools.col.committed")}
+              </span>
+              <span className="font-mono font-semibold text-gray-900 dark:text-white">
+                {pool.committed_gb} GiB
+              </span>
+            </div>
+          </div>
+
           {unsupportedDriver && (
             <div className="flex items-start space-x-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -178,25 +208,37 @@ export function EditStoragePoolModal({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-4 pt-1">
-            <label className="flex items-center space-x-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
+          <div className="space-y-2.5 pt-1">
+            <label className="flex items-start space-x-2.5 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={isActive}
                 disabled={unsupportedDriver}
                 onChange={(e) => setIsActive(e.target.checked)}
-                className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                className="mt-0.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
               />
-              <span>{t("storage.pools.edit.activeLabel")}</span>
+              <span>
+                <span className="font-medium block">{t("storage.pools.edit.activeLabel")}</span>
+                <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                  {t("storage.pools.edit.activeHint")}
+                </span>
+              </span>
             </label>
-            <label className="flex items-center space-x-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
+            <label className="flex items-start space-x-2.5 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={allowSnapshots}
                 onChange={(e) => setAllowSnapshots(e.target.checked)}
-                className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                className="mt-0.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
               />
-              <span>{t("storage.pools.edit.allowSnapshotsLabel")}</span>
+              <span>
+                <span className="font-medium block">
+                  {t("storage.pools.edit.allowSnapshotsLabel")}
+                </span>
+                <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                  {t("storage.pools.edit.allowSnapshotsHint")}
+                </span>
+              </span>
             </label>
           </div>
 
@@ -207,78 +249,127 @@ export function EditStoragePoolModal({
             </div>
           )}
 
-          {pool.zfs_refquota_advisory && (
-            <div className="flex items-start space-x-2 p-2.5 rounded-lg bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 text-[11px] text-sky-800 dark:text-sky-300">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span>{t("storage.pools.warning.zfsRefquota")}</span>
-            </div>
-          )}
+          {pool.zfs_refquota_advisory && <ZfsRefquotaTip poolName={pool.name} />}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-                {t("storage.pools.edit.manualTotalLabel")}
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={manualTotalGb}
-                onChange={(e) => setManualTotalGb(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-                {t("storage.pools.edit.reserveLabel")}
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={diskReserveGb}
-                onChange={(e) => setDiskReserveGb(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-                {t("storage.pools.edit.overcommitLabel")}
-              </label>
-              <input
-                type="number"
-                step="0.1"
-                min={1}
-                max={4}
-                value={diskOvercommit}
-                onChange={(e) => setDiskOvercommit(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-                {t("storage.pools.edit.cutoffLabel")}
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={99}
-                value={cutoffPercent}
-                onChange={(e) => setCutoffPercent(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
-              />
-            </div>
-          </div>
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((prev) => !prev)}
+              className="w-full flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800/50 hover:bg-gray-100 dark:hover:bg-gray-800 text-left transition-colors"
+            >
+              <div>
+                <span className="text-xs font-semibold text-gray-800 dark:text-gray-200 block">
+                  {t("storage.pools.edit.advancedTitle")}
+                </span>
+                <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                  {t("storage.pools.edit.advancedSummary", {
+                    cap: effectiveCapLabel,
+                    overcommit: diskOvercommit || "1",
+                    cutoff: cutoffPercent || "85",
+                  })}
+                </span>
+              </div>
+              {showAdvanced ? (
+                <ChevronUp className="w-4 h-4 text-gray-500 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-gray-500 shrink-0" />
+              )}
+            </button>
 
-          <div>
-            <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-              {t("storage.pools.edit.maxVolumeSizeLabel")}
-            </label>
-            <input
-              type="number"
-              min={1}
-              value={maxVolumeSizeGb}
-              onChange={(e) => setMaxVolumeSizeGb(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
-            />
+            {showAdvanced && (
+              <div className="p-4 space-y-3 border-t border-gray-200 dark:border-gray-800">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      {t("storage.pools.edit.manualTotalLabel")}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={manualTotalGb}
+                      placeholder={t("storage.pools.edit.manualTotalPlaceholder", {
+                        total: pool.total_gb,
+                      })}
+                      onChange={(e) => setManualTotalGb(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
+                    />
+                    <p className="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
+                      {t("storage.pools.edit.manualTotalHint")}
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      {t("storage.pools.edit.reserveLabel")}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={diskReserveGb}
+                      placeholder={t("storage.pools.edit.reservePlaceholder", {
+                        reserve: pool.effective_reserve_gb,
+                      })}
+                      onChange={(e) => setDiskReserveGb(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
+                    />
+                    <p className="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
+                      {t("storage.pools.edit.reserveHint")}
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      {t("storage.pools.edit.overcommitLabel")}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={1}
+                      max={4}
+                      value={diskOvercommit}
+                      onChange={(e) => setDiskOvercommit(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
+                    />
+                    <p className="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
+                      {t("storage.pools.edit.overcommitHint")}
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      {t("storage.pools.edit.cutoffLabel")}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      value={cutoffPercent}
+                      onChange={(e) => setCutoffPercent(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
+                    />
+                    <p className="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
+                      {t("storage.pools.edit.cutoffHint")}
+                    </p>
+                  </div>
+                </div>
+
+                {showMaxVolumeSize && (
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      {t("storage.pools.edit.maxVolumeSizeLabel")}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={maxVolumeSizeGb}
+                      placeholder={t("storage.pools.edit.maxVolumeSizePlaceholder")}
+                      onChange={(e) => setMaxVolumeSizeGb(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
+                    />
+                    <p className="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
+                      {t("storage.pools.edit.maxVolumeSizeHint")}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end space-x-2 pt-3 border-t border-gray-200 dark:border-gray-800">
