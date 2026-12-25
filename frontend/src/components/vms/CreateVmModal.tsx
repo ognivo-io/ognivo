@@ -187,7 +187,7 @@ export function CreateVmModal({
   const userInteractedSessionRef = useRef(0);
 
   // Collapsible section states
-  const [accessOpen, setAccessOpen] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(true);
   const [networkOpen, setNetworkOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -230,6 +230,7 @@ export function CreateVmModal({
         setCpuCores(1);
         setRamGb(2);
         setDiskGb(20);
+        setSelectedHostId(null);
         setSelectedSshKeyIds([]);
         setAccessMethod("password");
         setPasswordSubMode("generate");
@@ -240,7 +241,7 @@ export function CreateVmModal({
         setCloudInitFieldError(null);
         setSshKeyFieldError(null);
         setAccessConflictError(false);
-        setAccessOpen(false);
+        setAccessOpen(true);
         setNetworkOpen(false);
         setAdvancedOpen(false);
         setOpenSessionId((prev) => prev + 1);
@@ -363,14 +364,6 @@ export function CreateVmModal({
         }
         setHostHasFreeMap(freeMap);
         setHostManualOnlyMap(computeHostManualOnlyMap(allPools));
-
-        if (hostsRes.data.length > 0) {
-          const candidate =
-            hostsRes.data.find((h) => freeMap[h.id] && hostFitsMinimum(h)) ||
-            hostsRes.data.find((h) => freeMap[h.id]) ||
-            hostsRes.data[0];
-          setSelectedHostId((prev) => prev ?? candidate.id);
-        }
       } catch (err) {
         console.error(err);
       }
@@ -898,9 +891,9 @@ export function CreateVmModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl relative transition-colors">
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl relative transition-colors">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-800 flex-shrink-0">
+        <div className="flex items-center justify-between px-6 py-3.5 border-b border-gray-200 dark:border-gray-800 flex-shrink-0">
           <div className="flex items-center space-x-2.5">
             <div className="p-2 bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 rounded-xl">
               <Server className="w-5 h-5" />
@@ -925,7 +918,7 @@ export function CreateVmModal({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="p-6 space-y-5 overflow-y-auto flex-1">
+          <div className="p-5 space-y-4 overflow-y-auto flex-1">
             {error && (
               <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-600 dark:text-red-400 text-xs flex items-center space-x-2">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -933,7 +926,7 @@ export function CreateVmModal({
               </div>
             )}
 
-            {/* 1. Basics (always open) */}
+            {/* 1. Basics (full-width 2-column row) */}
             <BasicsSection
               name={name}
               onNameChange={setName}
@@ -944,132 +937,139 @@ export function CreateVmModal({
               onSelectHost={handleSelectHost}
             />
 
-            {/* 2. Image (always open) */}
-            <ImageSection
-              availableImages={availableImages}
-              imagesLoading={imagesLoading}
-              osImage={osImage}
-              effectiveInstanceType={effectiveInstanceType}
-              onSelectOsImage={setOsImage}
-            />
+            {/* 2-column main layout: Size & Image (left) | Access, Network & Advanced (right) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-7 space-y-4">
+                {/* 2. Size (always open) */}
+                <SizeSection
+                  isAdmin={isAdmin}
+                  useCustomResources={useCustomResources}
+                  onSetUseCustomResources={setUseCustomResources}
+                  isCustomMode={isCustomMode}
+                  isSelectedHostManualOnly={isSelectedHostManualOnly}
+                  plansLoading={plansLoading}
+                  plansError={plansError}
+                  onRetryPlans={() => void loadPlans()}
+                  visiblePlans={visiblePlans}
+                  eligiblePlans={eligiblePlans}
+                  effectiveSelectedPlanId={effectiveSelectedPlanId}
+                  onSelectPlan={setSelectedPlanId}
+                  bothEnabled={bothEnabled}
+                  instanceType={instanceType}
+                  onSelectInstanceType={setInstanceType}
+                  cpuCores={cpuCores}
+                  onCpuCoresChange={setCpuCores}
+                  ramGb={ramGb}
+                  onRamGbChange={setRamGb}
+                  diskGb={diskGb}
+                  onDiskGbChange={setDiskGb}
+                  effectiveMaxCpu={effectiveMaxCpu}
+                  effectiveMaxRamGb={effectiveMaxRamGb}
+                  effectiveMaxDiskGb={effectiveMaxDiskGb}
+                  nodeMaxCpu={nodeMaxCpu}
+                  nodeMaxRamGb={nodeMaxRamGb}
+                  nodeMaxDiskGb={nodeMaxDiskGb}
+                  available={available}
+                  customStoragePools={
+                    isAdmin && isCustomMode && selectedHostId !== null
+                      ? filterEligibleRootPoolsForCustomDeploy(hostStoragePools, effectiveInstanceType)
+                      : []
+                  }
+                  selectedStoragePoolId={selectedStoragePoolId}
+                  onSelectStoragePoolId={setSelectedStoragePoolId}
+                />
 
-            {/* 3. Size (always open) */}
-            <SizeSection
-              isAdmin={isAdmin}
-              useCustomResources={useCustomResources}
-              onSetUseCustomResources={setUseCustomResources}
-              isCustomMode={isCustomMode}
-              isSelectedHostManualOnly={isSelectedHostManualOnly}
-              plansLoading={plansLoading}
-              plansError={plansError}
-              onRetryPlans={() => void loadPlans()}
-              visiblePlans={visiblePlans}
-              eligiblePlans={eligiblePlans}
-              effectiveSelectedPlanId={effectiveSelectedPlanId}
-              onSelectPlan={setSelectedPlanId}
-              bothEnabled={bothEnabled}
-              instanceType={instanceType}
-              onSelectInstanceType={setInstanceType}
-              cpuCores={cpuCores}
-              onCpuCoresChange={setCpuCores}
-              ramGb={ramGb}
-              onRamGbChange={setRamGb}
-              diskGb={diskGb}
-              onDiskGbChange={setDiskGb}
-              effectiveMaxCpu={effectiveMaxCpu}
-              effectiveMaxRamGb={effectiveMaxRamGb}
-              effectiveMaxDiskGb={effectiveMaxDiskGb}
-              nodeMaxCpu={nodeMaxCpu}
-              nodeMaxRamGb={nodeMaxRamGb}
-              nodeMaxDiskGb={nodeMaxDiskGb}
-              available={available}
-              customStoragePools={
-                isAdmin && isCustomMode && selectedHostId !== null
-                  ? filterEligibleRootPoolsForCustomDeploy(hostStoragePools, effectiveInstanceType)
-                  : []
-              }
-              selectedStoragePoolId={selectedStoragePoolId}
-              onSelectStoragePoolId={setSelectedStoragePoolId}
-            />
+                {/* 3. Image (always open) */}
+                <ImageSection
+                  availableImages={availableImages}
+                  imagesLoading={imagesLoading}
+                  osImage={osImage}
+                  effectiveInstanceType={effectiveInstanceType}
+                  onSelectOsImage={setOsImage}
+                />
+              </div>
 
-            {/* 4. Access & Credentials (collapsible) */}
-            <AccessSection
-              isOpen={isAccessExpanded}
-              onToggle={() => setAccessOpen((prev) => !prev)}
-              summary={accessSummary}
-              hasError={hasAccessError}
-              sectionRef={accessSectionRef}
-              effectiveInstanceType={effectiveInstanceType}
-              effectiveDefaultUser={effectiveDefaultUser}
-              isSshServerAbsent={isSshServerAbsent}
-              effectiveAccessMethod={effectiveAccessMethod}
-              onSelectAccessMethod={(method) => {
-                if (method === "ssh" && isSshServerAbsent) return;
-                markAccessUserInteracted();
-                setAccessMethod(method);
-                setPasswordFieldError(null);
-                setSshKeyFieldError(null);
-                setAccessConflictError(false);
-              }}
-              passwordSubMode={passwordSubMode}
-              onToggleCustomPasswordMode={(useCustom) => {
-                markAccessUserInteracted();
-                setPasswordSubMode(useCustom ? "custom" : "generate");
-                setPasswordFieldError(null);
-                setAccessConflictError(false);
-              }}
-              customPassword={customPassword}
-              onCustomPasswordChange={(val) => {
-                markAccessUserInteracted();
-                setCustomPassword(val);
-                setPasswordFieldError(null);
-                setAccessConflictError(false);
-              }}
-              showCustomPassword={showCustomPassword}
-              onToggleShowCustomPassword={() =>
-                setShowCustomPassword((prev) => !prev)
-              }
-              passwordFieldError={passwordFieldError}
-              showRootPasswordWarning={showRootPasswordWarning}
-              sshKeys={sshKeys}
-              sshKeysLoading={sshKeysLoading}
-              sshKeysLoadError={sshKeysLoadError}
-              activeSshKeyIds={activeSshKeyIds}
-              onToggleSshKey={toggleSshKeySelection}
-              onSshKeyCreated={handleSshKeyCreated}
-              sshKeyFieldError={sshKeyFieldError}
-            />
+              <div className="lg:col-span-5 space-y-3">
+                {/* 4. Access & Credentials (open by default on desktop layout) */}
+                <AccessSection
+                  isOpen={isAccessExpanded}
+                  onToggle={() => setAccessOpen((prev) => !prev)}
+                  summary={accessSummary}
+                  hasError={hasAccessError}
+                  sectionRef={accessSectionRef}
+                  effectiveInstanceType={effectiveInstanceType}
+                  effectiveDefaultUser={effectiveDefaultUser}
+                  isSshServerAbsent={isSshServerAbsent}
+                  effectiveAccessMethod={effectiveAccessMethod}
+                  onSelectAccessMethod={(method) => {
+                    if (method === "ssh" && isSshServerAbsent) return;
+                    markAccessUserInteracted();
+                    setAccessMethod(method);
+                    setPasswordFieldError(null);
+                    setSshKeyFieldError(null);
+                    setAccessConflictError(false);
+                  }}
+                  passwordSubMode={passwordSubMode}
+                  onToggleCustomPasswordMode={(useCustom) => {
+                    markAccessUserInteracted();
+                    setPasswordSubMode(useCustom ? "custom" : "generate");
+                    setPasswordFieldError(null);
+                    setAccessConflictError(false);
+                  }}
+                  customPassword={customPassword}
+                  onCustomPasswordChange={(val) => {
+                    markAccessUserInteracted();
+                    setCustomPassword(val);
+                    setPasswordFieldError(null);
+                    setAccessConflictError(false);
+                  }}
+                  showCustomPassword={showCustomPassword}
+                  onToggleShowCustomPassword={() =>
+                    setShowCustomPassword((prev) => !prev)
+                  }
+                  passwordFieldError={passwordFieldError}
+                  showRootPasswordWarning={showRootPasswordWarning}
+                  sshKeys={sshKeys}
+                  sshKeysLoading={sshKeysLoading}
+                  sshKeysLoadError={sshKeysLoadError}
+                  activeSshKeyIds={activeSshKeyIds}
+                  onToggleSshKey={toggleSshKeySelection}
+                  onSshKeyCreated={handleSshKeyCreated}
+                  sshKeyFieldError={sshKeyFieldError}
+                />
 
-            {/* 5. Network (IPv6 dual-stack, collapsible, conditional) */}
-            <NetworkSection
-              canAssignIpv6={canAssignIpv6}
-              effectiveAssignIpv6={effectiveAssignIpv6}
-              onAssignIpv6Change={setAssignIpv6}
-              hasEnoughDualStackIpQuota={hasEnoughDualStackIpQuota}
-              availableIps={availableIps}
-              isOpen={isNetworkExpanded}
-              onToggle={() => setNetworkOpen((prev) => !prev)}
-              sectionRef={networkSectionRef}
-            />
+                {/* 5. Network (IPv6 dual-stack, collapsible, conditional) */}
+                <NetworkSection
+                  canAssignIpv6={canAssignIpv6}
+                  effectiveAssignIpv6={effectiveAssignIpv6}
+                  onAssignIpv6Change={setAssignIpv6}
+                  hasEnoughDualStackIpQuota={hasEnoughDualStackIpQuota}
+                  availableIps={availableIps}
+                  isOpen={isNetworkExpanded}
+                  onToggle={() => setNetworkOpen((prev) => !prev)}
+                  sectionRef={networkSectionRef}
+                />
 
-            {/* 6. Advanced (custom cloud-init, collapsible, conditional) */}
-            <AdvancedSection
-              visible={canShowAdvanced}
-              cloudInitUserData={cloudInitUserData}
-              onCloudInitChange={(val) => {
-                setCloudInitUserData(val);
-                setCloudInitFieldError(null);
-                setAccessConflictError(false);
-              }}
-              cloudInitFieldError={cloudInitFieldError}
-              isOpen={isAdvancedExpanded}
-              onToggle={() => setAdvancedOpen((prev) => !prev)}
-              sectionRef={advancedSectionRef}
-            />
+                {/* 6. Advanced (custom cloud-init, collapsible, conditional) */}
+                <AdvancedSection
+                  visible={canShowAdvanced}
+                  cloudInitUserData={cloudInitUserData}
+                  onCloudInitChange={(val) => {
+                    setCloudInitUserData(val);
+                    setCloudInitFieldError(null);
+                    setAccessConflictError(false);
+                  }}
+                  cloudInitFieldError={cloudInitFieldError}
+                  isOpen={isAdvancedExpanded}
+                  onToggle={() => setAdvancedOpen((prev) => !prev)}
+                  sectionRef={advancedSectionRef}
+                />
+              </div>
+            </div>
           </div>
 
           {/* Footer Action Buttons & Live Summary */}
-          <div className="px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-200 dark:border-gray-800 flex-shrink-0">
+          <div className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-200 dark:border-gray-800 flex-shrink-0">
             <CreateVmSummary summary={footerSummary} />
 
             <div className="flex items-center justify-end space-x-3 flex-shrink-0">

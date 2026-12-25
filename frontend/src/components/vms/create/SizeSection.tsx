@@ -194,7 +194,7 @@ export function SizeSection({
                         onSelectPlan(plan.id);
                       }
                     }}
-                    className={`p-3.5 rounded-2xl border text-left transition flex flex-col justify-between gap-2.5 ${
+                    className={`p-2.5 rounded-2xl border text-left transition flex flex-col justify-between gap-2 ${
                       isDisabled
                         ? "opacity-50 cursor-not-allowed bg-gray-50 dark:bg-gray-950/40 border-gray-200 dark:border-gray-800"
                         : isSelected
@@ -202,15 +202,15 @@ export function SizeSection({
                           : "bg-gray-50 dark:bg-gray-950/60 border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700"
                     }`}
                   >
-                    <div className="space-y-1.5 w-full">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-gray-900 dark:text-white truncate">
+                    <div className="space-y-1 w-full">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-baseline gap-1.5 min-w-0">
+                          <span className="text-sm font-bold text-gray-900 dark:text-white truncate">
                             {plan.name}
-                          </div>
-                          <div className="text-[10px] font-mono text-gray-400 truncate">
+                          </span>
+                          <span className="text-[10px] font-mono text-gray-400 flex-shrink-0">
                             {t("vpsPlanVersionLabel", { version: version.version })}
-                          </div>
+                          </span>
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0">
                           <span
@@ -308,39 +308,33 @@ export function SizeSection({
               <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
                 {t("virtualizationMode")}
               </label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-1.5 p-1 bg-gray-100 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-xl">
                 <button
                   type="button"
                   onClick={() => onSelectInstanceType("virtual-machine")}
-                  className={`p-3 rounded-xl border text-left transition ${
+                  title={t("fullVmDesc")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
                     instanceType === "virtual-machine"
-                      ? "bg-blue-50 dark:bg-blue-600/15 border-blue-500 text-blue-900 dark:text-white"
-                      : "bg-gray-50 dark:bg-gray-950/60 border-gray-200 dark:border-gray-800 text-gray-600 dark:text-gray-400 hover:border-gray-300 dark:hover:border-gray-700"
+                      ? "bg-white dark:bg-gray-800 text-blue-600 dark:text-white shadow-sm"
+                      : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
                   }`}
                 >
-                  <div className="font-semibold text-xs text-gray-900 dark:text-white">
-                    {t("fullVm")}
-                  </div>
-                  <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-                    {t("fullVmDesc")}
-                  </div>
+                  <Server className="w-3.5 h-3.5" />
+                  <span>{t("fullVm")}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => onSelectInstanceType("container")}
-                  className={`p-3 rounded-xl border text-left transition ${
+                  title={t("lxcDesc")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
                     instanceType === "container"
-                      ? "bg-blue-50 dark:bg-blue-600/15 border-blue-500 text-blue-900 dark:text-white"
-                      : "bg-gray-50 dark:bg-gray-950/60 border-gray-200 dark:border-gray-800 text-gray-600 dark:text-gray-400 hover:border-gray-300 dark:hover:border-gray-700"
+                      ? "bg-white dark:bg-gray-800 text-blue-600 dark:text-white shadow-sm"
+                      : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
                   }`}
                 >
-                  <div className="font-semibold text-xs text-gray-900 dark:text-white">
-                    {t("lxcContainer")}
-                  </div>
-                  <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-                    {t("lxcDesc")}
-                  </div>
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>{t("lxcContainer")}</span>
                 </button>
               </div>
             </div>
