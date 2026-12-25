@@ -6,7 +6,7 @@ export default {
   deleteUser: "Delete User",
   confirmDeleteUser: "Are you sure you want to delete user",
   defaultQuotas: "Default Quota Settings",
-  defaultQuotasSubtitle: "Configure the standard resource boundaries automatically assigned to new users",
+  defaultQuotasSubtitle: "Configure the default account-wide resource limits (shared across all compute nodes) for new users",
   role: "User Role",
   roleCustomer: "Customer Tenant",
   roleAdmin: "Administrator",

@@ -43,7 +43,7 @@ export { NetworkingTab } from "./networking/NetworkingTab";
 export { useNetworking } from "./networking/useNetworking";
 export { CreateIpPoolModal } from "./networking/CreateIpPoolModal";
 
-// Resource Quotas & Plans
+// Resource Quotas
 export { QuotaOverview } from "./quotas/QuotaOverview";
 export { DashboardQuotaSection } from "./quotas/DashboardQuotaSection";
 export { QuotaLimitsFormSection, quotaRecordToFormValue, quotaFormValueToPayload } from "./quotas/QuotaLimitsFormSection";

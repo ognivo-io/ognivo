@@ -39,7 +39,6 @@ export default {
   nodeTotalVcpus: "Total vCPUs",
   nodeTotalVcpusHint: "Corresponds to the host's logical threads (e.g. nproc / Hyper-Threading threads), not just physical cores.",
   nodeTotalRamGb: "RAM (GB)",
-  nodeTotalStorageGb: "Storage (GB)",
   nodeReserveTooltip: ":total total − :reserved reserved for host OS",
   wizardStepNode: "Node Setup",
   wizardStepIpPools: "IP Pools",

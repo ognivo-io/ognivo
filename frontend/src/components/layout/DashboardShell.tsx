@@ -9,6 +9,7 @@ import { FilterToolbar } from "./FilterToolbar";
 import { DashboardModals } from "./DashboardModals";
 import { ImpersonationBanner } from "./ImpersonationBanner";
 import { DashboardQuotaSection } from "@/components/quotas/DashboardQuotaSection";
+import { shouldShowStorageMenu } from "@/components/quotas/quotaLimitsForm";
 import { AuthView } from "@/components/auth/AuthView";
 import { useDashboard } from "./DashboardContext";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -138,8 +139,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         roles={roles}
         activeTab={activeTab}
         onTabChange={handleTabChange}
+        showStorage={shouldShowStorageMenu(isAdmin, quotaData)}
         counts={{
           vms: vmsMeta.total,
+          volumes: quotaData?.usage?.volumes,
           snapshots:
             adminStats?.total_snapshots ?? quotaData?.usage?.snapshots ?? 0,
           ips: adminStats?.total_ips ?? quotaData?.usage?.ips ?? ipsMeta.total,
@@ -180,10 +183,14 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 ? t("menuInstances")
                 : activeTab === "plans"
                 ? t("menuVpsPlans")
+                : activeTab === "storage"
+                ? t("menuStorage")
                 : activeTab === "snapshots"
                 ? t("menuSnapshots")
                 : activeTab === "networking"
-                ? t("menuNetworking")
+                ? isAdmin
+                  ? t("menuIpPools")
+                  : t("menuNetworking")
                 : activeTab === "sshKeys"
                 ? t("menuSshKeys")
                 : activeTab === "users"
@@ -196,6 +203,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 ? t("menuDrift")
                 : activeTab === "adminPlans"
                 ? t("menuManageVpsPlans")
+                : activeTab === "integrations"
+                ? t("nav.integrations")
                 : t("menuActivity")
             }
             onToggleSidebar={() => setSidebarOpen(true)}
@@ -208,6 +217,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           {(isAdmin
             ? activeTab === "vms"
             : activeTab === "vms" ||
+              activeTab === "storage" ||
               activeTab === "snapshots" ||
               activeTab === "networking") && (
             <DashboardQuotaSection

@@ -39,7 +39,6 @@ export default {
   nodeTotalVcpus: "Общо vCPU",
   nodeTotalVcpusHint: "Съответства на логическите нишки на хоста (напр. nproc / Hyper-Threading нишки), а не само на физическите ядра.",
   nodeTotalRamGb: "RAM (GB)",
-  nodeTotalStorageGb: "Диск (GB)",
   nodeReserveTooltip: ":total общо − :reserved резервирано за host OS",
   wizardStepNode: "Възел",
   wizardStepIpPools: "IP пулове",
