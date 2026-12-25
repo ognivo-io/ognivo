@@ -172,7 +172,7 @@ When `App\Models\ServiceToken::generate()` creates a token:
 
 ### Abilities
 
-Each service token stores a JSON array of explicit `App\Enums\Auth\TokenAbility` scopes (e.g. `"plans:read"`, `"users:write"`, `"vms:provision"`). Wildcard `"*"` is rejected on newly created or updated tokens.
+Each service token stores a JSON array of explicit `App\Enums\Auth\TokenAbility` scopes (e.g. `"plans:read"`, `"users:write"`, `"vms:provision"`, `"volumes:read"`, `"volumes:write"`). Wildcard `"*"` is rejected on newly created or updated tokens.
 
 ### Administrative Service Token API
 

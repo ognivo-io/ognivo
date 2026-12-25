@@ -119,6 +119,7 @@ docker exec -it ognivo-backend php artisan scramble:cache && docker exec -it ogn
 | `vm:reconcile [host]` | Compare VMs in the database with the Incus nodes and record drift (including `pool_mismatch`). `host` (ID or name) limits it to one node |
 | `vps:reconcile-plan-changes` | Sweep stale `pending` / `applying` VPS plan changes and expire `awaiting_authorization` requests past timeout. See [VPS Plan Reconciliation](vps-plan-reconciliation.md) |
 | `snapshots:sync [host]` | Synchronize virtual machine snapshots from hypervisor backup targets to detect out-of-band snapshot changes. host (ID or name) limits it to one node |
+| `volumes:sync [host]` | Reconcile custom storage volumes and VM disk device attachments against hypervisor hosts (`orphan_volume`, `volume_missing_on_host`, `volume_missing_in_db`, `volume_attachment_mismatch`). `host` (ID or name) limits it to one node |
 | `vm:sweep-stale-provisioning [--max-age-seconds=]` | Fail and compensate VMs stuck in `provisioning` past the job deadline. `--max-age-seconds` overrides the cutoff |
 | `access:purge-expired` | Scrub expired ephemeral encrypted guest password material from `access_provisions` in bounded chunks |
 | `hosts:sync-resources [host]` | Sync CPU, RAM, `server_version`, and all storage pools (`host_storage_pools`) from hypervisors for hosts with `discovered` or `unknown` capacity (never overwrites manual CPU/RAM or per-pool `manual_total_gb`) |
@@ -134,6 +135,7 @@ docker exec -it ognivo-backend php artisan vm:reconcile eu-west-1
 docker exec -it ognivo-backend php artisan access:purge-expired
 docker exec -it ognivo-backend php artisan vps:reconcile-plan-changes
 docker exec -it ognivo-backend php artisan snapshots:sync eu-west-1
+docker exec -it ognivo-backend php artisan volumes:sync eu-west-1
 docker exec -it ognivo-backend php artisan hosts:sync-resources eu-west-1
 docker exec -it ognivo-backend php artisan hosts:backfill-pins
 docker exec -it ognivo-backend php artisan images:verify-catalog
@@ -182,6 +184,7 @@ The `scheduler` container runs `php artisan schedule:work` and triggers these ta
 | `audit:verify` | Hourly | Emails active admins when verification fails |
 | `hosts:sync-resources` | Hourly | No overlapping runs |
 | `snapshots:sync` | Hourly | Synchronize external snapshot changes from hypervisors (runs in background, without overlapping) |
+| `volumes:sync` | Hourly | Reconcile custom storage volumes and attachments between DB and hypervisors (runs in background, without overlapping 15 min) |
 | `audit:prune` | Daily | |
 | Panel certificate expiry warning (`WarnExpiringPanelCertificateJob`) | Daily | Warns before the panel mTLS certificate expires |
 | Image catalog health (`images:verify-catalog`) | Daily | Warns if remote images are retired, unreachable, or missing |

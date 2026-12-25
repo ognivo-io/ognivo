@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **External Volume API & Service Token Scopes**: Added `volumes:read` and `volumes:write` `TokenAbility` scopes and `/api/v1/external/volumes*` endpoints (`GET`, `POST` with `Idempotency-Key`, `attach`, `detach`, `resize`, `DELETE`) with zero storage-pool internals exposed.
+- **Volume Drift Reconciliation**: Added `drift_reports.storage_volume_id`, hourly `volumes:sync` reconciliation command (detecting `orphan_volume`, `volume_missing_on_host`, `volume_missing_in_db`, and `volume_attachment_mismatch` without false positives on unreachable hosts), and `VolumeDriftRecheck` collaborator.
+- **Admin Volume Deletion Confirmation**: Added `POST /api/v1/admin/volumes/{volume}/confirm-deletion` (blocked during tenant impersonation, requires `confirm_volume_absent` and `reason` 5–500 chars), `storage.volume.admin_confirmed_deletion` audit action, and `/admin/drift` remediation UI (`ConfirmVolumeDeletionModal`, EN/BG checklists, and `/integrations` scope group).
 - **Per-Node Storage Pool Discovery, Roles & Placement (Phase 1):**
   - Added `host_storage_pools` table (`UNIQUE(host_id, default_marker)`), `hosts.server_version`, `StorageDriver` (11 drivers, fail-closed `Unknown`), `StoragePoolUsage`, `StoragePoolStatus`, and `InstanceTypeScope` enums, plus `HostStoragePool` model and factories/seeder updates (including secondary `lvm-fast` pool on seeded `eu-west-1`).
   - Added `IncusStorageClient` (strict non-secret `driver_config` allowlist, `getInstanceStorageLayout()`), `PoolCapacityGuard`, `StoragePoolPlacementSelector`, and `SelectOrValidatePoolStage` with per-pool overcommit accounting and hard `max_physical_usage_percent` cutoff.
