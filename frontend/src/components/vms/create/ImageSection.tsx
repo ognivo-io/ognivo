@@ -68,17 +68,17 @@ export function ImageSection({
             {t("osImageSearchEmpty")}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {filteredImages.map((os) => (
               <label
                 key={os.id}
-                className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition ${
+                className={`flex items-center p-2.5 rounded-xl border cursor-pointer transition ${
                   osImage === os.name
                     ? "bg-blue-50 dark:bg-blue-600/10 border-blue-500 text-blue-900 dark:text-white"
                     : "bg-gray-50 dark:bg-gray-950/50 border-gray-200 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-gray-300 dark:hover:border-gray-700"
                 }`}
               >
-                <div className="flex items-center space-x-2.5 min-w-0">
+                <div className="flex items-center space-x-2 min-w-0">
                   <input
                     type="radio"
                     name="osImage"
@@ -88,26 +88,14 @@ export function ImageSection({
                     className="text-blue-600 focus:ring-blue-500 flex-shrink-0"
                   />
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-gray-900 dark:text-white flex items-center space-x-1.5 min-w-0">
-                      <span className="truncate">{os.alias || os.name}</span>
-                      <span className="font-mono text-[10px] text-gray-400 font-normal flex-shrink-0">
-                        ({os.name})
-                      </span>
+                    <div className="text-xs font-semibold text-gray-900 dark:text-white truncate">
+                      {os.alias || os.name}
                     </div>
                     <div className="text-[10px] text-gray-400 font-mono truncate">
-                      {os.source}
+                      {os.name}
                     </div>
                   </div>
                 </div>
-                <span
-                  className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider flex-shrink-0 ml-2 ${
-                    os.os_type === "linux"
-                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                      : "bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20"
-                  }`}
-                >
-                  {os.os_type}
-                </span>
               </label>
             ))}
           </div>

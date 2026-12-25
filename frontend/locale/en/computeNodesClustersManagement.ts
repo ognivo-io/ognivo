@@ -16,7 +16,7 @@ export default {
   nodeInactive: "Inactive",
   activeNode: "Active Compute Node",
   nodeCapacity: "Compute & Storage Capacity",
-  hostNode: "Compute Node / Region",
+  hostNode: "Compute Node",
   quotasLockedNotice: "Quotas are governed by the assigned Quota Group. Select 'No Group (Custom)' to customize individual limits.",
   customQuotaNotice: "Custom Quotas Active. Individual limits can be adjusted freely.",
   nodeCreatedNotice: "Compute node added successfully.",

@@ -16,7 +16,7 @@ export default {
   nodeInactive: "Неактивен",
   activeNode: "Активен Compute Нод",
   nodeCapacity: "Процесорен и Сторидж Капацитет",
-  hostNode: "Compute Нод / Регион",
+  hostNode: "Compute Нод",
   quotasLockedNotice: "Квотите се определят от присвоената група. Изберете 'Без Група (Персонална)', за да редактирате индивидуални лимити.",
   customQuotaNotice: "Индивидуални квоти. Лимитите могат да се настройват ръчно.",
   nodeCreatedNotice: "Compute нодът бе добавен успешно.",
