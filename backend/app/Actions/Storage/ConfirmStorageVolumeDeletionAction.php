@@ -9,6 +9,7 @@ use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
 use App\Events\Storage\VolumeDeleted;
+use App\Events\StorageVolumeStatusUpdated;
 use App\Models\DriftReport;
 use App\Models\StorageVolume;
 use App\Models\User;
@@ -30,7 +31,7 @@ final readonly class ConfirmStorageVolumeDeletionAction
 
     public function handle(StorageVolume $volume, User $admin, string $reason): void
     {
-        /** @var array{volume_id: int, incus_name: string, pool_name: string} $volumeData */
+        /** @var array{volume_id: int, label: string, pool_name: string} $volumeData */
         $volumeData = DB::transaction(function () use ($volume, $admin, $reason): array {
             /** @var StorageVolume $locked */
             $locked = StorageVolume::query()
@@ -49,6 +50,7 @@ final readonly class ConfirmStorageVolumeDeletionAction
 
             $volumeId = $locked->id;
             $poolName = $locked->storagePool->name;
+            $label = $locked->label;
             $incusName = $locked->incus_name;
             $incusProject = $locked->incus_project;
             $userId = $locked->user_id;
@@ -93,18 +95,19 @@ final readonly class ConfirmStorageVolumeDeletionAction
                     ]);
                 });
 
+            StorageVolumeStatusUpdated::dispatch($locked, deleted: true);
             $locked->delete();
 
             return [
                 'volume_id' => $volumeId,
-                'incus_name' => $incusName,
+                'label' => $label,
                 'pool_name' => $poolName,
             ];
         });
 
         VolumeDeleted::dispatch(
             $volumeData['volume_id'],
-            $volumeData['incus_name'],
+            $volumeData['label'],
             $volumeData['pool_name'],
         );
     }

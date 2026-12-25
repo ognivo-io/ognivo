@@ -119,6 +119,7 @@ return [
         'volume_confirm_deletion_invalid_state' => 'Deletion confirmation is only allowed for failed or deleting volumes with held resources.',
         'volume_deletion_confirmed' => 'Volume deletion confirmed and held resources released.',
         'volume_delete_unconfirmed' => 'Volume deletion could not be confirmed. Resources remain reserved pending administrator verification.',
+        'snapshot_restore_volume_conflict' => 'Snapshot restore aborted because custom storage volume ":volume" has been deleted or reassigned to another instance.',
     ],
     'ip' => [
         'reassigned' => 'IP address reassigned successfully.',

@@ -12,6 +12,7 @@ use App\Events\Storage\VolumeDeleted;
 use App\Events\StorageVolumeStatusUpdated;
 use App\Models\StorageVolume;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\VmOperationLease;
 use App\States\StorageVolume\Failed;
 use App\Support\Cast;
 use Illuminate\Bus\Queueable;
@@ -59,46 +60,57 @@ final class DeleteStorageVolumeJob implements ShouldQueue
             return;
         }
 
-        $poolName = $volume->storagePool->name;
-        $label = $volume->label;
-        $userId = $volume->user_id;
+        $lease = VmOperationLease::forVolume($volume->id);
+        if (! $lease->acquire()) {
+            $this->release(15);
+
+            return;
+        }
 
         try {
-            $driver = $hypervisorManager->driverForHost($volume->host);
-            $deleted = $driver->deleteCustomVolume($volume, $poolName);
-        } catch (Throwable) {
-            $this->markUnconfirmed($volume);
+            $poolName = $volume->storagePool->name;
+            $label = $volume->label;
+            $userId = $volume->user_id;
 
-            return;
+            try {
+                $driver = $hypervisorManager->driverForHost($volume->host);
+                $deleted = $driver->deleteCustomVolume($volume, $poolName);
+            } catch (Throwable) {
+                $this->markUnconfirmed($volume);
+
+                return;
+            }
+
+            if (! $deleted) {
+                $this->markUnconfirmed($volume);
+
+                return;
+            }
+
+            $auditLogger->record(new AuditEntry(
+                action: AuditAction::StorageVolumeDeleted,
+                outcome: AuditOutcome::Success,
+                subject: ['type' => 'StorageVolume', 'id' => (string) $volume->id],
+                tenantUserId: $userId,
+                visibility: 'tenant',
+                context: [
+                    'volume_id' => $volume->id,
+                    'label' => $label,
+                ],
+            ));
+
+            StorageVolumeStatusUpdated::dispatch($volume, deleted: true);
+
+            event(new VolumeDeleted(
+                volumeId: $volume->id,
+                name: $label,
+                pool: $poolName,
+            ));
+
+            $volume->delete();
+        } finally {
+            $lease->release();
         }
-
-        if (! $deleted) {
-            $this->markUnconfirmed($volume);
-
-            return;
-        }
-
-        $auditLogger->record(new AuditEntry(
-            action: AuditAction::StorageVolumeDeleted,
-            outcome: AuditOutcome::Success,
-            subject: ['type' => 'StorageVolume', 'id' => (string) $volume->id],
-            tenantUserId: $userId,
-            visibility: 'tenant',
-            context: [
-                'volume_id' => $volume->id,
-                'label' => $label,
-            ],
-        ));
-
-        StorageVolumeStatusUpdated::dispatch($volume, deleted: true);
-
-        event(new VolumeDeleted(
-            volumeId: $volume->id,
-            name: $label,
-            pool: $poolName,
-        ));
-
-        $volume->delete();
     }
 
     public function failed(?Throwable $exception): void

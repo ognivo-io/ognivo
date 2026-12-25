@@ -85,26 +85,8 @@ parameters:
 			path: app/Http/Resources/IpPoolResource.php
 
 		-
-			message: '#^Cannot access property \$id on mixed\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: app/Jobs/DeleteUserWorkloadsJob.php
-
-		-
 			message: '#^Parameter \#1 \$array \(list\<non\-falsy\-string\>\) to function array_filter does not contain falsy values, the array will always stay the same\.$#'
 			identifier: arrayFilter.same
-			count: 1
-			path: app/Jobs/DeleteUserWorkloadsJob.php
-
-		-
-			message: '#^Parameter \#1 \$host of method App\\Services\\Hypervisor\\HypervisorManager\:\:driverForHost\(\) expects App\\Models\\Host\|null, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Jobs/DeleteUserWorkloadsJob.php
-
-		-
-			message: '#^Parameter \#3 \.\.\.\$values of function sprintf expects bool\|float\|int\|string\|null, mixed given\.$#'
-			identifier: argument.type
 			count: 1
 			path: app/Jobs/DeleteUserWorkloadsJob.php
 

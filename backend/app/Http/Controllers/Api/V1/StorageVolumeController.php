@@ -17,6 +17,7 @@ use App\Http\Requests\Storage\ResizeStorageVolumeRequest;
 use App\Http\Resources\StorageVolumeResource;
 use App\Models\StorageVolume;
 use App\Models\User;
+use App\Models\VirtualMachine;
 use App\Queries\Storage\PaginateStorageVolumesQuery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -65,17 +66,23 @@ final class StorageVolumeController extends Controller
         return new StorageVolumeResource($volume);
     }
 
-    #[Post('{volume}/attach', name: 'volumes.attach', middleware: ['throttle:vm-actions'])]
+    #[Post('{volume}/attach', name: 'volumes.attach', middleware: ['throttle:vm-actions', 'idempotency'])]
     public function attach(StorageVolume $volume, AttachStorageVolumeRequest $request, AttachStorageVolumeAction $action): StorageVolumeResource
     {
-        Gate::authorize('view', $volume);
-        $action->handle($volume, $request->toDTO());
+        $dto = $request->toDTO();
+        $vm = VirtualMachine::query()->find($dto->virtualMachineId);
+        if ($vm !== null) {
+            Gate::authorize('attach', [$volume, $vm]);
+        } else {
+            Gate::authorize('view', $volume);
+        }
+        $action->handle($volume, $dto);
         $volume->refresh()->loadMissing(['host', 'attachment.virtualMachine']);
 
         return new StorageVolumeResource($volume);
     }
 
-    #[Post('{volume}/detach', name: 'volumes.detach', middleware: ['throttle:vm-actions'])]
+    #[Post('{volume}/detach', name: 'volumes.detach', middleware: ['throttle:vm-actions', 'idempotency'])]
     public function detach(StorageVolume $volume, DetachStorageVolumeAction $action): StorageVolumeResource
     {
         Gate::authorize('detach', $volume);
@@ -85,7 +92,7 @@ final class StorageVolumeController extends Controller
         return new StorageVolumeResource($volume);
     }
 
-    #[Post('{volume}/resize', name: 'volumes.resize', middleware: ['throttle:vm-actions'])]
+    #[Post('{volume}/resize', name: 'volumes.resize', middleware: ['throttle:vm-actions', 'idempotency'])]
     public function resize(StorageVolume $volume, ResizeStorageVolumeRequest $request, ResizeStorageVolumeAction $action): StorageVolumeResource
     {
         Gate::authorize('resize', $volume);

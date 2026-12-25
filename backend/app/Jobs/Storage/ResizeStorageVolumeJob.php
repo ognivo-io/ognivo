@@ -8,11 +8,16 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Enums\Storage\VolumeContentType;
 use App\Events\Storage\VolumeResized;
 use App\Events\StorageVolumeStatusUpdated;
 use App\Models\StorageVolume;
+use App\Models\StorageVolumeAttachment;
 use App\Services\Hypervisor\HypervisorManager;
+use App\Services\Hypervisor\VmOperationLease;
+use App\Services\Storage\PoolCapacityGuard;
 use App\States\StorageVolume\Available;
+use App\States\Vm\Stopped;
 use App\Support\Cast;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -38,6 +43,7 @@ final class ResizeStorageVolumeJob implements ShouldQueue
     public function __construct(
         public readonly int $volumeId,
         public readonly int $targetSizeGb,
+        public readonly ?int $previousSizeGb = null,
     ) {}
 
     /**
@@ -45,45 +51,111 @@ final class ResizeStorageVolumeJob implements ShouldQueue
      */
     public function middleware(): array
     {
-        return [
-            (new WithoutOverlapping('volume:'.$this->volumeId))
+        $middlewares = [];
+        $vmId = StorageVolumeAttachment::query()
+            ->where('storage_volume_id', $this->volumeId)
+            ->value('virtual_machine_id');
+
+        if (is_int($vmId) && $vmId > 0) {
+            $middlewares[] = (new WithoutOverlapping('vm:'.$vmId))
                 ->shared()
                 ->releaseAfter(15)
-                ->expireAfter(360),
-        ];
+                ->expireAfter(360);
+        }
+
+        $middlewares[] = (new WithoutOverlapping('volume:'.$this->volumeId))
+            ->shared()
+            ->releaseAfter(15)
+            ->expireAfter(360);
+
+        return $middlewares;
     }
 
-    public function handle(HypervisorManager $hypervisorManager, AuditLogger $auditLogger): void
-    {
-        $volume = StorageVolume::query()->with(['host', 'storagePool'])->find($this->volumeId);
+    public function handle(
+        HypervisorManager $hypervisorManager,
+        AuditLogger $auditLogger,
+        ?PoolCapacityGuard $capacityGuard = null,
+    ): void {
+        $capacityGuard ??= app(PoolCapacityGuard::class);
+        $volume = StorageVolume::query()->with(['host', 'storagePool', 'attachment.virtualMachine'])->find($this->volumeId);
         if ($volume === null) {
             return;
         }
 
+        $attachment = $volume->attachment;
+        $vmLease = $attachment !== null ? VmOperationLease::forVm($attachment->virtual_machine_id) : null;
+
+        if ($vmLease !== null && ! $vmLease->acquire()) {
+            $this->release(15);
+
+            return;
+        }
+
+        try {
+            $volLease = VmOperationLease::forVolume($volume->id);
+            if (! $volLease->acquire()) {
+                $this->release(15);
+
+                return;
+            }
+
+            try {
+                $this->executeResize($volume, $hypervisorManager, $auditLogger, $capacityGuard);
+            } finally {
+                $volLease->release();
+            }
+        } finally {
+            $vmLease?->release();
+        }
+    }
+
+    private function executeResize(
+        StorageVolume $volume,
+        HypervisorManager $hypervisorManager,
+        AuditLogger $auditLogger,
+        PoolCapacityGuard $capacityGuard,
+    ): void {
         $pool = $volume->storagePool;
         $driver = $hypervisorManager->driverForHost($volume->host);
+        $oldSize = $this->previousSizeGb ?? $volume->size_gb;
 
         try {
             $resources = $driver->getPoolResources($volume->host, $pool->name);
             if ($resources->totalGb > 0) {
                 $pool->update(['total_gb' => $resources->totalGb, 'used_gb' => $resources->usedGb, 'synced_at' => now()]);
+                $pool->refresh();
             }
         } catch (Throwable) {
             // Continue with persisted pool metrics if live resource check is temporarily unavailable.
         }
 
-        $oldSize = $volume->size_gb;
+        if ($capacityGuard->isCutoffTripped($pool)) {
+            $this->rollbackToAvailable($volume, $oldSize, Cast::string(__('messages.storage.volume_no_eligible_pool')));
+
+            return;
+        }
+
+        $freshAttachment = $volume->attachment()->with('virtualMachine')->first();
+        if (
+            $volume->content_type === VolumeContentType::Block
+            && $freshAttachment !== null
+            && ! ($freshAttachment->virtualMachine->status instanceof Stopped)
+        ) {
+            $this->rollbackToAvailable($volume, $oldSize, Cast::string(__('messages.storage.volume_resize_requires_stop')));
+
+            return;
+        }
 
         try {
             $resized = $driver->resizeCustomVolume($volume, $pool->name, $this->targetSizeGb);
         } catch (Throwable) {
-            $this->rollbackToAvailable($volume);
+            $this->rollbackToAvailable($volume, $oldSize);
 
             return;
         }
 
         if (! $resized) {
-            $this->rollbackToAvailable($volume);
+            $this->rollbackToAvailable($volume, $oldSize);
 
             return;
         }
@@ -123,10 +195,11 @@ final class ResizeStorageVolumeJob implements ShouldQueue
         ]);
     }
 
-    private function rollbackToAvailable(StorageVolume $volume): void
+    private function rollbackToAvailable(StorageVolume $volume, int $previousSizeGb, ?string $error = null): void
     {
+        $volume->size_gb = $previousSizeGb;
         $volume->status->transitionTo(Available::class);
-        $volume->error = Cast::string(__('messages.storage.volume_resize_failed'));
+        $volume->error = $error ?? Cast::string(__('messages.storage.volume_resize_failed'));
         $volume->save();
         StorageVolumeStatusUpdated::dispatch($volume->refresh()->loadMissing('attachment.virtualMachine'));
     }

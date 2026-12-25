@@ -24,11 +24,13 @@ final class MountPathValidator
     public static function normalize(string $path): string
     {
         $trimmed = trim($path);
-        if ($trimmed === '/') {
+        $collapsed = preg_replace('#/+#', '/', $trimmed);
+        $normalized = is_string($collapsed) ? $collapsed : $trimmed;
+        if ($normalized === '/') {
             return '/';
         }
 
-        return rtrim($trimmed, '/');
+        return rtrim($normalized, '/');
     }
 
     /**
@@ -41,7 +43,7 @@ final class MountPathValidator
         }
 
         $path = self::normalize($rawPath);
-        if ($path === '' || ! str_starts_with($path, '/') || preg_match('#(^|/)\.\.(/|$)#', $path) === 1) {
+        if ($path === '' || ! str_starts_with($path, '/') || preg_match('#(^|/)\.\.?(/|$)#', $path) === 1) {
             throw ValidationException::withMessages(['mount_path' => [__('messages.storage.mount_path_invalid')]]);
         }
 

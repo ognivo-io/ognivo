@@ -40,16 +40,20 @@ final class ResizeStorageVolumeAction
 
         $lock = Cache::lock(sprintf('user_quota_lock:%d', $volume->user_id), 10);
 
-        /** @var StorageVolume $updated */
-        $updated = $lock->block(5, fn (): StorageVolume => DB::transaction(fn (): StorageVolume => $this->reserveAndTransition($volume->id, $dto->sizeGb)));
+        /** @var array{volume: StorageVolume, previous_size_gb: int} $result */
+        $result = $lock->block(5, fn (): array => DB::transaction(fn (): array => $this->reserveAndTransition($volume->id, $dto->sizeGb)));
 
+        $updated = $result['volume'];
         StorageVolumeStatusUpdated::dispatch($updated);
-        ResizeStorageVolumeJob::dispatch($updated->id, $dto->sizeGb)->afterCommit();
+        ResizeStorageVolumeJob::dispatch($updated->id, $dto->sizeGb, $result['previous_size_gb'])->afterCommit();
 
         return $updated;
     }
 
-    private function reserveAndTransition(int $volumeId, int $targetSizeGb): StorageVolume
+    /**
+     * @return array{volume: StorageVolume, previous_size_gb: int}
+     */
+    private function reserveAndTransition(int $volumeId, int $targetSizeGb): array
     {
         $volume = StorageVolume::query()->where('id', $volumeId)->with('attachment.virtualMachine')->firstOrFail();
         $quota = UserQuota::query()->where('user_id', $volume->user_id)->lockForUpdate()->first();
@@ -66,14 +70,16 @@ final class ResizeStorageVolumeAction
 
         $this->assertRequiresStopForAttachedBlock($locked);
 
-        $delta = $targetSizeGb - $locked->size_gb;
+        $previousSizeGb = $locked->size_gb;
+        $delta = $targetSizeGb - $previousSizeGb;
         $this->assertQuotaAndPoolFit($quota, $pool, $locked->user_id, $targetSizeGb, $delta);
 
+        $locked->size_gb = $targetSizeGb;
         $locked->status->transitionTo(Resizing::class);
         $locked->error = null;
         $locked->save();
 
-        return $locked;
+        return ['volume' => $locked, 'previous_size_gb' => $previousSizeGb];
     }
 
     private function assertRequiresStopForAttachedBlock(StorageVolume $volume): void

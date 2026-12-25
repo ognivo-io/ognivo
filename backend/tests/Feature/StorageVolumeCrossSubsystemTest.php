@@ -20,6 +20,8 @@ use App\Services\VmLifecycleService;
 use App\States\Snapshot\Restoring;
 use App\States\Vm\Deleted;
 use App\States\Vm\Running;
+use App\ValueObjects\Hypervisor\AttachedDeviceInfo;
+use App\ValueObjects\Hypervisor\InstanceStorageLayout;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -125,4 +127,79 @@ test('RestoreSnapshotJob reconciles attached storage devices post-restore', func
     HypervisorManager::resetFake();
 
     expect($reconciled)->toBeTrue();
+});
+
+test('RestoreSnapshotJob aborts before restore when live volume was deleted or reassigned', function (): void {
+    $host = Host::factory()->create(['driver' => 'fake', 'is_active' => true, 'status' => 'ok']);
+    $vm = VirtualMachine::factory()->create(['host_id' => $host->id, 'status' => Running::$name]);
+    $otherVm = VirtualMachine::factory()->create(['user_id' => $vm->user_id, 'host_id' => $host->id, 'status' => Running::$name]);
+    $reassigned = StorageVolume::factory()->available()->create([
+        'user_id' => $vm->user_id,
+        'host_id' => $host->id,
+        'incus_project' => $vm->incus_project,
+    ]);
+    StorageVolumeAttachment::create([
+        'storage_volume_id' => $reassigned->id,
+        'virtual_machine_id' => $otherVm->id,
+        'device_name' => 'vol-'.$reassigned->id,
+        'status' => StorageVolumeAttachmentStatus::Attached,
+    ]);
+
+    $snapshot = VmSnapshot::create([
+        'virtual_machine_id' => $vm->id,
+        'user_id' => $vm->user_id,
+        'name' => 'snap-conflict-test',
+        'status' => Restoring::$name,
+    ]);
+
+    $fake = new FakeHypervisorDriver;
+    $fake->setActionCallback('getInstanceStorageLayout', static fn (): InstanceStorageLayout => new InstanceStorageLayout(
+        rootPool: 'default',
+        rootSizeGb: $vm->disk_gb,
+        attachedVolumes: [
+            new AttachedDeviceInfo(
+                deviceName: 'vol-'.$reassigned->id,
+                pool: 'default',
+                source: $reassigned->incus_name,
+            ),
+        ],
+    ));
+    HypervisorManager::fake($fake);
+
+    $restoreCalled = false;
+    $backupTarget = new class($restoreCalled) implements BackupTargetInterface
+    {
+        public function __construct(private bool &$restoreCalled) {}
+
+        public function create(VirtualMachine $vm, string $name): bool
+        {
+            return true;
+        }
+
+        public function restore(VirtualMachine $vm, string $name): bool
+        {
+            $this->restoreCalled = true;
+
+            return true;
+        }
+
+        public function delete(VirtualMachine $vm, string $name): bool
+        {
+            return true;
+        }
+
+        public function list(VirtualMachine $vm): array
+        {
+            return [];
+        }
+    };
+
+    try {
+        expect(fn () => (new RestoreSnapshotJob($snapshot))->handle($backupTarget))
+            ->toThrow(RuntimeException::class);
+    } finally {
+        HypervisorManager::resetFake();
+    }
+
+    expect($restoreCalled)->toBeFalse();
 });

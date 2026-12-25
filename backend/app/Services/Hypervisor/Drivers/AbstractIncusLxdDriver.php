@@ -1705,8 +1705,12 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
     public function createCustomVolume(StorageVolume $volume, string $poolName): bool
     {
         $host = $this->host ?? $volume->host;
+        $client = $this->clientForHost($host);
+        $provisioner = $this->projectProvisioner ?? app(TenantProjectProvisioner::class);
+        $provisioner->ensureProject($client, $volume->incus_project, $volume->user->quota, $poolName);
+
         $response = (new IncusVolumeClient)->createCustomVolume(
-            $this->clientForHost($host),
+            $client,
             $poolName,
             $volume->incus_project,
             $volume->incus_name,

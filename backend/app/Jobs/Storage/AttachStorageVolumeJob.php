@@ -168,13 +168,13 @@ final class AttachStorageVolumeJob implements ShouldQueue
 
     private function failAttachment(StorageVolumeAttachment $attachment, int $volumeId, string $message): void
     {
-        $attachment->status = StorageVolumeAttachmentStatus::Failed;
-        $attachment->error = $message;
-        $attachment->save();
-
         $volume = $attachment->volume()->first();
+        $attachment->delete();
+
         if ($volume !== null) {
-            StorageVolumeStatusUpdated::dispatch($volume->loadMissing('attachment.virtualMachine'));
+            $volume->error = $message;
+            $volume->save();
+            StorageVolumeStatusUpdated::dispatch($volume->refresh()->loadMissing('attachment.virtualMachine'));
         }
     }
 }

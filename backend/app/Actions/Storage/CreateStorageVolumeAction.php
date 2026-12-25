@@ -13,6 +13,7 @@ use App\Jobs\Storage\CreateStorageVolumeJob;
 use App\Models\Host;
 use App\Models\StorageVolume;
 use App\Models\StorageVolumeAttachment;
+use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Services\Storage\StoragePoolPlacementSelector;
@@ -63,8 +64,7 @@ final class CreateStorageVolumeAction
         $quota = UserQuota::query()->where('user_id', $dto->userId)->lockForUpdate()->first();
         $this->assertQuotaAllows($quota, $dto->userId, $dto->sizeGb);
 
-        $vm = $this->resolveTargetVm($dto);
-        $hostId = $vm !== null ? $vm->host_id : $dto->hostId;
+        $hostId = $this->resolveHostIdWithoutLock($dto);
         if ($hostId === null) {
             throw ValidationException::withMessages(['host_id' => [__('messages.storage.volume_host_required')]]);
         }
@@ -79,6 +79,7 @@ final class CreateStorageVolumeAction
             throw ValidationException::withMessages(['size_gb' => [__('messages.storage.volume_no_eligible_pool')]]);
         }
 
+        $vm = $this->resolveTargetVm($dto, $host->id);
         $mountPath = $this->resolveMountPathForFlowA($dto, $vm);
         $project = $this->resolveProjectName($dto->userId, $vm);
 
@@ -139,14 +140,28 @@ final class CreateStorageVolumeAction
         }
     }
 
-    private function resolveTargetVm(CreateStorageVolumeDTO $dto): ?VirtualMachine
+    private function resolveHostIdWithoutLock(CreateStorageVolumeDTO $dto): ?int
+    {
+        if ($dto->virtualMachineId === null) {
+            return $dto->hostId;
+        }
+
+        $vm = VirtualMachine::query()->where('id', $dto->virtualMachineId)->first();
+        if (! $vm instanceof VirtualMachine || $vm->user_id !== $dto->userId) {
+            throw ValidationException::withMessages(['virtual_machine_id' => [__('messages.storage.volume_vm_invalid')]]);
+        }
+
+        return $vm->host_id;
+    }
+
+    private function resolveTargetVm(CreateStorageVolumeDTO $dto, int $lockedHostId): ?VirtualMachine
     {
         if ($dto->virtualMachineId === null) {
             return null;
         }
 
         $vm = VirtualMachine::query()->where('id', $dto->virtualMachineId)->lockForUpdate()->first();
-        if (! $vm instanceof VirtualMachine || $vm->user_id !== $dto->userId) {
+        if (! $vm instanceof VirtualMachine || $vm->user_id !== $dto->userId || $vm->host_id !== $lockedHostId) {
             throw ValidationException::withMessages(['virtual_machine_id' => [__('messages.storage.volume_vm_invalid')]]);
         }
 
@@ -186,8 +201,8 @@ final class CreateStorageVolumeAction
             return $vm->incus_project;
         }
 
-        $projectName = DB::table('users')->where('id', $userId)->value('project_name');
+        $user = User::query()->findOrFail($userId);
 
-        return is_string($projectName) && $projectName !== '' ? $projectName : 'proj-'.$userId;
+        return $user->ensureProjectName();
     }
 }
