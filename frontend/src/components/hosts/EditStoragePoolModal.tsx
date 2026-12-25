@@ -38,7 +38,9 @@ export function EditStoragePoolModal({
   const [allowedTypes, setAllowedTypes] = useState<InstanceTypeScope>(
     pool.allowed_instance_types
   );
-  const [isActive, setIsActive] = useState<boolean>(pool.is_active);
+  const [isActive, setIsActive] = useState<boolean>(
+    pool.needs_review && pool.supported_volume_types.length > 0 ? true : pool.is_active
+  );
   const [allowSnapshots, setAllowSnapshots] = useState<boolean>(pool.allow_snapshots);
   const [manualTotalGb, setManualTotalGb] = useState<string>(
     pool.manual_total_gb !== null ? String(pool.manual_total_gb) : ""
@@ -167,6 +169,53 @@ export function EditStoragePoolModal({
             </div>
           )}
 
+          <div
+            className={`flex items-center justify-between gap-4 p-3.5 rounded-xl border transition-colors ${
+              isActive
+                ? "bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-200 dark:border-emerald-800/70"
+                : "bg-amber-50/70 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800/70"
+            }`}
+          >
+            <div className="min-w-0 space-y-0.5">
+              <span className="text-xs font-semibold text-gray-900 dark:text-white block">
+                {t("storage.pools.edit.activeLabel")}
+              </span>
+              <p
+                className={`text-[11px] ${
+                  isActive
+                    ? "text-emerald-800 dark:text-emerald-300"
+                    : "text-amber-800 dark:text-amber-300"
+                }`}
+              >
+                {isActive
+                  ? t("storage.pools.edit.statusActiveDesc")
+                  : t("storage.pools.edit.statusInactiveDesc")}
+              </p>
+              {pool.needs_review && isActive && (
+                <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                  {t("storage.pools.edit.needsReviewEnableHint")}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isActive}
+              aria-label={t("storage.pools.edit.activeLabel")}
+              disabled={unsupportedDriver}
+              onClick={() => setIsActive((prev) => !prev)}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed ${
+                isActive ? "bg-emerald-600" : "bg-gray-300 dark:bg-gray-700"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  isActive ? "translate-x-6" : "translate-x-1"
+                }`}
+              />
+            </button>
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
@@ -208,22 +257,7 @@ export function EditStoragePoolModal({
             )}
           </div>
 
-          <div className="space-y-2.5 pt-1">
-            <label className="flex items-start space-x-2.5 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isActive}
-                disabled={unsupportedDriver}
-                onChange={(e) => setIsActive(e.target.checked)}
-                className="mt-0.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-              />
-              <span>
-                <span className="font-medium block">{t("storage.pools.edit.activeLabel")}</span>
-                <span className="text-[11px] text-gray-500 dark:text-gray-400">
-                  {t("storage.pools.edit.activeHint")}
-                </span>
-              </span>
-            </label>
+          <div className="pt-1">
             <label className="flex items-start space-x-2.5 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
               <input
                 type="checkbox"

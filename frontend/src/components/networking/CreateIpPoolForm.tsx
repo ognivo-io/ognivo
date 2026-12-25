@@ -26,12 +26,15 @@ export interface LockedIpPoolHost {
 export interface CreateIpPoolFormProps {
   /** When set, locks the target compute node and skips loading the host list. */
   lockedHost?: LockedIpPoolHost;
+  formId?: string;
+  hideFooter?: boolean;
   onSuccess: (newPool: IpPool) => void;
   onCancel?: () => void;
   submitLabel?: string;
   cancelLabel?: string;
   resetOnSuccess?: boolean;
   onSubmittingChange?: (submitting: boolean) => void;
+  onDraftStateChange?: (hasDraft: boolean) => void;
 }
 
 /**
@@ -39,12 +42,15 @@ export interface CreateIpPoolFormProps {
  */
 export function CreateIpPoolForm({
   lockedHost,
+  formId,
+  hideFooter = false,
   onSuccess,
   onCancel,
   submitLabel,
   cancelLabel,
   resetOnSuccess = false,
   onSubmittingChange,
+  onDraftStateChange,
 }: CreateIpPoolFormProps) {
   const { t } = useI18n();
 
@@ -95,6 +101,11 @@ export function CreateIpPoolForm({
   useEffect(() => {
     onSubmittingChange?.(loading);
   }, [loading, onSubmittingChange]);
+
+  const hasDraft = Boolean(name.trim() || cidr.trim());
+  useEffect(() => {
+    onDraftStateChange?.(hasDraft);
+  }, [hasDraft, onDraftStateChange]);
 
   const clearFieldError = (field: string) => {
     setFieldErrors((prev) => {
@@ -312,7 +323,7 @@ export function CreateIpPoolForm({
         </div>
       )}
 
-      <form method="post" onSubmit={handleSubmit} className="space-y-3.5">
+      <form id={formId} method="post" onSubmit={handleSubmit} className="space-y-3.5">
         <IpPoolFormFields
           twoColumnLayout
           ipVersion={ipVersion}
@@ -591,30 +602,32 @@ export function CreateIpPoolForm({
           </div>
         </IpPoolFormFields>
 
-        <div className="flex items-center justify-end space-x-3 pt-4 border-t border-gray-100 dark:border-gray-800">
-          {onCancel && (
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={loading}
-              className="px-4 py-2.5 rounded-xl text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-            >
-              {cancelLabel ?? t("cancel")}
-            </button>
-          )}
-          <button
-            type="submit"
-            disabled={loading}
-            className="flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold shadow-md shadow-teal-500/20 transition disabled:opacity-50"
-          >
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4" />
+        {!hideFooter && (
+          <div className="flex items-center justify-end space-x-3 pt-4 border-t border-gray-100 dark:border-gray-800">
+            {onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                disabled={loading}
+                className="px-4 py-2.5 rounded-xl text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                {cancelLabel ?? t("cancel")}
+              </button>
             )}
-            <span>{submitLabel ?? t("createPoolAction")}</span>
-          </button>
-        </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold shadow-md shadow-teal-500/20 transition disabled:opacity-50"
+            >
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4" />
+              )}
+              <span>{submitLabel ?? t("createPoolAction")}</span>
+            </button>
+          </div>
+        )}
       </form>
     </>
   );

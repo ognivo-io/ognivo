@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { ArrowRight, CheckCircle2, Network } from "lucide-react";
+import React, { useId, useRef, useState } from "react";
+import { ArrowRight, CheckCircle2, Loader2, Network, Plus } from "lucide-react";
 import type { HostNode, IpPool } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { formatPlanRam } from "@/components/plans/VpsPlanCard";
@@ -26,11 +26,23 @@ export function NodeOnboardingIpStep({
   onSkip,
 }: NodeOnboardingIpStepProps) {
   const { t } = useI18n();
+  const formId = useId();
   const [submitting, setSubmitting] = useState(false);
+  const [hasDraft, setHasDraft] = useState(false);
+  const continueAfterSaveRef = useRef(true);
 
   const usableCpu = host.capacity?.cpu?.usable ?? host.total_cpu_cores;
   const usableRamMb = host.capacity?.ram?.usable ?? host.total_ram_mb;
   const storagePoolsCount = host.storage_pools_count ?? 0;
+
+  const handlePoolSaved = (pool: IpPool) => {
+    const shouldContinue = continueAfterSaveRef.current;
+    continueAfterSaveRef.current = true;
+    onPoolAdded(pool);
+    if (shouldContinue) {
+      onContinue();
+    }
+  };
 
   return (
     <div className="space-y-3">
@@ -64,31 +76,82 @@ export function NodeOnboardingIpStep({
       </div>
 
       <CreateIpPoolForm
+        formId={formId}
+        hideFooter
         lockedHost={{ id: host.id, name: host.name, region: host.region }}
         resetOnSuccess
-        onSuccess={onPoolAdded}
+        onSuccess={handlePoolSaved}
         onSubmittingChange={setSubmitting}
-        submitLabel={t("wizardAddIpPoolBtn")}
+        onDraftStateChange={setHasDraft}
       />
 
-      <div className="flex items-center justify-between pt-3 border-t border-gray-100 dark:border-gray-800">
-        <button
-          type="button"
-          onClick={onSkip}
-          disabled={submitting}
-          className="px-4 py-2.5 rounded-xl text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition disabled:opacity-50"
-        >
-          {t("wizardSkipForNow")}
-        </button>
-        <button
-          type="button"
-          onClick={onContinue}
-          disabled={submitting}
-          className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-500/20 transition disabled:opacity-50"
-        >
-          <span>{t("wizardContinueToPools")}</span>
-          <ArrowRight className="w-4 h-4" />
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
+        <div>
+          {(hasDraft || addedPools.length === 0) && (
+            <button
+              type="button"
+              onClick={onSkip}
+              disabled={submitting}
+              className="px-4 py-2.5 rounded-xl text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition disabled:opacity-50"
+            >
+              {t("wizardSkipForNow")}
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {hasDraft ? (
+            <>
+              <button
+                type="submit"
+                form={formId}
+                disabled={submitting}
+                onClick={() => {
+                  continueAfterSaveRef.current = false;
+                }}
+                className="inline-flex items-center space-x-1.5 px-4 py-2.5 rounded-xl border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/30 hover:bg-teal-100 dark:hover:bg-teal-900/40 text-teal-800 dark:text-teal-200 text-xs font-semibold transition disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{t("wizardSaveAndAddAnother")}</span>
+              </button>
+              <button
+                type="submit"
+                form={formId}
+                disabled={submitting}
+                onClick={() => {
+                  continueAfterSaveRef.current = true;
+                }}
+                className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-500/20 transition disabled:opacity-50"
+              >
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ArrowRight className="w-4 h-4" />
+                )}
+                <span>{t("wizardSaveAndContinue")}</span>
+              </button>
+            </>
+          ) : addedPools.length > 0 ? (
+            <button
+              type="button"
+              onClick={onContinue}
+              disabled={submitting}
+              className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-500/20 transition disabled:opacity-50"
+            >
+              <span>{t("wizardContinueToPools")}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold opacity-40 cursor-not-allowed"
+            >
+              <span>{t("wizardSaveAndContinue")}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

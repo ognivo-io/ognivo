@@ -204,7 +204,7 @@ export function StoragePoolCard({
                   }
                   className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold disabled:opacity-50 transition"
                 >
-                  {t("storage.pools.usage.instances_and_volumes")}
+                  {t("storage.pools.review.enableBoth")}
                 </button>
                 <button
                   type="button"
@@ -212,7 +212,7 @@ export function StoragePoolCard({
                   onClick={() => onQuickReview(pool, { is_active: true, usage: "instances" })}
                   className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-800 dark:text-gray-200 text-[11px] font-semibold disabled:opacity-50 transition"
                 >
-                  {t("storage.pools.usage.instances")}
+                  {t("storage.pools.review.enableInstances")}
                 </button>
               </>
             )}
@@ -223,7 +223,7 @@ export function StoragePoolCard({
                 onClick={() => onQuickReview(pool, { is_active: true, usage: "volumes" })}
                 className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-800 dark:text-gray-200 text-[11px] font-semibold disabled:opacity-50 transition"
               >
-                {t("storage.pools.usage.volumes")}
+                {t("storage.pools.review.enableVolumes")}
               </button>
             )}
             <button
