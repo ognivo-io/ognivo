@@ -147,6 +147,7 @@ Read by `HostSelector` (placement) and `HostCapacityGuard` (hard capacity limits
 | `PROVISION_NETWORK_WAIT_SECONDS` | `120` | `120` | How long the provisioning job waits for the instance network |
 | `PROVISION_POLL_INTERVAL_SECONDS` | `10` | `10` | Polling interval of the provisioning job |
 | `PROVISION_JOB_DEADLINE_SECONDS` | `900` | `900` | Overall provisioning job deadline |
+| `PROVISION_VM_OPERATION_LEASE_TTL_SECONDS` | `300` | `300` | Default Redis TTL in seconds for `VmOperationLease` guarding concurrent VM/volume mutations (safely above the 120 s hypervisor operation wait) |
 | `ACCESS_MATERIAL_TTL_MINUTES` | `30` | `30` | Lifetime in minutes for ephemeral encrypted guest password hashes stored in `access_provisions` before expiration and purge |
 | `PASSWORD_HASH_ROUNDS` | `100000` | `100000` | SHA-512 crypt (`$6$rounds=...`) cost used by `GuestPasswordHasher` (clamped to `1000`–`999999999`) |
 | `ACCESS_PROVISION_SWEEP_SECONDS` | `120` | `120` | Age threshold in seconds after which stale `pending` guest access provisions are re-dispatched by `VmReconciliationService` |
