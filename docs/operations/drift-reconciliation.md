@@ -12,6 +12,7 @@ This runbook explains how Ognivo detects, classifies, and safely reconciles infr
 | `resource_mismatch` | `warning` | Observed CPU, RAM, disk, or network limits differ from the database specification. | Possible plan-change reconciliation pending. |
 | `missing_on_host` | `warning` | The database expects an instance on the host, but reconciliation did not find it. | VM may have been destroyed outside the panel. |
 | `state_mismatch` | `info` | Live hypervisor power state differs from the database state. | Display/state discrepancy only. |
+| `pool_mismatch` | `warning` | Live `devices.root.pool` differs from `virtual_machines.host_storage_pool_id`. | Post-upgrade backfill discrepancy or out-of-band `incus move -s`. |
 
 Severity sorting on `/admin/drift` defaults to **Critical → Warning → Info**, then newest `id` first.
 
@@ -34,6 +35,7 @@ Performs a targeted read-only Incus probe (`GET /1.0/instances/{name}?project={p
 - **`missing_on_host`:** Resolves when the instance is found on the host.
 - **`state_mismatch`:** Resolves when live state matches DB state.
 - **`resource_mismatch`:** Resolves when observed limits match DB columns and no active `reconciliation_required` plan change exists.
+- **`pool_mismatch`:** Resolves when live `root.pool` matches `virtual_machines.host_storage_pool_id` (`pool.name`).
 
 ### 3.2 Contextual Primary Actions
 - **Retry Delete** (`orphan_instance` / `cleanup_failed` when host status is `ok`): Sends `POST /api/v1/vms/{id}/action` with `{ action: "delete", force: true }`.

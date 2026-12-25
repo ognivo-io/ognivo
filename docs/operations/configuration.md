@@ -142,8 +142,7 @@ Read by `HostSelector` (placement) and `HostCapacityGuard` (hard capacity limits
 | :--- | :--- | :--- | :--- |
 | `PROVISION_HOST_CPU_RESERVE_CORES` | `0` | `1` | CPU cores reserved for the host OS |
 | `PROVISION_HOST_RAM_RESERVE_MB` | `1024` | `2048` | RAM reserved for the host OS and Incus |
-| `PROVISION_HOST_DISK_RESERVE_GB` | `0` | `20` | Disk reserved for snapshots, images, and logs |
-| `PROVISION_STORAGE_POOL` | `default` | `default` | Incus storage pool used for instances and disk capacity |
+| `PROVISION_HOST_DISK_RESERVE_GB` | `0` | `20` | Global fallback disk reserve (GiB) when `host_storage_pools.disk_reserve_gb` is `null` |
 | `PROVISION_NETWORK_WAIT_SECONDS` | `120` | `120` | How long the provisioning job waits for the instance network |
 | `PROVISION_POLL_INTERVAL_SECONDS` | `10` | `10` | Polling interval of the provisioning job |
 | `PROVISION_JOB_DEADLINE_SECONDS` | `900` | `900` | Overall provisioning job deadline |

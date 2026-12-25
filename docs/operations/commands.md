@@ -116,12 +116,12 @@ docker exec -it ognivo-backend php artisan scramble:cache && docker exec -it ogn
 | :--- | :--- |
 | `incus:generate-cert [--days=365] [--force]` | Generate or rotate the panel's self-signed mTLS client certificate. `--force` rotates even when an active certificate exists |
 | `incus:listen [host] [--once]` | Listen to Incus lifecycle events over WebSocket and sync VM states. Runs continuously in the `incus-events` container. `host` is a host ID or name. `--once` runs a single pass over active hosts and exits |
-| `vm:reconcile [host]` | Compare VMs in the database with the Incus nodes and record drift. `host` (ID or name) limits it to one node |
+| `vm:reconcile [host]` | Compare VMs in the database with the Incus nodes and record drift (including `pool_mismatch`). `host` (ID or name) limits it to one node |
 | `vps:reconcile-plan-changes` | Sweep stale `pending` / `applying` VPS plan changes and expire `awaiting_authorization` requests past timeout. See [VPS Plan Reconciliation](vps-plan-reconciliation.md) |
 | `snapshots:sync [host]` | Synchronize virtual machine snapshots from hypervisor backup targets to detect out-of-band snapshot changes. host (ID or name) limits it to one node |
 | `vm:sweep-stale-provisioning [--max-age-seconds=]` | Fail and compensate VMs stuck in `provisioning` past the job deadline. `--max-age-seconds` overrides the cutoff |
 | `access:purge-expired` | Scrub expired ephemeral encrypted guest password material from `access_provisions` in bounded chunks |
-| `hosts:sync-resources [host]` | Sync CPU, RAM and storage capacity from the hypervisors for hosts with `discovered` or `unknown` capacity (never overwrites capacity you set manually) |
+| `hosts:sync-resources [host]` | Sync CPU, RAM, `server_version`, and all storage pools (`host_storage_pools`) from hypervisors for hosts with `discovered` or `unknown` capacity (never overwrites manual CPU/RAM or per-pool `manual_total_gb`) |
 | `hosts:backfill-pins [--force]` | Compute and store `server_public_key_pin` (SPKI hash) for existing hosts from their stored server certificate. `--force` overwrites existing pins |
 | `hypervisor:cleanup-cert-keys` | Remove leftover `panel_cert_*.key` files from storage and temporary directories |
 | `images:verify-catalog [--skip-disabled] [--id=]` | Verify allowlist catalog images against their remote servers (simplestreams, Incus, LXD) and report reachability or missing aliases |

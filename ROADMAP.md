@@ -53,6 +53,7 @@ The following items are not currently scheduled, but are desirable candidates fo
 
 - **Instance QoS & I/O Telemetry:** Agentless, Incus-native disk IOPS/bandwidth limits and workload prioritization where supported by the instance type and storage backend, along with corresponding I/O telemetry visibility.
 - **System Notifications:** Built-in system and operational notifications for administrators and tenants (such as host/drift alerts, quota warnings, maintenance notices, and workload events), with optional multi-channel delivery through `NotificationChannelInterface`.
+- **Incus 7.0 LTS Capabilities:** Progressive, per-node adoption of Incus 7.0 LTS features while keeping Incus 6.0 LTS as the baseline supported version—gated through server version and authenticated API-extension detection.
 
 ## Roadmap Policy
 

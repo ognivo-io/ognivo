@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Per-Node Storage Pool Discovery, Roles & Placement (Phase 1):**
+  - Added `host_storage_pools` table (`UNIQUE(host_id, default_marker)`), `hosts.server_version`, `StorageDriver` (11 drivers, fail-closed `Unknown`), `StoragePoolUsage`, `StoragePoolStatus`, and `InstanceTypeScope` enums, plus `HostStoragePool` model and factories/seeder updates (including secondary `lvm-fast` pool on seeded `eu-west-1`).
+  - Added `IncusStorageClient` (strict non-secret `driver_config` allowlist, `getInstanceStorageLayout()`), `PoolCapacityGuard`, `StoragePoolPlacementSelector`, and `SelectOrValidatePoolStage` with per-pool overcommit accounting and hard `max_physical_usage_percent` cutoff.
+  - Added edit-only admin Storage Pool API endpoints (`/api/v1/admin/hosts/{host}/storage-pools*` including single `PATCH` policy/enable/dismiss and `POST .../set-default`), `SyncHostStoragePoolsAction`, `ListHostStoragePoolsQuery`, audit events (`host.storage_pool.discovered`, `host.storage_pool.updated`, `host.storage_pool.default_changed` in EN/BG), and `pool_mismatch` drift detection in `vm:reconcile`.
+  - Added `/nodes` Storage Pools drawer/edit modal, pending review notifications (sidebar amber badge computed from `hosts`, `NodesTable` `+N new pool(s)` chip, sync toast), ZFS `refquota` advisory, non-blocking experimental LXD warning, optional admin custom-deploy pool selector in `CreateVmModal`, and [`docs/features/storage.md`](docs/features/storage.md).
 - **Optional Per-User Two-Factor Authentication (2FA):**
   - Added per-user 2FA supporting **TOTP** (RFC 6238, recommended, local server-side SVG QR rendering via `pragmarx/google2fa` and `bacon/bacon-qr-code`) and **Email Verification Code** (6-digit synchronous SMTP delivery; explicitly weaker than TOTP and gated on configured SMTP via `SmtpAvailabilityChecker`).
   - Added method-agnostic driver contract (`TwoFactorMethodDriverInterface`), `TwoFactorMethodRegistry`, `user_two_factor_methods` / `user_two_factor_recovery_codes` / `two_factor_email_codes` tables, `config/two_factor.php` (`TWO_FACTOR_*` env vars), and 8 single-use Crockford Base32 recovery codes (persisted across method switches following Google's 2-Step Verification model).
@@ -17,6 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Added read-only hypervisor existence probe `InstanceProbeResult` + `HypervisorDriverInterface::probeInstance()` (strictly distinguishing verified Incus JSON `404` from unreachable hosts and HTML/HTTP errors), `DriftManagementService`, `POST /api/v1/admin/drift/{id}/recheck` (auto-finalizing confirmed-404 orphan deletions under Redis lock), `POST /api/v1/admin/drift/{id}/sync-state`, remediation modals (`ConfirmDeletionModal`, `ManualResolveDriftModal`), audit actions `drift.resolved` and `drift.state_synced` (EN/BG), and [`docs/operations/drift-reconciliation.md`](docs/operations/drift-reconciliation.md).
 
 ### Changed
+- **Breaking (Phase 1 Storage Pools):** Replaced host-level disk capacity fields with per-pool accounting on `host_storage_pools`:
+  - `virtual_machines.host_storage_pool_id` is now `NOT NULL` (`restrictOnDelete`), backfilled directly to each host's `default` pool during migration (no separate backfill command). Run `php artisan hosts:sync-resources` and `php artisan vm:reconcile` after upgrading to discover real pools and flag any `pool_mismatch` drift.
+  - Removed `hosts.total_storage_gb` and `hosts.disk_overcommit` columns, DTO/Request fields, `HostNodeResource` top-level fields, and frontend host form disk inputs (migrated to each host's `default` pool in `up()`).
+  - Removed `PROVISION_STORAGE_POOL` environment variable and `config('provisioning.storage_pool')` (`PROVISION_HOST_DISK_RESERVE_GB` is now the global fallback when `host_storage_pools.disk_reserve_gb` is `null`).
+  - Removed `TenantProjectProvisioner::discoverStoragePool()` and hardcoded `'default'` pool fallbacks; `InstanceSpecBuilder::build()` now requires an explicit storage pool name.
 - Added `users.session_version` verified by `EnforceSessionLifetimes` so enabling, disabling, switching, resetting 2FA, or resetting a password immediately invalidates all other active browser sessions across all session drivers (including Redis).
 - Deferred `auth.login.success` and Sanctum session creation on 2FA accounts until the second-factor challenge succeeds.
 - Required `current_password` plus a second factor (or recovery code) for both self-service email and password changes (`PUT /api/v1/me`) when 2FA is active; email changes invalidate pending email codes.
