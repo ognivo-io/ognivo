@@ -113,6 +113,11 @@ class VmLifecycleService
         if (! $authorizedByServiceToken) {
             $gateResponse = Gate::forUser($user)->inspect('executeAction', $vm);
             if ($gateResponse->denied()) {
+                $isLockedTenantDenial = $user !== null
+                    && ! $user->hasRole('admin')
+                    && $vm->user_id === $user->id
+                    && $vm->isSuspended();
+
                 $this->logger()->recordIndependent(new AuditEntry(
                     action: AuditAction::VmActionDenied,
                     outcome: AuditOutcome::Denied,
@@ -121,12 +126,31 @@ class VmLifecycleService
                     visibility: 'tenant',
                     context: [
                         'action' => $action,
-                        'reason' => 'policy_denial',
+                        'reason' => $isLockedTenantDenial ? 'vm_administratively_suspended' : 'policy_denial',
                     ],
                 ));
 
                 abort(403, $gateResponse->message() ?? 'Forbidden');
             }
+        }
+
+        if ($vm->isSuspended() && in_array($action, ['start', 'restart', 'reinstall', 'suspend'], true)) {
+            $this->logger()->recordIndependent(new AuditEntry(
+                action: AuditAction::VmActionDenied,
+                outcome: AuditOutcome::Denied,
+                subject: $vm,
+                tenantUserId: $vm->user_id,
+                visibility: 'tenant',
+                context: [
+                    'action' => $action,
+                    'reason' => 'vm_administratively_suspended',
+                ],
+            ));
+
+            abort(response()->json([
+                'message' => Cast::string(__('messages.vm.administratively_suspended')),
+                'code' => 'VM_ADMINISTRATIVELY_SUSPENDED',
+            ], 409));
         }
 
         if (! $this->canPerformAction($vm, $action)) {
@@ -781,7 +805,7 @@ class VmLifecycleService
     {
         return match ($action) {
             'start' => ! $vm->status->equals(Provisioning::class) && $vm->status->canTransitionTo(Running::class),
-            'stop' => $vm->status->canTransitionTo(Stopped::class),
+            'stop' => ! $vm->status->equals(Provisioning::class) && $vm->status->canTransitionTo(Stopped::class),
             'restart' => ! $vm->status->equals(Provisioning::class) && ($vm->status->equals(Running::class) || $vm->status->canTransitionTo(Running::class)),
             'suspend' => $vm->status->canTransitionTo(Suspended::class),
             'delete' => ! $vm->status->equals(Provisioning::class) && $vm->status->canTransitionTo(Deleting::class),

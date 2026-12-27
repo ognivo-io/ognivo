@@ -302,6 +302,8 @@ export function VmSnapshotsTab({ vm, user, isAdmin }: VmSnapshotsTabProps) {
   const isUnlimited = meta.max_snapshots === -1;
   const isQuotaReached = !isUnlimited && meta.remaining <= 0;
   const isHostUnavailable = Boolean(vm.host && vm.host.status !== "ok");
+  const isPolicyLocked = Boolean(vm.is_suspended);
+  const tenantLocked = !isAdmin && isPolicyLocked;
   const hostUnavailableTooltip =
     vm.host?.status === "unreachable" ? t("hostUnreachableTooltip") : t("hostUnavailableTooltip");
 
@@ -346,9 +348,11 @@ export function VmSnapshotsTab({ vm, user, isAdmin }: VmSnapshotsTabProps) {
           {/* Create Snapshot Button */}
           <button
             onClick={() => setCreateModalOpen(true)}
-            disabled={isQuotaReached || isTransitioningAny || isHostUnavailable}
+            disabled={isQuotaReached || isTransitioningAny || isHostUnavailable || tenantLocked}
             title={
-              isHostUnavailable
+              tenantLocked
+                ? t("suspensionLockedReadOnlyReason")
+                : isHostUnavailable
                 ? hostUnavailableTooltip
                 : isQuotaReached
                 ? t("snapshotQuotaExceeded")
@@ -413,8 +417,13 @@ export function VmSnapshotsTab({ vm, user, isAdmin }: VmSnapshotsTabProps) {
                       icon: RotateCcw,
                       label: t("restoreSnapshot"),
                       severity: "critical",
-                      disabled: !isReady || isTransitioningAny || actionLoading || isHostUnavailable,
-                      disabledReason: isHostUnavailable ? hostUnavailableTooltip : undefined,
+                      disabled:
+                        !isReady || isTransitioningAny || actionLoading || isHostUnavailable || isPolicyLocked,
+                      disabledReason: isPolicyLocked
+                        ? t("suspensionSnapshotRestoreBlocked")
+                        : isHostUnavailable
+                          ? hostUnavailableTooltip
+                          : undefined,
                       onSelect: () => setRestoreTarget(snapshot),
                     },
                     {
@@ -422,7 +431,8 @@ export function VmSnapshotsTab({ vm, user, isAdmin }: VmSnapshotsTabProps) {
                       icon: Trash2,
                       label: t("deleteSnapshot"),
                       severity: "critical",
-                      disabled: isTransitioning || isTransitioningAny || actionLoading,
+                      disabled: isTransitioning || isTransitioningAny || actionLoading || tenantLocked,
+                      disabledReason: tenantLocked ? t("suspensionLockedReadOnlyReason") : undefined,
                       onSelect: () => setDeleteTarget(snapshot),
                     },
                   ];

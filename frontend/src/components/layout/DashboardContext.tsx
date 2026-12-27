@@ -97,6 +97,7 @@ export interface DashboardContextValue {
     vm: VirtualMachine,
     action: "start" | "stop" | "restart" | "suspend" | "delete"
   ) => void;
+  handleRequestUnsuspendVm: (vm: VirtualMachine, scope?: "admin" | "external" | "all") => void;
   handleRequestReleaseIp: (ip: IpAllocation) => void;
   handleRequestDeleteUser: (userId: number, name: string) => void;
   handleRequestToggleUserStatus: (
@@ -279,6 +280,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
   const {
     handleRequestVmAction,
+    handleRequestUnsuspendVm,
     handleRequestReleaseIp,
     handleRequestDeleteUser,
     handleRequestToggleUserStatus,
@@ -378,6 +380,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       setConfirmDialog,
       requestConfirm,
       handleRequestVmAction,
+      handleRequestUnsuspendVm,
       handleRequestReleaseIp,
       handleRequestDeleteUser,
       handleRequestToggleUserStatus,
@@ -436,6 +439,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       setConfirmDialog,
       requestConfirm,
       handleRequestVmAction,
+      handleRequestUnsuspendVm,
       handleRequestReleaseIp,
       handleRequestDeleteUser,
       handleRequestToggleUserStatus,

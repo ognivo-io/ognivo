@@ -43,10 +43,10 @@ Idempotency-Key: fb-order-1042-provision
 | `hosts:read` | `GET /api/v1/external/hosts` |
 | `ips:read` | `GET /api/v1/external/ips` |
 | `users:read` | `GET /api/v1/external/users`, `GET /api/v1/external/users/{user}` |
-| `users:write` | `POST /api/v1/external/users`, `PUT /api/v1/external/users/{user}`, `POST /api/v1/external/users/{user}/status`, `DELETE /api/v1/external/users/{user}` (cannot create/modify/delete `admin` users) |
+| `users:write` | `POST /api/v1/external/users`, `PUT /api/v1/external/users/{user}`, `POST /api/v1/external/users/{user}/status` (supports optional `reason` and `note`; cannot modify non-active `admin`-suspended or `abuse`/`security` users — `403 ADMIN_LOCK_OVERRIDE_FORBIDDEN`), `DELETE /api/v1/external/users/{user}` (cannot create/modify/delete `admin` users) |
 | `vms:read` | `GET /api/v1/external/vms`, `GET /api/v1/external/vms/{virtualMachine}` |
 | `vms:provision` | `POST /api/v1/external/vms` |
-| `vms:lifecycle` | `POST /api/v1/external/vms/{virtualMachine}/action` (`start`, `stop`, `restart`, `suspend`, `delete`, `reinstall`) |
+| `vms:lifecycle` | `POST /api/v1/external/vms/{virtualMachine}/action` (`start`, `stop`, `restart`, `suspend` [runtime pause/freeze], `delete`, `reinstall`), `POST /api/v1/external/vms/{virtualMachine}/suspend` (adds/updates `external` slot in `vm_locks` + async stop), `POST /api/v1/external/vms/{virtualMachine}/unsuspend` (removes only the `external` lock slot; VM stays locked if `admin`/`account` locks remain, and stays stopped when unlocked) |
 | `vms:plan_change` | `POST /api/v1/external/vms/{virtualMachine}/plan-change` |
 | `vms:access` | `POST /api/v1/external/vms/{virtualMachine}/access/password` |
 | `snapshots:read` | `GET /api/v1/external/vms/{virtualMachine}/snapshots` |
@@ -64,7 +64,8 @@ Interactive OpenAPI 3.1 documentation for these endpoints is served at `/docs/ex
 Each `ServiceToken` has an independent per-minute rate limit (`service_tokens.rate_limit_per_minute`, default `60`).
 
 - **`401 Unauthorized`**: Missing, malformed, unknown, expired, or revoked `srv_` token.
-- **`403 Forbidden`**: Authenticated token lacks the required `TokenAbility` scope, or attempted to mutate an `admin` account.
+- **`403 Forbidden`**: Authenticated token lacks the required `TokenAbility` scope, attempted to mutate an `admin` account, or attempted to override/lift an administrator-placed VM suspension lock or restricted user suspension (`ADMIN_LOCK_OVERRIDE_FORBIDDEN`).
+- **`409 Conflict`**: Operation blocked by current instance state or active administrative suspension lock (`VM_ADMINISTRATIVELY_SUSPENDED` on `start`, `restart`, `reinstall`, `suspend` [freeze], `resetPassword`, `snapshot restore`, `volume attach`, or `plan change`).
 - **`422 Unprocessable Entity`**: Validation failed or `Idempotency-Key` payload mismatch.
 - **`429 Too Many Requests`**: Per-token rate limit exceeded. Respect the `Retry-After` response header before retrying.
 

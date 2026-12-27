@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Admin;
 
 use App\DTO\User\UpdateUserDTO;
+use App\Enums\User\UserStatusReason;
 use App\Models\User;
 use App\States\User\UserState;
 use Illuminate\Foundation\Http\FormRequest;
@@ -34,6 +35,8 @@ final class UpdateUserRequest extends FormRequest
             'password' => ['nullable', 'string', 'min:8'],
             'role' => ['required', 'string', Rule::in(['admin', 'customer'])],
             'status' => ['nullable', 'string', Rule::in(UserState::assignableValues())],
+            'status_reason' => ['nullable', 'string', Rule::in(array_column(UserStatusReason::cases(), 'value'))],
+            'status_note' => ['nullable', 'string', 'max:1000'],
             'quota_group_id' => ['nullable', 'integer', 'exists:quota_groups,id'],
             'quota' => ['nullable', 'array'],
             'quota.max_vms' => ['nullable', 'integer', 'min:-1'],

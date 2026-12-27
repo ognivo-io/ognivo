@@ -51,7 +51,7 @@ app/
 │   ├── Middleware/                   # SetAuditContext, SetImpersonationContext, ForbidImpersonationActions, EnsureUserIsActive, EnsureUserIsAdmin, SetLocaleMiddleware
 │   ├── Requests/                     # FormRequest validation classes grouped by domain
 │   └── Resources/                    # API serialization resources (strictly separating tenant vs. admin views)
-├── Jobs/                             # Queued async jobs (ProvisionVmJob, ExecuteVmActionJob, ReinstallVmJob, Create/Delete/RestoreSnapshotJob, Delete/SuspendUserWorkloadsJob, WarnExpiringPanelCertificateJob); audit context propagates automatically via Queue::createPayloadUsing and Queue::before in AppServiceProvider
+├── Jobs/                             # Queued async jobs (ProvisionVmJob, ExecuteVmActionJob, ReinstallVmJob, Create/Delete/RestoreSnapshotJob, DeleteUserWorkloadsJob, EnforceVmSuspensionJob, WarnExpiringPanelCertificateJob); audit context propagates automatically via Queue::createPayloadUsing and Queue::before in AppServiceProvider
 ├── Listeners/                        # Event listeners (AuditLockoutListener, VmStateChangedListener, SyncUserQuotaToHypervisorProjectListener)
 ├── Mail/ & Notifications/            # Queued transactional emails & alerts
 ├── Models/                           # Eloquent models (VirtualMachine, Host, Image, IpPool, IpAllocation, VmSnapshot, QuotaGroup, UserQuota, PanelCertificate, DriftReport, SystemSetting, AuditLog, AuditSeal, User)

@@ -122,6 +122,7 @@ export function VmAccessSection({
 
   const statusLower = vm.status.toLowerCase();
   const isRunning = statusLower === "running";
+  const isPolicyLocked = Boolean(vm.is_suspended);
   const isHostUnavailable = Boolean(vm.host && vm.host.status !== "ok");
   const capabilities = vm.capabilities;
   const accessStatus = vm.access_status ?? null;
@@ -135,6 +136,8 @@ export function VmAccessSection({
         return t("accessUnavailableNoAgent");
       case "access_pending":
         return t("accessUnavailablePending");
+      case "administratively_suspended":
+        return t("suspensionLockedReadOnlyReason");
       default:
         return t("accessUnavailableNotRunning");
     }
@@ -151,39 +154,49 @@ export function VmAccessSection({
           : null);
 
   const canResetPassword =
+    !isPolicyLocked &&
     !isHostUnavailable &&
     (capabilities ? capabilities.can_reset_password : isRunning && vm.access_method === "exec" && accessStatus !== "pending");
-  const resetDisabledReason = isHostUnavailable
-    ? t("accessUnavailableHost")
-    : !canResetPassword
-      ? translateUnavailableReason(inferredReason)
-      : null;
+  const resetDisabledReason = isPolicyLocked
+    ? t("suspensionLockedReadOnlyReason")
+    : isHostUnavailable
+      ? t("accessUnavailableHost")
+      : !canResetPassword
+        ? translateUnavailableReason(inferredReason)
+        : null;
 
   const isSshAbsent = capabilities?.ssh_server === "absent";
   const canManageKeys =
+    !isPolicyLocked &&
     !isHostUnavailable &&
     !isSshAbsent &&
     (capabilities ? capabilities.can_manage_keys : isRunning && vm.access_method === "exec" && accessStatus !== "pending");
-  const manageKeysDisabledReason = isHostUnavailable
-    ? t("accessUnavailableHost")
-    : capabilities?.unavailable_reason
-      ? translateUnavailableReason(capabilities.unavailable_reason)
-      : isSshAbsent
-        ? t("accessUnavailableSshAbsent")
-        : !canManageKeys
-          ? translateUnavailableReason(inferredReason)
-          : null;
+  const manageKeysDisabledReason = isPolicyLocked
+    ? t("suspensionLockedReadOnlyReason")
+    : isHostUnavailable
+      ? t("accessUnavailableHost")
+      : capabilities?.unavailable_reason
+        ? translateUnavailableReason(capabilities.unavailable_reason)
+        : isSshAbsent
+          ? t("accessUnavailableSshAbsent")
+          : !canManageKeys
+            ? translateUnavailableReason(inferredReason)
+            : null;
 
   const canRetry =
+    !isPolicyLocked &&
     !isHostUnavailable &&
     (capabilities ? capabilities.can_retry : isRunning && accessStatus === "failed");
-  const retryDisabledReason = isHostUnavailable
-    ? t("accessUnavailableHost")
-    : !isRunning
-      ? t("accessUnavailableNotRunning")
-      : null;
+  const retryDisabledReason = isPolicyLocked
+    ? t("suspensionLockedReadOnlyReason")
+    : isHostUnavailable
+      ? t("accessUnavailableHost")
+      : !isRunning
+        ? t("accessUnavailableNotRunning")
+        : null;
 
-  const canClickConsole = isConsoleAuthorized && Boolean(onOpenConsole) && isRunning && !isHostUnavailable;
+  const canClickConsole =
+    !isPolicyLocked && isConsoleAuthorized && Boolean(onOpenConsole) && isRunning && !isHostUnavailable;
 
   const getAccessStatusBadge = () => {
     switch (accessStatus) {

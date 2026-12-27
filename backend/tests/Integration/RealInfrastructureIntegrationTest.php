@@ -15,10 +15,10 @@ use App\Exceptions\IpPoolExhaustedException;
 use App\Jobs\CreateSnapshotJob;
 use App\Jobs\DeleteSnapshotJob;
 use App\Jobs\DeleteUserWorkloadsJob;
+use App\Jobs\EnforceVmSuspensionJob;
 use App\Jobs\ExecuteVmActionJob;
 use App\Jobs\ProvisionVmJob;
 use App\Jobs\RestoreSnapshotJob;
-use App\Jobs\SuspendUserWorkloadsJob;
 use App\Models\Host;
 use App\Models\Image;
 use App\Models\IpAllocation;
@@ -207,7 +207,7 @@ test('queue config sanity: REDIS retry_after is strictly greater than largest jo
         DeleteUserWorkloadsJob::class,
         ExecuteVmActionJob::class,
         ProvisionVmJob::class,
-        SuspendUserWorkloadsJob::class,
+        EnforceVmSuspensionJob::class,
         CreateSnapshotJob::class,
         RestoreSnapshotJob::class,
         DeleteSnapshotJob::class,

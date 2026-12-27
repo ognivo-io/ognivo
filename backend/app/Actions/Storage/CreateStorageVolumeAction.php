@@ -169,6 +169,13 @@ final class CreateStorageVolumeAction
             throw ValidationException::withMessages(['virtual_machine_id' => [__('messages.storage.volume_vm_invalid')]]);
         }
 
+        if ($vm->isSuspended()) {
+            abort(response()->json([
+                'message' => Cast::string(__('messages.vm.administratively_suspended')),
+                'code' => 'VM_ADMINISTRATIVELY_SUSPENDED',
+            ], 409));
+        }
+
         if ($dto->contentType === VolumeContentType::Block && $vm->instance_type === InstanceType::Container) {
             throw ValidationException::withMessages(['content_type' => [__('messages.storage.block_volume_vm_only')]]);
         }

@@ -45,6 +45,8 @@ enum AuditAction: string
     case VmActionDenied = 'vm.action.denied';
     case VmDeleteForced = 'vm.delete.forced';
     case VmDeletionAdminConfirmed = 'vm.deletion.admin_confirmed';
+    case VmAdminSuspended = 'vm.admin_suspended';
+    case VmAdminUnsuspended = 'vm.admin_unsuspended';
     case VmSnapshotCreated = 'vm.snapshot.created';
     case VmSnapshotRestored = 'vm.snapshot.restored';
     case VmSnapshotDeleted = 'vm.snapshot.deleted';

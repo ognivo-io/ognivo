@@ -231,6 +231,49 @@ final readonly class ForbidImpersonationActions
             abort(403, 'Drift remediation actions are forbidden while impersonating.');
         }
 
+        // 10. Admin VM suspension lock/unlock and user status mutations
+        if ($request->isMethod('POST') && (
+            $request->is('api/v1/admin/vms/*/suspend')
+            || $request->is('api/v1/admin/vms/*/unsuspend')
+        )) {
+            $vm = $request->route('virtualMachine');
+            $isSuspend = $request->is('api/v1/admin/vms/*/suspend');
+
+            $this->auditLogger->recordIndependent(new AuditEntry(
+                action: AuditAction::VmActionDenied,
+                outcome: AuditOutcome::Denied,
+                subject: $vm instanceof VirtualMachine ? $vm : $user,
+                tenantUserId: $vm instanceof VirtualMachine ? $vm->user_id : $user->id,
+                impersonatorId: $impersonatorId,
+                visibility: 'admin',
+                context: [
+                    'action' => $isSuspend ? 'vm.admin_suspend' : 'vm.admin_unsuspend',
+                    'reason' => 'forbidden_while_impersonating',
+                ],
+            ));
+
+            abort(403, 'Administrative VM suspension actions are forbidden while impersonating.');
+        }
+
+        if ($request->isMethod('POST') && $request->is('api/v1/admin/users/*/status')) {
+            $targetUser = $request->route('user');
+
+            $this->auditLogger->recordIndependent(new AuditEntry(
+                action: AuditAction::UserStatusChanged,
+                outcome: AuditOutcome::Denied,
+                subject: $targetUser instanceof User ? $targetUser : $user,
+                tenantUserId: $targetUser instanceof User ? $targetUser->id : $user->id,
+                impersonatorId: $impersonatorId,
+                visibility: 'admin',
+                context: [
+                    'action' => 'user.status_update',
+                    'reason' => 'forbidden_while_impersonating',
+                ],
+            ));
+
+            abort(403, 'Updating user account status is forbidden while impersonating.');
+        }
+
         return $next($request);
     }
 }

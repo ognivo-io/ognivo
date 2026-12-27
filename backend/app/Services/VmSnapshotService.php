@@ -32,6 +32,7 @@ use App\States\Snapshot\Restoring;
 use App\States\Vm\Running;
 use App\States\Vm\Stopped;
 use App\States\Vm\Suspended;
+use App\Support\Cast;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -140,11 +141,10 @@ class VmSnapshotService
                 $locked = VmSnapshot::query()->whereKey($resolvedSnapshot->id)->lockForUpdate()->firstOrFail();
 
                 if (! $locked->status->equals(Ready::class)) {
-                    throw new InvalidSnapshotStateException(
-                        $locked->status->getValue(),
-                        'restore',
-                        sprintf('Cannot restore snapshot "%s" while in "%s" status. Only "ready" snapshots can be restored.', $locked->name, $locked->status->getValue()),
-                    );
+                    throw new InvalidSnapshotStateException($locked->status->getValue(), 'restore', sprintf('Cannot restore snapshot "%s" while in "%s" status. Only "ready" snapshots can be restored.', $locked->name, $locked->status->getValue()));
+                }
+                if ($vm->isSuspended()) {
+                    abort(response()->json(['message' => Cast::string(__('messages.vm.administratively_suspended')), 'code' => 'VM_ADMINISTRATIVELY_SUSPENDED'], 409));
                 }
 
                 $this->assertValidVmStateForRestore($vm, $locked);

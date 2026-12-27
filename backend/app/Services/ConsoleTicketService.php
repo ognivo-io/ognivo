@@ -728,6 +728,62 @@ final class ConsoleTicketService
     }
 
     /**
+     * Close all active terminal sessions belonging to a virtual machine.
+     * Per-session Redis or hypervisor errors are swallowed so teardown never blocks callers.
+     */
+    public function closeAllSessionsForVm(VirtualMachine $vm, string $reason): int
+    {
+        $vmSessionsKey = sprintf('console:vm_sessions:%d', $vm->id);
+        $activeSessions = [];
+
+        try {
+            $rawHash = Redis::hgetall($vmSessionsKey);
+            if (is_array($rawHash)) {
+                $activeSessions = $rawHash;
+            }
+        } catch (Throwable) {
+            return 0;
+        }
+
+        $closedCount = 0;
+
+        foreach ($activeSessions as $sid => $rawJson) {
+            $sessionId = Cast::string($sid);
+            if ($sessionId === '') {
+                continue;
+            }
+
+            try {
+                Redis::hdel($vmSessionsKey, $sessionId);
+                Redis::hdel('console:session_index', $sessionId);
+            } catch (Throwable) {
+                continue;
+            }
+
+            $record = [];
+            if ($rawJson !== '') {
+                try {
+                    /** @var array<string, mixed> $decoded */
+                    $decoded = json_decode($rawJson, true, 512, JSON_THROW_ON_ERROR);
+                    $record = $decoded;
+                } catch (Throwable) {
+                    $record = [];
+                }
+            }
+
+            try {
+                if ($this->closeSessionInternal($vm, $sessionId, $record, $reason)) {
+                    $closedCount++;
+                }
+            } catch (Throwable) {
+                continue;
+            }
+        }
+
+        return $closedCount;
+    }
+
+    /**
      * Internal cleanup logic for a closed terminal session.
      *
      * @param  array<string, mixed>  $record

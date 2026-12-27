@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Copy,
   Check,
+  ShieldBan,
 } from "lucide-react";
 import { VirtualMachine, User } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -193,6 +194,61 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
 
   return (
     <div className="space-y-6">
+      {vm.is_suspended && (
+        <div
+          data-testid="vm-overview-locked-banner"
+          className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/25 flex items-start space-x-3 text-xs text-rose-700 dark:text-rose-300"
+        >
+          <ShieldBan className="w-5 h-5 text-rose-500 flex-shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <div className="font-semibold text-rose-800 dark:text-rose-200">
+              {t("suspensionLockedBannerTitle")}
+            </div>
+            <div>{t("suspensionLockedBannerTenantDesc")}</div>
+            {vm.locks && vm.locks.length > 0 ? (
+              <ul className="space-y-1 text-[11px] pt-0.5">
+                {vm.locks.map((lock) => (
+                  <li key={lock.scope} className="flex flex-wrap gap-x-3 gap-y-0.5">
+                    <span className="font-semibold uppercase tracking-wide">{lock.scope}</span>
+                    <span>
+                      {t("suspensionReasonLabel")}:{" "}
+                      <span className="font-semibold">{lock.reason}</span>
+                    </span>
+                    {isAdmin && lock.note && (
+                      <span>
+                        {t("suspensionNoteDisplayLabel")}:{" "}
+                        <span className="font-mono">{lock.note}</span>
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] pt-0.5">
+                {vm.suspension_reason && (
+                  <span>
+                    {t("suspensionReasonLabel")}:{" "}
+                    <span className="font-semibold">{vm.suspension_reason}</span>
+                  </span>
+                )}
+                {isAdmin && vm.suspended_by_source && (
+                  <span>
+                    {t("suspensionSourceLabel")}:{" "}
+                    <span className="font-semibold">{vm.suspended_by_source}</span>
+                  </span>
+                )}
+                {isAdmin && vm.suspension_note && (
+                  <span>
+                    {t("suspensionNoteDisplayLabel")}:{" "}
+                    <span className="font-mono">{vm.suspension_note}</span>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {vm.status.toLowerCase() === "failed" && vm.failure_reason && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/25 flex items-start space-x-3 text-xs text-red-700 dark:text-red-300">
           <AlertCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />

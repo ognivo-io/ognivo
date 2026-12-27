@@ -21,6 +21,7 @@ use App\States\Vm\Deleting;
 use App\States\Vm\Failed;
 use App\States\Vm\Provisioning;
 use App\States\Vm\Running;
+use App\States\Vm\Stopped;
 use App\Support\Cast;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -242,6 +243,20 @@ final class ReinstallVmJob implements ShouldQueue
 
             // Step 2: Start instance only if it is not running
             $lease->renew();
+            $vm->refresh();
+            if ($vm->isSuspended()) {
+                Log::info(sprintf('Skipping startInstance in ReinstallVmJob for administratively suspended VM #%d (%s).', $vm->id, $vm->name));
+                $meta = is_array($vm->metadata) ? $vm->metadata : [];
+                unset($meta['reinstall_in_progress']);
+                $vm->metadata = $meta;
+                if (! $vm->status->equals(Stopped::class, Failed::class, Deleting::class, Deleted::class) && $vm->status->canTransitionTo(Stopped::class)) {
+                    $vm->status->transitionTo(Stopped::class);
+                }
+                $vm->save();
+
+                return;
+            }
+
             $status = $justCreated ? 'Stopped' : $driver->getInstanceStatus($vm);
             if ($status !== 'Running') {
                 try {

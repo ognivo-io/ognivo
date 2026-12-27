@@ -15,6 +15,7 @@ use App\Models\IpPool;
 use App\Models\SshKey;
 use App\Models\User;
 use App\Models\VirtualMachine;
+use App\Models\VmLock;
 use App\Models\VpsPlan;
 use App\Models\VpsPlanVersion;
 use App\Services\ProvisioningCompensator;
@@ -47,6 +48,8 @@ final class VirtualMachineResource extends JsonResource
         /** @var User|null $user */
         $user = $request->user();
         $isAdmin = $user?->hasRole('admin') ?? false;
+        $isServiceToken = $request->attributes->get('service_token') !== null;
+        $isAdminOrServiceToken = $isAdmin || $isServiceToken;
 
         $v4Allocation = $this->resolveAllocation($vm, 4);
         $v6Allocation = $this->resolveAllocation($vm, 6);
@@ -153,6 +156,28 @@ final class VirtualMachineResource extends JsonResource
         $rawCredentialRevision = $vm->getAttribute('credential_revision');
         $credentialRevision = is_numeric($rawCredentialRevision) ? (int) $rawCredentialRevision : 1;
 
+        $primaryLock = $vm->primaryLock();
+        $serializedLocks = $vm->locks
+            ->sortBy(static fn (VmLock $lock): int => $lock->scope->priority())
+            ->values()
+            ->toBase()
+            ->map(static function (VmLock $lock) use ($isAdminOrServiceToken): array {
+                $entry = [
+                    'scope' => $lock->scope->value,
+                    'reason' => $lock->reason->value,
+                    'created_at' => $lock->created_at?->toISOString(),
+                ];
+
+                if ($isAdminOrServiceToken) {
+                    $entry['note'] = $lock->note;
+                    $entry['created_by_id'] = $lock->created_by_id;
+                    $entry['created_by_source'] = $lock->created_by_source->value;
+                }
+
+                return $entry;
+            })
+            ->all();
+
         return [
             'id' => $vm->id,
             'user_id' => $vm->user_id,
@@ -175,6 +200,13 @@ final class VirtualMachineResource extends JsonResource
             'instance_type' => $vm->instance_type->value,
             'status' => (string) $vm->status,
             'resources_held' => (bool) $vm->resources_held,
+            'is_suspended' => $primaryLock !== null,
+            'suspended_at' => $primaryLock?->created_at?->toISOString(),
+            'suspension_reason' => $primaryLock?->reason->value,
+            'suspension_note' => $this->when($isAdminOrServiceToken, $primaryLock?->note),
+            'suspended_by_id' => $this->when($isAdminOrServiceToken, $primaryLock?->created_by_id),
+            'suspended_by_source' => $this->when($isAdminOrServiceToken, $primaryLock?->created_by_source->value),
+            'locks' => $serializedLocks,
             'unresolved_drifts_count' => $this->when($isAdmin, fn (): int => Cast::int($vm->getAttribute('unresolved_drifts_count'))),
             'failure_reason' => $isAdmin ? ($rawFailureReason ?? $sanitizedFailureReason) : $sanitizedFailureReason,
             'raw_failure_reason' => $this->when($isAdmin, $rawFailureReason),
@@ -399,6 +431,16 @@ final class VirtualMachineResource extends JsonResource
      */
     private function computeCapabilities(VirtualMachine $vm, ?ImageTypeProfile $profile, ?AccessMethod $accessMethod): array
     {
+        if ($vm->isSuspended()) {
+            return [
+                'can_reset_password' => false,
+                'can_manage_keys' => false,
+                'can_retry' => false,
+                'unavailable_reason' => 'administratively_suspended',
+                'ssh_server' => $profile?->ssh_server->value,
+            ];
+        }
+
         $isRunning = $vm->status->equals(Running::class);
         $isPending = $vm->access_status === AccessStatus::Pending;
         $supportsPostCreate = $profile !== null

@@ -170,36 +170,77 @@ export function mergeVmUpdateRecord(
   const accessMethodVal =
     updatedVm.access_method !== undefined ? updatedVm.access_method : prevVm.access_method;
   const statusVal = updatedVm.status !== undefined ? updatedVm.status : prevVm.status;
+  const locksVal = updatedVm.locks !== undefined ? updatedVm.locks : prevVm.locks;
+  const isSuspendedVal =
+    updatedVm.is_suspended !== undefined
+      ? updatedVm.is_suspended
+      : updatedVm.locks !== undefined
+        ? updatedVm.locks.length > 0
+        : prevVm.is_suspended;
+  const suspendedAtVal =
+    updatedVm.suspended_at !== undefined ? updatedVm.suspended_at : prevVm.suspended_at;
+  const suspensionReasonVal =
+    updatedVm.suspension_reason !== undefined
+      ? updatedVm.suspension_reason
+      : prevVm.suspension_reason;
+  const suspensionNoteVal =
+    updatedVm.suspension_note !== undefined ? updatedVm.suspension_note : prevVm.suspension_note;
+  const suspendedByIdVal =
+    updatedVm.suspended_by_id !== undefined ? updatedVm.suspended_by_id : prevVm.suspended_by_id;
+  const suspendedBySourceVal =
+    updatedVm.suspended_by_source !== undefined
+      ? updatedVm.suspended_by_source
+      : prevVm.suspended_by_source;
 
   let updatedCapabilities = prevVm.capabilities;
   if (updatedVm.capabilities !== undefined) {
-    updatedCapabilities = updatedVm.capabilities;
+    updatedCapabilities =
+      isSuspendedVal === true
+        ? {
+            ...updatedVm.capabilities,
+            can_reset_password: false,
+            can_manage_keys: false,
+            can_retry: false,
+            unavailable_reason: "administratively_suspended",
+          }
+        : updatedVm.capabilities;
   } else if (prevVm.capabilities) {
-    const isRunning = statusVal?.toLowerCase() === "running";
-    const isPending = accessStatusVal === "pending";
-    const isFailed = accessStatusVal === "failed";
-    const supportsPostCreate =
-      prevVm.capabilities.unavailable_reason !== "no_agent" &&
-      (prevVm.capabilities.can_reset_password ||
-        prevVm.capabilities.unavailable_reason === "not_running" ||
-        prevVm.capabilities.unavailable_reason === "access_pending" ||
-        accessMethodVal === "exec");
-    const sshServerAbsent = prevVm.capabilities.ssh_server === "absent";
-    const unavailableReason = !isRunning
-      ? "not_running"
-      : !supportsPostCreate
-        ? "no_agent"
-        : isPending
-          ? "access_pending"
-          : null;
+    if (isSuspendedVal === true) {
+      updatedCapabilities = {
+        ...prevVm.capabilities,
+        can_reset_password: false,
+        can_manage_keys: false,
+        can_retry: false,
+        unavailable_reason: "administratively_suspended",
+      };
+    } else {
+      const isRunning = statusVal?.toLowerCase() === "running";
+      const isPending = accessStatusVal === "pending";
+      const isFailed = accessStatusVal === "failed";
+      const supportsPostCreate =
+        prevVm.capabilities.unavailable_reason !== "no_agent" &&
+        (prevVm.capabilities.can_reset_password ||
+          prevVm.capabilities.unavailable_reason === "not_running" ||
+          prevVm.capabilities.unavailable_reason === "access_pending" ||
+          prevVm.capabilities.unavailable_reason === "administratively_suspended" ||
+          accessMethodVal === "exec");
+      const sshServerAbsent = prevVm.capabilities.ssh_server === "absent";
+      const unavailableReason = !isRunning
+        ? "not_running"
+        : !supportsPostCreate
+          ? "no_agent"
+          : isPending
+            ? "access_pending"
+            : null;
 
-    updatedCapabilities = {
-      ...prevVm.capabilities,
-      can_reset_password: isRunning && supportsPostCreate && !isPending,
-      can_manage_keys: isRunning && supportsPostCreate && !isPending && !sshServerAbsent,
-      can_retry: isRunning && isFailed,
-      unavailable_reason: unavailableReason,
-    };
+      updatedCapabilities = {
+        ...prevVm.capabilities,
+        can_reset_password: isRunning && supportsPostCreate && !isPending,
+        can_manage_keys: isRunning && supportsPostCreate && !isPending && !sshServerAbsent,
+        can_retry: isRunning && isFailed,
+        unavailable_reason: unavailableReason,
+      };
+    }
   }
 
   return {
@@ -210,6 +251,13 @@ export function mergeVmUpdateRecord(
     network_status: networkStatusVal,
     ipv6_network_status: ipv6NetworkStatusVal,
     network: updatedNetwork,
+    ...(isSuspendedVal !== undefined ? { is_suspended: isSuspendedVal } : {}),
+    ...(suspendedAtVal !== undefined ? { suspended_at: suspendedAtVal } : {}),
+    ...(suspensionReasonVal !== undefined ? { suspension_reason: suspensionReasonVal } : {}),
+    ...(suspensionNoteVal !== undefined ? { suspension_note: suspensionNoteVal } : {}),
+    ...(suspendedByIdVal !== undefined ? { suspended_by_id: suspendedByIdVal } : {}),
+    ...(suspendedBySourceVal !== undefined ? { suspended_by_source: suspendedBySourceVal } : {}),
+    ...(locksVal !== undefined ? { locks: locksVal } : {}),
     ...(accessStatusVal !== undefined ? { access_status: accessStatusVal } : {}),
     ...(accessErrorVal !== undefined ? { access_error: accessErrorVal } : {}),
     ...(accessWarningsVal !== undefined ? { access_warnings: accessWarningsVal } : {}),

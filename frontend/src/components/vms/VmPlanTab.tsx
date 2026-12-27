@@ -143,6 +143,7 @@ export function VmPlanTab({ vm, onVmUpdated }: VmTabComponentProps) {
   const networkLimits = vm.network_limits;
   const isNetworkApplicable = networkLimits ? networkLimits.applicable !== false : true;
   const activeChange = changes.find((item) => isPlanChangePollingActive(item.status)) ?? null;
+  const isPolicyLocked = Boolean(vm.is_suspended);
 
   return (
     <div className="space-y-6">
@@ -192,17 +193,25 @@ export function VmPlanTab({ vm, onVmUpdated }: VmTabComponentProps) {
 
             <button
               type="button"
+              disabled={isPolicyLocked}
+              title={isPolicyLocked ? t("suspensionPlanChangeBlocked") : undefined}
               onClick={() => {
                 setModalInitialChange(null);
                 setModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-sm shadow-blue-600/20 transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-sm shadow-blue-600/20 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Package className="w-3.5 h-3.5" />
               <span>{t("vpsPlanChangeButton")}</span>
             </button>
           </div>
         </div>
+
+        {isPolicyLocked && (
+          <div className="px-5 py-2.5 bg-rose-500/10 border-b border-rose-500/20 text-xs text-rose-700 dark:text-rose-300">
+            {t("suspensionPlanChangeBlocked")}
+          </div>
+        )}
 
         <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           <div className="p-3.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center gap-3">

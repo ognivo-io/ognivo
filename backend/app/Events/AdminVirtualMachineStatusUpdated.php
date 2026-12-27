@@ -8,6 +8,7 @@ use App\Http\Resources\HostNodeResource;
 use App\Http\Resources\VirtualMachineResource;
 use App\Models\Host;
 use App\Models\VirtualMachine;
+use App\Models\VmLock;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -38,6 +39,22 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
         $this->userId = $virtualMachine->user_id;
         $this->isDelta = $isDelta;
 
+        $virtualMachine->loadMissing('locks');
+        $primaryLock = $virtualMachine->primaryLock();
+        $adminLocks = $virtualMachine->locks
+            ->sortBy(static fn (VmLock $lock): int => $lock->scope->priority())
+            ->values()
+            ->toBase()
+            ->map(static fn (VmLock $lock): array => [
+                'scope' => $lock->scope->value,
+                'reason' => $lock->reason->value,
+                'note' => $lock->note,
+                'created_by_id' => $lock->created_by_id,
+                'created_by_source' => $lock->created_by_source->value,
+                'created_at' => $lock->created_at?->toISOString(),
+            ])
+            ->all();
+
         if ($isDelta) {
             $failureReason = is_array($virtualMachine->metadata) && isset($virtualMachine->metadata['failure_reason']) && is_string($virtualMachine->metadata['failure_reason'])
                 ? $virtualMachine->metadata['failure_reason']
@@ -52,6 +69,13 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
             $this->vm = [
                 'id' => $virtualMachine->id,
                 'status' => (string) $virtualMachine->status,
+                'is_suspended' => $primaryLock !== null,
+                'suspended_at' => $primaryLock?->created_at?->toISOString(),
+                'suspension_reason' => $primaryLock?->reason->value,
+                'suspension_note' => $primaryLock?->note,
+                'suspended_by_id' => $primaryLock?->created_by_id,
+                'suspended_by_source' => $primaryLock?->created_by_source->value,
+                'locks' => $adminLocks,
                 'failure_reason' => $failureReason,
                 'network_status' => $virtualMachine->network_status?->value,
                 'ipv4' => $virtualMachine->ipv4_address,
@@ -75,6 +99,11 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
         if ($vmToResolve->host !== null) {
             $resolved['host'] = new HostNodeResource($vmToResolve->host)->resolve();
         }
+
+        $resolved['suspension_note'] = $primaryLock?->note;
+        $resolved['suspended_by_id'] = $primaryLock?->created_by_id;
+        $resolved['suspended_by_source'] = $primaryLock?->created_by_source->value;
+        $resolved['locks'] = $adminLocks;
 
         $resolved['is_delta'] = false;
         $this->vm = $resolved;

@@ -34,6 +34,14 @@ final class VirtualMachinePolicy
      */
     public function executeAction(User $user, VirtualMachine $vm): Response
     {
+        if (! $user->hasRole('admin') && $vm->user_id === $user->id && $vm->isSuspended()) {
+            $msg = __('messages.vm.administratively_suspended');
+
+            return Response::deny(
+                is_string($msg) ? $msg : 'This virtual machine is administratively suspended.'
+            );
+        }
+
         if ($user->hasRole('admin') || $vm->user_id === $user->id) {
             return Response::allow();
         }
@@ -63,6 +71,14 @@ final class VirtualMachinePolicy
     public function viewConsole(User $user, VirtualMachine $vm): Response
     {
         if ($vm->user_id === $user->id) {
+            if ($vm->isSuspended()) {
+                $msg = __('messages.vm.administratively_suspended');
+
+                return Response::deny(
+                    is_string($msg) ? $msg : 'This virtual machine is administratively suspended.'
+                );
+            }
+
             return Response::allow();
         }
 

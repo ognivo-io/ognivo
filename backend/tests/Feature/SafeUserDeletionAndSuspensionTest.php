@@ -9,8 +9,10 @@ use App\Actions\Ipam\ReleaseIpAction;
 use App\Audit\AuditAction;
 use App\Enums\IpAllocationStatus;
 use App\Enums\NetworkStatus;
+use App\Enums\Vm\VmLockScope;
+use App\Enums\Vm\VmSuspensionReason;
 use App\Jobs\DeleteUserWorkloadsJob;
-use App\Jobs\SuspendUserWorkloadsJob;
+use App\Jobs\EnforceVmSuspensionJob;
 use App\Models\AuditLog;
 use App\Models\Host;
 use App\Models\IpAllocation;
@@ -289,13 +291,15 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         });
     }
 
-    public function test_suspend_user_workloads_job_suspends_vms_one_by_one_and_records_failures(): void
+    public function test_user_service_suspend_user_workloads_locks_vms_and_dispatches_enforce_job_for_active_only(): void
     {
-        $vm1 = VirtualMachine::create([
+        Queue::fake([EnforceVmSuspensionJob::class]);
+
+        $runningVm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
             'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
-            'name' => 'batch-vm-1',
+            'name' => 'susp-running-vm',
             'incus_project' => 'proj-customer-safety',
             'instance_type' => 'virtual-machine',
             'status' => Running::class,
@@ -305,69 +309,49 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
             'os_image' => 'ubuntu:24.04',
         ]);
 
-        $vm2 = VirtualMachine::create([
+        $frozenVm = VirtualMachine::create([
             'user_id' => $this->customer->id,
             'host_id' => $this->host->id,
             'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
-            'name' => 'batch-vm-2',
+            'name' => 'susp-frozen-vm',
+            'incus_project' => 'proj-customer-safety',
+            'instance_type' => 'container',
+            'status' => Suspended::class,
+            'cpu_cores' => 1,
+            'ram_mb' => 512,
+            'disk_gb' => 5,
+            'os_image' => 'alpine:3.20',
+        ]);
+
+        $stoppedVm = VirtualMachine::create([
+            'user_id' => $this->customer->id,
+            'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
+            'name' => 'susp-stopped-vm',
             'incus_project' => 'proj-customer-safety',
             'instance_type' => 'container',
             'status' => Stopped::class,
             'cpu_cores' => 1,
-            'ram_mb' => 1024,
-            'disk_gb' => 10,
+            'ram_mb' => 512,
+            'disk_gb' => 5,
             'os_image' => 'alpine:3.20',
         ]);
 
-        // Custom lifecycle service that fails for vm1 but succeeds for vm2
-        $lifecycleService = new class(new HypervisorManager) extends VmLifecycleService
-        {
-            public int $callCount = 0;
-
-            public array $attemptedVms = [];
-
-            public function suspend(VirtualMachine $vm): bool
-            {
-                $this->callCount++;
-                $this->attemptedVms[] = $vm->id;
-
-                if ($vm->name === 'batch-vm-1') {
-                    throw new \RuntimeException('Hypervisor timeout suspending VM #1');
-                }
-
-                $vm->status->transitionTo(Suspended::class);
-                $vm->save();
-
-                return true;
-            }
-        };
-
-        $job = new SuspendUserWorkloadsJob($this->customer);
-        $job->handle($lifecycleService);
-
-        // Both VMs must have been attempted
-        $this->assertSame(2, $lifecycleService->callCount);
-        $this->assertContains($vm1->id, $lifecycleService->attemptedVms);
-        $this->assertContains($vm2->id, $lifecycleService->attemptedVms);
-
-        // VM2 was suspended successfully despite VM1 failure
-        $this->assertTrue($vm2->fresh()->status->equals(Suspended::class));
-        $this->assertTrue($vm1->fresh()->status->equals(Running::class));
-    }
-
-    public function test_user_service_suspend_user_workloads_dispatches_job(): void
-    {
-        Queue::fake([SuspendUserWorkloadsJob::class]);
-
-        $userService = app(UserService::class);
-        $userService->suspendUserWorkloads($this->customer);
+        app(UserService::class)->updateStatus($this->admin, $this->customer, 'suspended');
 
         $this->customer->refresh();
         $this->assertTrue($this->customer->status->equals(UserSuspended::class));
 
-        Queue::assertPushed(SuspendUserWorkloadsJob::class, function ($job) {
-            return $job->user->id === $this->customer->id;
-        });
+        foreach ([$runningVm, $frozenVm, $stoppedVm] as $vm) {
+            $fresh = $vm->fresh('locks');
+            $this->assertTrue($fresh->isSuspended());
+            $this->assertTrue($fresh->hasLock(VmLockScope::Account));
+            $this->assertSame(VmSuspensionReason::AccountSuspended, $fresh->primaryLock()?->reason);
+        }
+
+        Queue::assertPushed(EnforceVmSuspensionJob::class, fn (EnforceVmSuspensionJob $job): bool => $job->vmId === $runningVm->id);
+        Queue::assertPushed(EnforceVmSuspensionJob::class, fn (EnforceVmSuspensionJob $job): bool => $job->vmId === $frozenVm->id);
+        Queue::assertNotPushed(EnforceVmSuspensionJob::class, fn (EnforceVmSuspensionJob $job): bool => $job->vmId === $stoppedVm->id);
     }
 
     public function test_admin_cannot_transition_deleting_user_back_to_active_or_other_assignable_states(): void
@@ -430,9 +414,23 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         Queue::assertPushed(DeleteUserWorkloadsJob::class, 1);
     }
 
-    public function test_updating_user_to_suspended_via_admin_update_dispatches_suspend_workloads_job(): void
+    public function test_updating_user_to_suspended_via_admin_update_locks_vms_and_dispatches_enforce_job(): void
     {
-        Queue::fake([SuspendUserWorkloadsJob::class]);
+        Queue::fake([EnforceVmSuspensionJob::class]);
+
+        $vm = VirtualMachine::create([
+            'user_id' => $this->customer->id,
+            'host_id' => $this->host->id,
+            'host_storage_pool_id' => ensureDefaultPoolId($this->host->id),
+            'name' => 'admin-update-lock-vm',
+            'incus_project' => 'proj-customer-safety',
+            'instance_type' => 'virtual-machine',
+            'status' => Running::class,
+            'cpu_cores' => 1,
+            'ram_mb' => 1024,
+            'disk_gb' => 10,
+            'os_image' => 'ubuntu:24.04',
+        ]);
 
         $res = $this->actingAs($this->admin)
             ->putJson(sprintf('/api/v1/admin/users/%d', $this->customer->id), [
@@ -445,10 +443,12 @@ final class SafeUserDeletionAndSuspensionTest extends TestCase
         $res->assertOk();
         $this->customer->refresh();
         $this->assertTrue($this->customer->status->equals(UserSuspended::class));
+        $freshVm = $vm->fresh('locks');
+        $this->assertTrue($freshVm->isSuspended());
+        $this->assertTrue($freshVm->hasLock(VmLockScope::Account));
+        $this->assertSame(VmSuspensionReason::AccountSuspended, $freshVm->primaryLock()?->reason);
 
-        Queue::assertPushed(SuspendUserWorkloadsJob::class, function ($job): bool {
-            return $job->user->id === $this->customer->id;
-        });
+        Queue::assertPushed(EnforceVmSuspensionJob::class, fn (EnforceVmSuspensionJob $job): bool => $job->vmId === $vm->id);
     }
 
     public function test_delete_user_workloads_job_is_idempotent_when_already_deletion_failed(): void

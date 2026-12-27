@@ -27,6 +27,8 @@ export function VmStorageTab({ vm }: VmTabContext) {
     virtualMachineId: vm.id,
   });
   const canAddVolume = isAdmin || quotaData === null || isVolumeQuotaEnabled(quotaData.quota);
+  const isPolicyLocked = Boolean(vm.is_suspended);
+  const tenantLocked = !isAdmin && isPolicyLocked;
 
   const [createOpen, setCreateOpen] = useState(false);
   const [resizeTarget, setResizeTarget] = useState<StorageVolume | null>(null);
@@ -78,8 +80,10 @@ export function VmStorageTab({ vm }: VmTabContext) {
         {canAddVolume && (
           <button
             type="button"
+            disabled={isPolicyLocked}
+            title={isPolicyLocked ? t("suspensionVolumeAttachBlocked") : undefined}
             onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Plus className="w-3.5 h-3.5" />
             {t("storage.volumes.addInline")}
@@ -113,16 +117,20 @@ export function VmStorageTab({ vm }: VmTabContext) {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  disabled={tenantLocked}
+                  title={tenantLocked ? t("suspensionLockedReadOnlyReason") : undefined}
                   onClick={() => setResizeTarget(volume)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs"
+                  className="inline-flex items-center gap-1 rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Maximize2 className="w-3 h-3" />
                   {t("storage.volumes.action.resize")}
                 </button>
                 <button
                   type="button"
+                  disabled={tenantLocked}
+                  title={tenantLocked ? t("suspensionLockedReadOnlyReason") : undefined}
                   onClick={() => handleDetach(volume)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 text-amber-600 dark:text-amber-400 px-2.5 py-1 text-xs"
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 text-amber-600 dark:text-amber-400 px-2.5 py-1 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Unlink className="w-3 h-3" />
                   {t("storage.volumes.action.detach")}

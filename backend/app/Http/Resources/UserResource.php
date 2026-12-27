@@ -42,6 +42,7 @@ final class UserResource extends JsonResource
             'name' => $user->name,
             'email' => $user->email,
             'status' => $user->status->getValue(),
+            'status_reason' => $user->status_reason?->value,
             'project_name' => $user->project_name,
             'email_verified_at' => $user->email_verified_at?->toISOString(),
             'quota_group_id' => $user->quota_group_id,

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\External;
 
 use App\DTO\User\UserFilterDTO;
+use App\Enums\SuspensionSource;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\External\ExternalCreateUserRequest;
 use App\Http\Requests\External\ExternalUpdateUserRequest;
@@ -84,7 +85,7 @@ final class ExternalUserController extends Controller
     #[Put('{user}', name: 'external.users.update', middleware: ['token.ability:users:write'])]
     public function update(ExternalUpdateUserRequest $request, User $user): JsonResponse
     {
-        $updated = $this->userService->update($user, $request->toDTO());
+        $updated = $this->userService->update($user, $request->toDTO(), null, SuspensionSource::External);
 
         return response()->json([
             'data' => new AdminUserResource($updated),
@@ -97,7 +98,14 @@ final class ExternalUserController extends Controller
     #[Post('{user}/status', name: 'external.users.status', middleware: ['token.ability:users:write'])]
     public function updateStatus(ExternalUpdateUserStatusRequest $request, User $user): JsonResponse
     {
-        $updated = $this->userService->updateStatus(null, $user, $request->status());
+        $updated = $this->userService->updateStatus(
+            null,
+            $user,
+            $request->status(),
+            $request->reason(),
+            $request->note(),
+            SuspensionSource::External,
+        );
 
         return response()->json([
             'data' => new AdminUserResource($updated),

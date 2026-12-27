@@ -9,6 +9,7 @@ use App\Jobs\CreateSnapshotJob;
 use App\Jobs\DeleteSnapshotJob;
 use App\Jobs\DeleteUserWorkloadsJob;
 use App\Jobs\DeliverWebhookJob;
+use App\Jobs\EnforceVmSuspensionJob;
 use App\Jobs\ExecuteVmActionJob;
 use App\Jobs\ProvisionVmJob;
 use App\Jobs\PurgeVmMetricsJob;
@@ -19,7 +20,6 @@ use App\Jobs\Storage\CreateStorageVolumeJob;
 use App\Jobs\Storage\DeleteStorageVolumeJob;
 use App\Jobs\Storage\DetachStorageVolumeJob;
 use App\Jobs\Storage\ResizeStorageVolumeJob;
-use App\Jobs\SuspendUserWorkloadsJob;
 use App\Jobs\WarnExpiringPanelCertificateJob;
 use App\Models\User;
 use App\Models\VirtualMachine;
@@ -44,7 +44,7 @@ dataset('jobQueueRouting', [
     'AttachStorageVolumeJob -> heavy' => [AttachStorageVolumeJob::class, QueueName::Heavy->value],
     'DetachStorageVolumeJob -> heavy' => [DetachStorageVolumeJob::class, QueueName::Heavy->value],
     'ResizeStorageVolumeJob -> heavy' => [ResizeStorageVolumeJob::class, QueueName::Heavy->value],
-    'SuspendUserWorkloadsJob -> heavy' => [SuspendUserWorkloadsJob::class, QueueName::Heavy->value],
+    'EnforceVmSuspensionJob -> high' => [EnforceVmSuspensionJob::class, QueueName::High->value],
     'DeleteUserWorkloadsJob -> heavy' => [DeleteUserWorkloadsJob::class, QueueName::Heavy->value],
 ]);
 
@@ -72,7 +72,7 @@ function instantiateJobForRoutingTest(string $jobClass): object
         AttachStorageVolumeJob::class => new AttachStorageVolumeJob(1),
         DetachStorageVolumeJob::class => new DetachStorageVolumeJob(1),
         ResizeStorageVolumeJob::class => new ResizeStorageVolumeJob(1, 20),
-        SuspendUserWorkloadsJob::class => new SuspendUserWorkloadsJob(new User),
+        EnforceVmSuspensionJob::class => new EnforceVmSuspensionJob(1),
         DeleteUserWorkloadsJob::class => new DeleteUserWorkloadsJob(new User),
         default => throw new InvalidArgumentException("Unexpected job class: {$jobClass}"),
     };
@@ -102,7 +102,7 @@ function dispatchJobForRoutingTest(string $jobClass): void
         AttachStorageVolumeJob::class => AttachStorageVolumeJob::dispatch(1),
         DetachStorageVolumeJob::class => DetachStorageVolumeJob::dispatch(1),
         ResizeStorageVolumeJob::class => ResizeStorageVolumeJob::dispatch(1, 20),
-        SuspendUserWorkloadsJob::class => SuspendUserWorkloadsJob::dispatch(new User),
+        EnforceVmSuspensionJob::class => EnforceVmSuspensionJob::dispatch(1),
         DeleteUserWorkloadsJob::class => DeleteUserWorkloadsJob::dispatch(new User),
         default => throw new InvalidArgumentException("Unexpected job class: {$jobClass}"),
     };

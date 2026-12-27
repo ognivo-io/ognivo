@@ -9,6 +9,8 @@ use App\Audit\AuditAction;
 use App\Audit\AuditEntry;
 use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
+use App\Enums\SuspensionSource;
+use App\Enums\User\UserStatusReason;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AssignQuotaGroupRequest;
 use App\Http\Requests\Admin\CreateUserRequest;
@@ -158,10 +160,17 @@ final class AdminUserController extends Controller
 
         $request->validate([
             'status' => ['required', 'string', Rule::in(UserState::assignableValues())],
+            'reason' => ['nullable', 'string', Rule::in(array_column(UserStatusReason::cases(), 'value'))],
+            'note' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $status = $request->string('status')->value();
-        $updatedUser = $this->userService->updateStatus($admin, $user, $status);
+        $rawReason = $request->filled('reason') ? $request->string('reason')->value() : null;
+        $reason = $rawReason !== null && $rawReason !== '' ? UserStatusReason::tryFrom($rawReason) : null;
+        $rawNote = $request->filled('note') ? trim($request->string('note')->value()) : null;
+        $note = $rawNote !== '' ? $rawNote : null;
+
+        $updatedUser = $this->userService->updateStatus($admin, $user, $status, $reason, $note, SuspensionSource::Admin);
 
         return response()->json([
             'message' => __('messages.admin.user_updated'),

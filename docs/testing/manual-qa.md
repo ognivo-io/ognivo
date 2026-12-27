@@ -23,10 +23,23 @@ Open the development panel at **`http://localhost`**.
 2. With **All Tenants** selected, the top 4 cards show **Cluster Overview** (total instances, vCPU, RAM, and storage across all tenants).
 3. Select a specific tenant from the **Filter Tenant** dropdown (e.g., `Demo Customer`): the top cards immediately switch to that tenant's quota limits and live consumption (displaying `∞ Unlimited` for `-1` limits).
 
-### Scenario D: Instance Lifecycle & Suspend / Resume
-1. On any `Running` instance, click **Suspend** (Pause icon) and confirm in the dialog.
-2. Verify the instance transitions to `Suspended` (amber badge) via real-time WebSocket event.
+### Scenario D: Instance Lifecycle & Pause / Freeze (Runtime)
+1. On any `Running` instance, click **Pause / Freeze Instance** (Pause icon) and confirm in the dialog.
+2. Verify the instance transitions to `Paused / Frozen` (amber badge) via real-time WebSocket event.
 3. Click **Start** (Play icon) to resume the instance back to `Running`.
+
+### Scenario D2: Administrative Suspension Lock, Tenant Read-Only, Session Invalidation & Console Teardown
+1. Log in as Administrator and click **Suspend (Lock)** on a running customer instance. Select a reason (e.g., `abuse`), enter an internal note, and confirm:
+   - Verify the instance displays the **Suspended (Locked)** badge alongside runtime status, stops asynchronously via `EnforceVmSuspensionJob` (`high` queue), and emits `vm.admin_suspended`.
+   - Verify any active customer console session for that instance is terminated (`terminal.session.closed` with `reason: vm_suspended`).
+2. Log in as the owning customer:
+   - Confirm the locked banner shows the reason but **never** displays the internal admin note, actor ID, or source.
+   - Confirm all mutating actions (lifecycle, console, boot log, password reset, SSH keys, snapshots, plan change, volume attach/detach/resize) are disabled in the UI and return `403 Forbidden` via API.
+3. As Administrator, suspend a customer account with a reason and internal note via **Users & Quotas**:
+   - Confirm an existing customer browser session is immediately invalidated (`401` via bumped `session_version`).
+   - Confirm all unlocked instances receive `account_suspended` locks while individually locked instances preserve their original reason/note.
+4. Reactivate the customer account:
+   - Confirm only `account_suspended` instances are unlocked (and remain `stopped`), while individually locked instances stay locked.
 
 ### Scenario E: Quota Groups & Multi-Tenant Synchronization
 1. Log in as Administrator and navigate to **Users & Quotas** (`/users`).

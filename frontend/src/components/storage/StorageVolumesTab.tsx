@@ -367,6 +367,11 @@ export function StorageVolumesTab({
     [vms]
   );
 
+  const vmLockedMap = useMemo(
+    () => new Map(vms.map((vm) => [vm.id, Boolean(vm.is_suspended)])),
+    [vms]
+  );
+
   const handleDetach = (volume: StorageVolume) => {
     requestConfirm({
       title: t("storage.volumes.confirm.detachTitle"),
@@ -833,6 +838,11 @@ export function StorageVolumesTab({
                   </thead>
                   <tbody className="divide-y divide-gray-100 dark:divide-gray-800/80">
                     {volumes.map((volume) => {
+                      const attachedVmLocked = volume.attachment
+                        ? vmLockedMap.get(volume.attachment.virtual_machine_id) === true
+                        : false;
+                      const tenantVolumeLocked = !isAdmin && attachedVmLocked;
+
                       const actions: RowAction[] = [
                         ...(!volume.attachment
                           ? [
@@ -855,6 +865,10 @@ export function StorageVolumesTab({
                                 label: t("storage.volumes.action.detach"),
                                 icon: Unlink,
                                 severity: "caution" as const,
+                                disabled: tenantVolumeLocked,
+                                disabledReason: tenantVolumeLocked
+                                  ? t("suspensionLockedReadOnlyReason")
+                                  : undefined,
                                 onSelect: () => handleDetach(volume),
                               },
                             ]),
@@ -863,9 +877,10 @@ export function StorageVolumesTab({
                           label: t("storage.volumes.action.resize"),
                           icon: Maximize2,
                           severity: "caution",
-                          disabled: volume.status !== "available",
-                          disabledReason:
-                            volume.status !== "available"
+                          disabled: volume.status !== "available" || tenantVolumeLocked,
+                          disabledReason: tenantVolumeLocked
+                            ? t("suspensionLockedReadOnlyReason")
+                            : volume.status !== "available"
                               ? volume.status
                               : undefined,
                           onSelect: () => setResizeTarget(volume),

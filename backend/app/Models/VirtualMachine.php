@@ -9,6 +9,7 @@ use App\Enums\NetworkStatus;
 use App\Enums\Vm\AccessMethod;
 use App\Enums\Vm\AccessStatus;
 use App\Enums\Vm\InstanceType;
+use App\Enums\Vm\VmLockScope;
 use App\Events\AdminVirtualMachineStatusUpdated;
 use App\Events\VirtualMachineStatusUpdated;
 use App\Jobs\PurgeVmMetricsJob;
@@ -72,6 +73,7 @@ use Spatie\ModelStates\HasStates;
  * @property Carbon|null $updated_at
  * @property-read Collection<int, AccessProvision> $accessProvisions
  * @property-read AccessProvision|null $latestAccessProvision
+ * @property-read Collection<int, VmLock> $locks
  */
 final class VirtualMachine extends Model
 {
@@ -166,6 +168,16 @@ final class VirtualMachine extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Independent policy locks attached to this virtual machine (admin, external, account).
+     *
+     * @return HasMany<VmLock, $this>
+     */
+    public function locks(): HasMany
+    {
+        return $this->hasMany(VmLock::class, 'virtual_machine_id');
     }
 
     /**
@@ -364,6 +376,57 @@ final class VirtualMachine extends Model
     public ?string $wsBroadcastType = null;
 
     /**
+     * Determine whether this VM carries at least one active policy lock.
+     */
+    public function isSuspended(): bool
+    {
+        return $this->relationLoaded('locks')
+            ? $this->locks->isNotEmpty()
+            : $this->locks()->exists();
+    }
+
+    /**
+     * Determine whether this VM carries an active lock for the given scope.
+     */
+    public function hasLock(VmLockScope $scope): bool
+    {
+        if ($this->relationLoaded('locks')) {
+            return $this->locks->contains(static fn (VmLock $lock): bool => $lock->scope === $scope);
+        }
+
+        return $this->locks()->where('scope', $scope->value)->exists();
+    }
+
+    /**
+     * Return the highest-precedence active lock (admin > account > external), or null when unlocked.
+     */
+    public function primaryLock(): ?VmLock
+    {
+        $this->loadMissing('locks');
+
+        /** @var VmLock|null $primary */
+        $primary = $this->locks
+            ->sortBy(static fn (VmLock $lock): int => $lock->scope->priority())
+            ->first();
+
+        return $primary;
+    }
+
+    /**
+     * Broadcast a compact WebSocket delta after lock rows change outside VirtualMachine::save().
+     */
+    public function broadcastSuspensionDelta(): void
+    {
+        try {
+            $this->load('locks');
+            event(new VirtualMachineStatusUpdated($this, true));
+            event(new AdminVirtualMachineStatusUpdated($this, true));
+        } catch (\Throwable) {
+            // Silently ignore broadcast failure so transactions never fail
+        }
+    }
+
+    /**
      * Determine whether this VM still consumes host capacity, quota, and IP resources.
      */
     public function consumesResources(): bool
@@ -413,7 +476,15 @@ final class VirtualMachine extends Model
     protected static function booted(): void
     {
         self::saving(function (self $vm): void {
-            $runtimeKeys = ['status', 'resources_held', 'ipv4_address', 'ipv6_address', 'network_status', 'ipv6_network_status', 'metadata'];
+            $runtimeKeys = [
+                'status',
+                'resources_held',
+                'ipv4_address',
+                'ipv6_address',
+                'network_status',
+                'ipv6_network_status',
+                'metadata',
+            ];
             $structuralKeys = ['name', 'host_id', 'host_storage_pool_id', 'cpu_cores', 'ram_mb', 'disk_gb', 'os_image', 'incus_project', 'instance_type'];
 
             if (! $vm->exists || $vm->isDirty($structuralKeys)) {

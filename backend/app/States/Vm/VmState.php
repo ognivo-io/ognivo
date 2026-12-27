@@ -22,9 +22,9 @@ abstract class VmState extends State
      * Pruned relative to the initial near-complete mesh:
      * - Self-transitions (Running -> Running, Stopped -> Stopped, Suspended -> Suspended, Failed -> Failed):
      *   callers must guard with equals(...) before transitionTo().
-     * - Provisioning -> Stopped / Suspended / Deleted: provisioning only finishes in Running, Failed,
-     *   or Deleting (forced user-workload cleanup); prevents premature Stopped/Deleted transitions from
-     *   hypervisor events during initial provisioning or reinstall.
+     * - Provisioning -> Suspended / Deleted: provisioning only finishes in Running, Stopped (when halted
+     *   due to an administrative suspension lock), Failed, or Deleting (forced user-workload cleanup);
+     *   IncusEventSyncService still guards against premature hypervisor events during provisioning.
      * - Deleted -> *: terminal state with no outgoing transitions.
      * - Deleting -> Running / Stopped / Suspended / Provisioning: only transitions to Deleted or Failed.
      * - Failed -> Running / Stopped / Suspended: must go through Provisioning (reinstall) or Deleting/Deleted.
@@ -35,6 +35,7 @@ abstract class VmState extends State
         return parent::config()
             ->default(Provisioning::class)
             ->allowTransition(Provisioning::class, Running::class)
+            ->allowTransition(Provisioning::class, Stopped::class)
             ->allowTransition(Provisioning::class, Deleting::class)
             ->allowTransition(Provisioning::class, Failed::class)
             ->allowTransition(Running::class, Provisioning::class)
