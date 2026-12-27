@@ -11,13 +11,18 @@ use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
 use App\DTO\User\CreateUserDTO;
 use App\DTO\User\UpdateUserDTO;
+use App\Enums\SuspensionSource;
+use App\Enums\User\UserStatusReason;
+use App\Enums\Vm\VmLockScope;
+use App\Enums\Vm\VmSuspensionReason;
 use App\Jobs\DeleteUserWorkloadsJob;
-use App\Jobs\SuspendUserWorkloadsJob;
+use App\Jobs\EnforceVmSuspensionJob;
 use App\Models\QuotaGroup;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
+use App\Models\VmLock;
 use App\Services\Hypervisor\HypervisorManager;
 use App\Services\TwoFactor\Drivers\EmailCodeDriver;
 use App\States\User\Active;
@@ -25,9 +30,13 @@ use App\States\User\Deleting;
 use App\States\User\Suspended;
 use App\States\User\UserState;
 use App\States\Vm\Deleted as VmDeleted;
+use App\States\Vm\Running as VmRunning;
+use App\States\Vm\Suspended as VmSuspended;
+use App\Support\Cast;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -42,7 +51,13 @@ final class UserService
         private readonly HypervisorManager $hypervisorManager,
         private readonly ?AuditLogger $auditLogger = null,
         private readonly ?AuthService $authService = null,
+        private readonly ?ConsoleTicketService $consoleTicketService = null,
     ) {}
+
+    private function consoleTickets(): ConsoleTicketService
+    {
+        return $this->consoleTicketService ?? app(ConsoleTicketService::class);
+    }
 
     private function logger(): AuditLogger
     {
@@ -223,9 +238,13 @@ final class UserService
     /**
      * Update an existing user account and synchronize role, status, or quota boundaries.
      */
-    public function update(User $user, UpdateUserDTO $dto, ?User $admin = null): User
-    {
-        $actingAdmin = $admin ?? (auth()->user() instanceof User ? auth()->user() : null);
+    public function update(
+        User $user,
+        UpdateUserDTO $dto,
+        ?User $admin = null,
+        SuspensionSource $source = SuspensionSource::Admin,
+    ): User {
+        $actingAdmin = $admin ?? ($source === SuspensionSource::Admin && auth()->user() instanceof User ? auth()->user() : null);
 
         // Guard 1: An admin cannot change their own role
         if ($actingAdmin !== null && $actingAdmin->id === $user->id && ! $user->hasRole($dto->role)) {
@@ -257,7 +276,16 @@ final class UserService
         $statusChanged = $dto->status !== null && $dto->status !== $oldStatus;
         $targetStateClass = $statusChanged ? $this->resolveAllowedTransitionTarget($user, $dto->status) : null;
 
-        $updatedUser = DB::transaction(function () use ($user, $dto, $oldRole, $oldStatus, $targetStateClass): User {
+        if ($targetStateClass !== null) {
+            $this->guardExternalStatusOverride($user, $source);
+        }
+
+        /** @var array{all_ids: list<int>, running_ids: list<int>} $lockedVms */
+        $lockedVms = ['all_ids' => [], 'running_ids' => []];
+        /** @var list<int> $unlockedVmIds */
+        $unlockedVmIds = [];
+
+        $updatedUser = DB::transaction(function () use ($user, $dto, $oldRole, $oldStatus, $targetStateClass, $actingAdmin, $source, &$lockedVms, &$unlockedVmIds): User {
             $roleChanged = ! $user->hasRole($dto->role);
             $passwordChanged = $dto->password !== null && $dto->password !== '';
             $statusChangedToNonActive = $targetStateClass !== null && $targetStateClass !== Active::class;
@@ -284,6 +312,7 @@ final class UserService
             }
 
             if ($targetStateClass !== null) {
+                $this->applyStatusMetadata($user, $targetStateClass, $actingAdmin, $source, $dto->statusReason, $dto->statusNote);
                 $user->status->transitionTo($targetStateClass);
             } else {
                 $user->save();
@@ -308,7 +337,20 @@ final class UserService
             }
 
             if ($targetStateClass !== null) {
-                $this->recordStatusChanged($user, $oldStatus, $targetStateClass::getMorphClass());
+                $newStatus = $targetStateClass::getMorphClass();
+                $this->recordStatusChanged($user, $oldStatus, $newStatus, $dto->statusReason, $dto->statusNote, $source);
+
+                if ($statusChangedToNonActive) {
+                    $user->bumpSessionVersion();
+                }
+
+                if ($targetStateClass === Suspended::class) {
+                    $lockedVms = $this->lockEligibleUserVms($user, $actingAdmin, $source);
+                }
+
+                if ($targetStateClass === Active::class) {
+                    $unlockedVmIds = $this->unlockAccountSuspendedUserVms($user);
+                }
             }
 
             // Revoke all tokens when status changes to anything other than active, password changed, or roles change
@@ -358,18 +400,28 @@ final class UserService
             return $user->fresh(['roles', 'quota', 'quotaGroup']) ?? $user;
         });
 
-        if ($statusChanged && $updatedUser->status->equals(Suspended::class)) {
-            $this->dispatchSuspendWorkloads($updatedUser);
+        if ($lockedVms['all_ids'] !== []) {
+            $this->enforceLockedUserVms($lockedVms['all_ids'], $lockedVms['running_ids']);
+        }
+
+        if ($unlockedVmIds !== []) {
+            $this->broadcastSuspensionDeltasForVmIds($unlockedVmIds);
         }
 
         return $updatedUser;
     }
 
     /**
-     * Update only the status of a user account and suspend workloads if suspended.
+     * Update only the status of a user account and lock/enforce workloads if suspended.
      */
-    public function updateStatus(?User $admin, User $user, string $status): User
-    {
+    public function updateStatus(
+        ?User $admin,
+        User $user,
+        string $status,
+        ?UserStatusReason $reason = null,
+        ?string $note = null,
+        SuspensionSource $source = SuspensionSource::Admin,
+    ): User {
         if ($admin !== null && $admin->id === $user->id && $status !== Active::$name) {
             $msg = __('messages.admin.cannot_suspend_self');
             abort(422, is_string($msg) ? $msg : 'Cannot suspend your own account.');
@@ -388,34 +440,30 @@ final class UserService
         }
 
         $targetStateClass = $this->resolveAllowedTransitionTarget($user, $status);
+        $this->guardExternalStatusOverride($user, $source);
 
-        $updatedUser = DB::transaction(function () use ($user, $targetStateClass): User {
-            $this->applyStatusTransition($user, $targetStateClass);
+        /** @var array{all_ids: list<int>, running_ids: list<int>, unlocked_ids: list<int>} $affectedVms */
+        $affectedVms = ['all_ids' => [], 'running_ids' => [], 'unlocked_ids' => []];
 
-            return $user->fresh(['roles', 'quota', 'quotaGroup']) ?? $user;
+        $updatedUser = DB::transaction(function () use ($user, $targetStateClass, $admin, $source, $reason, $note, &$affectedVms): User {
+            /** @var User $lockedUser */
+            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $this->guardExternalStatusOverride($lockedUser, $source);
+
+            $affectedVms = $this->applyStatusTransition($lockedUser, $targetStateClass, $admin, $source, $reason, $note);
+
+            return $lockedUser->fresh(['roles', 'quota', 'quotaGroup']) ?? $lockedUser;
         });
 
-        if ($updatedUser->status->equals(Suspended::class)) {
-            $this->dispatchSuspendWorkloads($updatedUser);
+        if ($affectedVms['all_ids'] !== []) {
+            $this->enforceLockedUserVms($affectedVms['all_ids'], $affectedVms['running_ids']);
+        }
+
+        if ($affectedVms['unlocked_ids'] !== []) {
+            $this->broadcastSuspensionDeltasForVmIds($affectedVms['unlocked_ids']);
         }
 
         return $updatedUser;
-    }
-
-    /**
-     * Suspend all active virtual machines owned by the given user asynchronously.
-     */
-    public function suspendUserWorkloads(User $user): void
-    {
-        if (! $user->status->equals(Suspended::class)) {
-            $targetStateClass = $this->resolveAllowedTransitionTarget($user, Suspended::$name);
-
-            DB::transaction(function () use ($user, $targetStateClass): void {
-                $this->applyStatusTransition($user, $targetStateClass);
-            });
-        }
-
-        $this->dispatchSuspendWorkloads($user);
     }
 
     /**
@@ -461,8 +509,8 @@ final class UserService
 
         $targetStateClass = $this->resolveAllowedTransitionTarget($user, Deleting::$name);
 
-        DB::transaction(function () use ($user, $targetStateClass): void {
-            $this->applyStatusTransition($user, $targetStateClass);
+        DB::transaction(function () use ($user, $targetStateClass, $admin): void {
+            $this->applyStatusTransition($user, $targetStateClass, $admin, SuspensionSource::Admin);
 
             $this->logger()->record(new AuditEntry(
                 action: AuditAction::UserDeleted,
@@ -515,38 +563,135 @@ final class UserService
     }
 
     /**
-     * Transition user status, record UserStatusChanged audit, and revoke tokens for non-active states.
-     *
-     * @param  class-string<UserState>  $targetStateClass
+     * Enforce two-tier precedence preventing external integrations from modifying or lifting
+     * non-active accounts suspended by an administrator or for abuse/security reasons.
      */
-    private function applyStatusTransition(User $user, string $targetStateClass): void
+    private function guardExternalStatusOverride(User $user, SuspensionSource $source): void
     {
-        $oldStatus = $user->status->getValue();
-        $user->status->transitionTo($targetStateClass);
-        $newStatus = $user->status->getValue();
-
-        $this->recordStatusChanged($user, $oldStatus, $newStatus);
-
-        if (! $user->status->equals(Active::class)) {
-            $this->revokeUserTokens($user, 'status');
+        if ($source !== SuspensionSource::External) {
+            return;
         }
+
+        if ($user->status->equals(Active::class)) {
+            return;
+        }
+
+        if ($user->canBeReactivatedByExternal()) {
+            return;
+        }
+
+        abort(response()->json([
+            'message' => Cast::string(__('messages.admin.admin_suspension_override_forbidden')),
+            'code' => 'ADMIN_LOCK_OVERRIDE_FORBIDDEN',
+        ], 403));
     }
 
     /**
-     * Record a UserStatusChanged audit entry.
+     * Populate status transition metadata on the user model prior to calling transitionTo().
+     *
+     * @param  class-string<UserState>  $targetStateClass
      */
-    private function recordStatusChanged(User $user, string $oldStatus, string $newStatus): void
-    {
+    private function applyStatusMetadata(
+        User $user,
+        string $targetStateClass,
+        ?User $actor,
+        SuspensionSource $source,
+        ?UserStatusReason $reason = null,
+        ?string $note = null,
+    ): void {
+        $user->status_changed_at = Carbon::now();
+        $user->status_changed_by_id = $actor?->id;
+        $user->status_changed_by_source = $source;
+
+        if ($targetStateClass === Active::class) {
+            $user->status_reason = null;
+            $user->status_note = null;
+
+            return;
+        }
+
+        $user->status_reason = $reason;
+        $user->status_note = $note;
+    }
+
+    /**
+     * Transition user status, persist metadata, invalidate sessions/tokens on non-active states,
+     * and synchronize VM administrative policy locks.
+     *
+     * @param  class-string<UserState>  $targetStateClass
+     * @return array{all_ids: list<int>, running_ids: list<int>, unlocked_ids: list<int>}
+     */
+    private function applyStatusTransition(
+        User $user,
+        string $targetStateClass,
+        ?User $actor = null,
+        SuspensionSource $source = SuspensionSource::Admin,
+        ?UserStatusReason $reason = null,
+        ?string $note = null,
+    ): array {
+        $oldStatus = $user->status->getValue();
+        $this->applyStatusMetadata($user, $targetStateClass, $actor, $source, $reason, $note);
+        $user->status->transitionTo($targetStateClass);
+        $newStatus = $user->status->getValue();
+
+        $this->recordStatusChanged($user, $oldStatus, $newStatus, $reason, $note, $source);
+
+        if (! $user->status->equals(Active::class)) {
+            $this->revokeUserTokens($user, 'status');
+            $user->bumpSessionVersion();
+        }
+
+        if ($targetStateClass === Suspended::class) {
+            $locked = $this->lockEligibleUserVms($user, $actor, $source);
+
+            return [
+                'all_ids' => $locked['all_ids'],
+                'running_ids' => $locked['running_ids'],
+                'unlocked_ids' => [],
+            ];
+        }
+
+        if ($targetStateClass === Active::class) {
+            return [
+                'all_ids' => [],
+                'running_ids' => [],
+                'unlocked_ids' => $this->unlockAccountSuspendedUserVms($user),
+            ];
+        }
+
+        return ['all_ids' => [], 'running_ids' => [], 'unlocked_ids' => []];
+    }
+
+    /**
+     * Record a UserStatusChanged audit entry visible to the tenant (AuditEntryResource strips internal note).
+     */
+    private function recordStatusChanged(
+        User $user,
+        string $oldStatus,
+        string $newStatus,
+        ?UserStatusReason $reason = null,
+        ?string $note = null,
+        SuspensionSource $source = SuspensionSource::Admin,
+    ): void {
+        $hasNote = $note !== null && $note !== '';
+        $context = [
+            'old_status' => $oldStatus,
+            'new_status' => $newStatus,
+            'reason' => $reason?->value,
+            'source' => $source->value,
+        ];
+
+        if ($hasNote) {
+            $context['note'] = $note;
+        }
+
         $this->logger()->record(new AuditEntry(
             action: AuditAction::UserStatusChanged,
             outcome: AuditOutcome::Success,
             subject: $user,
             tenantUserId: $user->id,
             visibility: 'tenant',
-            context: [
-                'old_status' => $oldStatus,
-                'new_status' => $newStatus,
-            ],
+            context: $context,
         ));
     }
 
@@ -567,14 +712,115 @@ final class UserService
     }
 
     /**
-     * Dispatch the asynchronous workload suspension job for a suspended user.
+     * Synchronously upsert an `account` policy lock on every non-deleted VM owned by a suspended user.
+     *
+     * @return array{all_ids: list<int>, running_ids: list<int>}
      */
-    private function dispatchSuspendWorkloads(User $user): void
+    private function lockEligibleUserVms(User $user, ?User $actor, SuspensionSource $source): array
     {
-        try {
-            SuspendUserWorkloadsJob::dispatch($user);
-        } catch (\Throwable $e) {
-            Log::error(sprintf('Error dispatching SuspendUserWorkloadsJob for user #%d: %s', $user->id, $e->getMessage()));
+        $vms = VirtualMachine::query()
+            ->where('user_id', $user->id)
+            ->where('status', '!=', VmDeleted::$name)
+            ->lockForUpdate()
+            ->get();
+
+        /** @var list<int> $allIds */
+        $allIds = [];
+        /** @var list<int> $runningIds */
+        $runningIds = [];
+
+        foreach ($vms as $vm) {
+            $allIds[] = $vm->id;
+
+            VmLock::query()->updateOrCreate(
+                [
+                    'virtual_machine_id' => $vm->id,
+                    'scope' => VmLockScope::Account->value,
+                ],
+                [
+                    'reason' => VmSuspensionReason::AccountSuspended,
+                    'note' => null,
+                    'created_by_id' => $actor?->id,
+                    'created_by_source' => $source,
+                ],
+            );
+
+            if ($vm->status->equals(VmRunning::class, VmSuspended::class)) {
+                $runningIds[] = $vm->id;
+            }
+        }
+
+        return [
+            'all_ids' => $allIds,
+            'running_ids' => $runningIds,
+        ];
+    }
+
+    /**
+     * Remove only `account`-scoped locks for a user's VMs, preserving independent admin and external locks.
+     *
+     * @return list<int>
+     */
+    private function unlockAccountSuspendedUserVms(User $user): array
+    {
+        /** @var list<int> $vmIds */
+        $vmIds = VmLock::query()
+            ->where('scope', VmLockScope::Account->value)
+            ->whereHas('virtualMachine', static fn (Builder $q): Builder => $q->where('user_id', $user->id))
+            ->pluck('virtual_machine_id')
+            ->map(static fn (mixed $id): int => Cast::int($id))
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($vmIds === []) {
+            return [];
+        }
+
+        VmLock::query()
+            ->whereIn('virtual_machine_id', $vmIds)
+            ->where('scope', VmLockScope::Account->value)
+            ->delete();
+
+        return $vmIds;
+    }
+
+    /**
+     * Broadcast suspension delta updates for the given VM IDs after commit.
+     *
+     * @param  list<int>  $vmIds
+     */
+    private function broadcastSuspensionDeltasForVmIds(array $vmIds): void
+    {
+        $vms = VirtualMachine::query()->with('locks')->whereIn('id', $vmIds)->get();
+
+        foreach ($vms as $vm) {
+            $vm->broadcastSuspensionDelta();
+        }
+    }
+
+    /**
+     * Broadcast lock changes, close interactive consoles, and dispatch EnforceVmSuspensionJob for active workloads.
+     *
+     * @param  list<int>  $allVmIds
+     * @param  list<int>  $runningVmIds
+     */
+    private function enforceLockedUserVms(array $allVmIds, array $runningVmIds): void
+    {
+        $vms = VirtualMachine::query()->with('locks')->whereIn('id', $allVmIds)->get();
+        $consoleTickets = $this->consoleTickets();
+
+        foreach ($vms as $vm) {
+            $vm->broadcastSuspensionDelta();
+            $consoleTickets->closeAllSessionsForVm($vm, 'account_suspended');
+        }
+
+        foreach ($runningVmIds as $vmId) {
+            try {
+                EnforceVmSuspensionJob::dispatch($vmId)->afterCommit();
+            } catch (\Throwable $e) {
+                Log::error(sprintf('Error dispatching EnforceVmSuspensionJob for VM #%d [exception=%s]', $vmId, $e::class));
+            }
         }
     }
 

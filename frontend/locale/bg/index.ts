@@ -32,6 +32,7 @@ import integrations from './integrations.ts'
 import twoFactor from './twoFactor.ts'
 import drift from './drift.ts'
 import storage from './storage.ts'
+import suspension from './suspension.ts'
 
 // missing or extra key vs en = build error
 const messages: Messages = {
@@ -68,6 +69,7 @@ const messages: Messages = {
   ...twoFactor,
   ...drift,
   ...storage,
+  ...suspension,
 }
 
 export default messages

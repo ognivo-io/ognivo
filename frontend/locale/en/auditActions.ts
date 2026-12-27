@@ -33,6 +33,8 @@ export default {
   "audit.vm.action.denied": "Workload action denied",
   "audit.vm.delete.forced": "Workload force deleted",
   "audit.vm.deletion.admin_confirmed": "Workload deletion confirmed by administrator",
+  "audit.vm.admin_suspended": "Workload administratively suspended",
+  "audit.vm.admin_unsuspended": "Workload administrative suspension lifted",
   "audit.vm.snapshot.created": "Snapshot created",
   "audit.vm.snapshot.restored": "Snapshot restored",
   "audit.vm.snapshot.deleted": "Snapshot deleted",

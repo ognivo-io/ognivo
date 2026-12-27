@@ -474,11 +474,13 @@ final class AdminUserAndPoolManagementTest extends TestCase
             'status' => 'suspended',
         ]);
 
-        // Both VMs belonging to customer must now be suspended
+        // Both VMs belonging to customer must now carry account_suspended lock and be stopped
         $vmRunning->refresh();
         $vmStopped->refresh();
-        $this->assertTrue($vmRunning->status->equals(Suspended::class));
-        $this->assertTrue($vmStopped->status->equals(Suspended::class));
+        $this->assertTrue($vmRunning->isSuspended());
+        $this->assertTrue($vmStopped->isSuspended());
+        $this->assertTrue($vmRunning->status->equals(Stopped::class));
+        $this->assertTrue($vmStopped->status->equals(Stopped::class));
     }
 
     public function test_admin_can_filter_users_by_status_user_id_host_id_and_ip(): void

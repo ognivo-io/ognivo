@@ -6,11 +6,15 @@ namespace App\Http\Controllers\Api\V1\External;
 
 use App\Actions\Vm\ProvisionInstanceAction;
 use App\Actions\Vm\RequestExternalVmPlanChangeAction;
+use App\Actions\Vm\SuspendVmAction;
+use App\Actions\Vm\UnsuspendVmAction;
 use App\DTO\Vm\ExternalVmFilterDTO;
+use App\Enums\SuspensionSource;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\External\ExternalPlanChangeRequest;
 use App\Http\Requests\External\ExternalProvisionVmRequest;
 use App\Http\Requests\External\ExternalResetVmPasswordRequest;
+use App\Http\Requests\External\ExternalSuspendVmRequest;
 use App\Http\Requests\External\ExternalVmActionRequest;
 use App\Http\Resources\VirtualMachineResource;
 use App\Models\User;
@@ -18,6 +22,8 @@ use App\Models\VirtualMachine;
 use App\Queries\Vm\PaginateExternalVmsQuery;
 use App\Services\Access\VmAccessService;
 use App\Services\VmLifecycleService;
+use App\States\Vm\Running;
+use App\States\Vm\Suspended;
 use App\Support\Cast;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -112,6 +118,44 @@ final class ExternalVirtualMachineController extends Controller
             generatedPassword: $generatedPassword,
             status: 202,
         );
+    }
+
+    /**
+     * Administratively suspend (lock) a virtual machine on behalf of an external billing integration.
+     */
+    #[Post('{virtualMachine}/suspend', name: 'external.vms.suspend', middleware: ['token.ability:vms:lifecycle', 'throttle:vm-actions', 'idempotency'])]
+    public function suspend(
+        ExternalSuspendVmRequest $request,
+        VirtualMachine $virtualMachine,
+        SuspendVmAction $suspendAction,
+    ): JsonResponse {
+        $wasActive = $virtualMachine->status->equals(Running::class, Suspended::class);
+
+        $vm = $suspendAction->handle(
+            $virtualMachine,
+            $request->toDTO(null, SuspensionSource::External),
+        );
+
+        return response()->json([
+            'message' => __('messages.vm.suspended_successfully'),
+            'virtual_machine' => new VirtualMachineResource($vm),
+        ], $wasActive ? 202 : 200);
+    }
+
+    /**
+     * Lift a non-admin administrative suspension lock from a virtual machine without starting it.
+     */
+    #[Post('{virtualMachine}/unsuspend', name: 'external.vms.unsuspend', middleware: ['token.ability:vms:lifecycle', 'throttle:vm-actions', 'idempotency'])]
+    public function unsuspend(
+        VirtualMachine $virtualMachine,
+        UnsuspendVmAction $unsuspendAction,
+    ): JsonResponse {
+        $vm = $unsuspendAction->handle($virtualMachine, SuspensionSource::External, null);
+
+        return response()->json([
+            'message' => __('messages.vm.unsuspended_successfully'),
+            'virtual_machine' => new VirtualMachineResource($vm),
+        ], 200);
     }
 
     /**

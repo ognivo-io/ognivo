@@ -63,6 +63,20 @@ final class ExecuteVmActionJob implements ShouldQueue
      */
     public function handle(VmLifecycleService $lifecycleService): void
     {
+        if (in_array($this->action, ['start', 'restart'], true)) {
+            $fresh = VirtualMachine::query()->find($this->vm->id);
+            if ($fresh !== null && $fresh->isSuspended()) {
+                Log::info(sprintf(
+                    'Skipping ExecuteVmActionJob action "%s" for administratively suspended VM #%d (%s).',
+                    $this->action,
+                    $fresh->id,
+                    $fresh->name,
+                ));
+
+                return;
+            }
+        }
+
         Log::info(sprintf('Executing VM action "%s" on VM #%d (%s)', $this->action, $this->vm->id, $this->vm->name));
 
         try {

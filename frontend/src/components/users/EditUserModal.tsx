@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { X, UserCheck, Shield, User, Mail, Lock, Loader2, CheckCircle2, Layers, Sparkles, Eye, EyeOff } from "lucide-react";
-import { api, AdminUserItem, QuotaGroup } from "@/lib/api";
+import { api, AdminUserItem, QuotaGroup, type UserStatusReason } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 import {
@@ -59,6 +59,8 @@ export function EditUserModal({ user, quotaGroups = [], onClose, onSuccess }: Ed
   const initialRole = user.roles.some((r) => r.name === "admin") ? "admin" : "customer";
   const [role, setRole] = useState<"customer" | "admin">(initialRole);
   const [status, setStatus] = useState<EditableUserStatus>(user.status ?? "inactive");
+  const [statusReason, setStatusReason] = useState<UserStatusReason | "">(user.status_reason ?? "");
+  const [statusNote, setStatusNote] = useState<string>(user.status_note ?? "");
 
   const [selectedGroupId, setSelectedGroupId] = useState<number | "custom">(
     user.quota_group_id || "custom"
@@ -82,6 +84,8 @@ export function EditUserModal({ user, quotaGroups = [], onClose, onSuccess }: Ed
       const newRole = user.roles.some((r) => r.name === "admin") ? "admin" : "customer";
       setRole(newRole);
       setStatus(user.status ?? "inactive");
+      setStatusReason(user.status_reason ?? "");
+      setStatusNote(user.status_note ?? "");
       setSelectedGroupId(user.quota_group_id || "custom");
       setQuotaLimits(quotaRecordToFormValue(user.quota, USER_QUOTA_DEFAULTS));
       setError(null);
@@ -119,6 +123,8 @@ export function EditUserModal({ user, quotaGroups = [], onClose, onSuccess }: Ed
         password: password || undefined,
         role,
         status: status === "deleting" || status === "deletion_failed" ? undefined : status,
+        status_reason: status === "suspended" && statusReason !== "" ? statusReason : null,
+        status_note: status === "suspended" && statusNote.trim() !== "" ? statusNote.trim() : null,
         quota_group_id: selectedGroupId === "custom" ? null : selectedGroupId,
         quota: quotaPayload,
       });
@@ -273,9 +279,52 @@ export function EditUserModal({ user, quotaGroups = [], onClose, onSuccess }: Ed
             </div>
           </div>
 
-          {status === "suspended" && user.status !== "suspended" && (
-            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400">
-              {t("confirmSuspendUserVmsNotice")}
+          {status === "suspended" && (
+            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-3">
+              {user.status !== "suspended" && (
+                <div className="text-xs text-amber-700 dark:text-amber-400">
+                  {t("confirmSuspendUserVmsNotice")}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    {t("userStatusReasonLabel")}
+                  </label>
+                  <select
+                    value={statusReason}
+                    onChange={(e) => setStatusReason(e.target.value as UserStatusReason | "")}
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                  >
+                    <option value="">—</option>
+                    <option value="unpaid">{t("suspensionReasonUnpaid")}</option>
+                    <option value="abuse">{t("suspensionReasonAbuse")}</option>
+                    <option value="security">{t("suspensionReasonSecurity")}</option>
+                    <option value="manual">{t("suspensionReasonManual")}</option>
+                  </select>
+                </div>
+                {user.status_changed_by_source && (
+                  <div className="flex flex-col justify-end text-[11px] text-gray-600 dark:text-gray-400 pb-2">
+                    <span>
+                      {t("userStatusChangedByLabel")}:{" "}
+                      <span className="font-mono font-semibold">{user.status_changed_by_source}</span>
+                    </span>
+                  </div>
+                )}
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  {t("userStatusNoteLabel")}
+                </label>
+                <textarea
+                  value={statusNote}
+                  onChange={(e) => setStatusNote(e.target.value)}
+                  maxLength={1000}
+                  rows={2}
+                  placeholder={t("userStatusNotePlaceholder")}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 resize-none"
+                />
+              </div>
             </div>
           )}
 

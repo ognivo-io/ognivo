@@ -23,6 +23,7 @@ final readonly class PaginateExternalVmsQuery
         'ipv6Allocation.pool',
         'user:id,name,email',
         'image',
+        'locks',
     ];
 
     /**

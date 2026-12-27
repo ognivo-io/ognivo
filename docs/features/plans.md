@@ -13,6 +13,7 @@ Ognivo provides a versioned **VPS Plan Catalog** and an **Online Plan-Change** o
 - **Exact Binary Resource Units:** Memory is stored and verified in **MiB** (`1 MiB = 1,048,576 bytes`) and root disk capacity in **GiB** (`1 GiB = 1,073,741,824 bytes`).
 - **Online Plan Changes:** Tenants and administrators can preview eligibility, upgrade/downgrade CPU, RAM, and network speed limits, or scale up root disk storage asynchronously without destroying the instance.
 - **Custom-to-Plan Assignment:** Existing instances provisioned with custom specs (`vps_plan_version_id = NULL`) can be assigned to any published plan version via an online plan change (`from_version_id = NULL`).
+- **Administrative Suspension Lock:** Plan changes (targets, preview, request, cancel) are denied for tenants (`403 Forbidden`) and report blocking reason `VM_ADMINISTRATIVELY_SUSPENDED` in `VpsPlanChangeValidator` while an instance is administratively suspended.
 - **Extension Hooks (`@experimental`):** External billing, approval, or UI integrations can participate via `VpsProvisioningAuthorizerInterface`, `VpsPlanChangeAuthorizerInterface`, domain events, and UI slots.
 
 ![VPS Plans Catalog](../assets/vps-plans-catalog.webp)

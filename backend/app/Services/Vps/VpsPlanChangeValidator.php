@@ -86,13 +86,13 @@ final class VpsPlanChangeValidator
             $warnings[] = 'DISK_GUEST_RESIZE_MAY_BE_REQUIRED';
         }
 
-        // 1. VM lifecycle state check
+        // 1. VM administrative suspension & lifecycle state check
+        if ($vm->isSuspended()) {
+            $blockingReasons[] = ['code' => 'VM_ADMINISTRATIVELY_SUSPENDED', 'message' => Cast::string(__('messages.vm.administratively_suspended'))];
+        }
         $vmStateSupported = $vm->status->equals(VmRunning::class) || $vm->status->equals(VmStopped::class);
         if (! $vmStateSupported) {
-            $blockingReasons[] = [
-                'code' => 'VM_STATE_NOT_SUPPORTED',
-                'message' => 'Plan changes are only supported when the virtual machine is running or stopped.',
-            ];
+            $blockingReasons[] = ['code' => 'VM_STATE_NOT_SUPPORTED', 'message' => 'Plan changes are only supported when the virtual machine is running or stopped.'];
         }
 
         // 2. Single active plan change per VM

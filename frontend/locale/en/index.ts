@@ -31,6 +31,7 @@ import integrations from './integrations.ts'
 import twoFactor from './twoFactor.ts'
 import drift from './drift.ts'
 import storage from './storage.ts'
+import suspension from './suspension.ts'
 
 const messages = {
   ...brandHeader,
@@ -66,6 +67,7 @@ const messages = {
   ...twoFactor,
   ...drift,
   ...storage,
+  ...suspension,
 }
 
 export type Messages = typeof messages

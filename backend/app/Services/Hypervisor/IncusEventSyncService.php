@@ -6,6 +6,7 @@ namespace App\Services\Hypervisor;
 
 use App\Actions\Ipam\ReleaseIpAction;
 use App\Events\VirtualMachineAgentStarted;
+use App\Jobs\EnforceVmSuspensionJob;
 use App\Models\DriftReport;
 use App\Models\Host;
 use App\Models\User;
@@ -104,6 +105,10 @@ class IncusEventSyncService
                             $vm->status->transitionTo(Running::class);
                             $vm->save();
                             Log::info(sprintf('Incus event: VM [%s] transitioned to Running on host [%s].', $vm->name, $host->name));
+                        }
+                        if ($vm->isSuspended() && Cache::add("vm:enforce-suspension:{$vm->id}", 1, 60)) {
+                            EnforceVmSuspensionJob::dispatch($vm->id, false);
+                            Log::warning(sprintf('Incus event: Administratively suspended VM [%s] (#%d) started on host [%s]; dispatched EnforceVmSuspensionJob.', $vm->name, $vm->id, $host->name));
                         }
                         break;
 

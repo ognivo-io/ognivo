@@ -218,10 +218,30 @@ export function UserManagementTable({
                           {t("statusPending")}
                         </span>
                       ) : userStatus === "suspended" ? (
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">
-                          <Ban className="w-3 h-3 mr-1" />
-                          {t("statusSuspended")}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20"
+                            title={
+                              [
+                                u.status_reason ? `${t("suspensionReasonLabel")}: ${u.status_reason}` : null,
+                                u.status_changed_by_source
+                                  ? `${t("suspensionSourceLabel")}: ${u.status_changed_by_source}`
+                                  : null,
+                                u.status_note ? `${t("suspensionNoteDisplayLabel")}: ${u.status_note}` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" | ") || undefined
+                            }
+                          >
+                            <Ban className="w-3 h-3 mr-1" />
+                            {t("statusSuspended")}
+                          </span>
+                          {u.status_reason && (
+                            <span className="text-[10px] font-mono text-red-500/90 dark:text-red-400/90 px-1.5 py-0.5 rounded bg-red-500/5 border border-red-500/15">
+                              {u.status_reason}
+                            </span>
+                          )}
+                        </div>
                       ) : userStatus === "deleting" ? (
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                           <Loader2 className="w-3 h-3 mr-1 animate-spin" />

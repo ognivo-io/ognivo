@@ -31,6 +31,9 @@ Available filters: **Host**, **Kind**, **Severity**, **Status** (`unresolved`, `
 
 ## 3. Remediation Actions
 
+### 3.0 Forced Convergence for Administratively Suspended Instances
+When `IncusEventSyncService` (`instance-started`) or `VmReconciliationService::reconcileHost()` observes an administratively suspended instance (`suspended_at != null`) as `running` or `frozen`, Ognivo syncs the observed runtime state, **skips creating a `state_mismatch` drift report**, and dispatches `EnforceVmSuspensionJob` on the `high` queue (gated by a 60-second Redis throttle key `vm:enforce-suspension:{id}`). `sweepStalePendingAccess()` also skips locked instances.
+
 ### 3.1 Re-check (`POST /api/v1/admin/drift/{id}/recheck`)
 Performs a targeted read-only Incus probe (`GET /1.0/instances/{name}?project={project}`) via `InstanceProbeResult`:
 - **Host unreachable / HTTP error / HTML 404 from proxy:** Leaves the drift open and never releases held resources.
@@ -72,5 +75,5 @@ All endpoints require `auth:sanctum`, `active`, and `admin` middleware (never ex
 
 ## 5. Impersonation & Security Guards
 
-- `ForbidImpersonationActions` blocks `POST /api/v1/admin/drift/{id}/{recheck,sync-state,resolve}` and `POST /api/v1/admin/volumes/{volume}/confirm-deletion` with `403 Forbidden` during active tenant impersonation and logs an audited `Denied` event.
+- `ForbidImpersonationActions` blocks `POST /api/v1/admin/drift/{id}/{recheck,sync-state,resolve}`, `POST /api/v1/admin/volumes/{volume}/confirm-deletion`, `POST /api/v1/admin/vms/{vm}/{suspend,unsuspend}`, and `POST /api/v1/admin/users/{user}/status` with `403 Forbidden` during active tenant impersonation and logs an audited `Denied` event.
 - `unresolved_drifts_count` is strictly admin-only: exposed on `HostNodeResource` and admin `VirtualMachineResource` responses via zero-N+1 batch/subquery counts, and never exposed on `TenantHostResource` or non-admin `VirtualMachineResource` responses.

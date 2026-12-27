@@ -212,6 +212,10 @@ final class VmAccessService
             return $this->accessLock->run($vm->id, function () use ($vm): VirtualMachine {
                 $vm->refresh();
 
+                if ($vm->isSuspended()) {
+                    $this->abortAdministrativelySuspended();
+                }
+
                 if (! $vm->status->equals(Running::class)) {
                     throw $this->validationExceptionWithCode(
                         'virtual_machine',
@@ -273,6 +277,10 @@ final class VmAccessService
      */
     private function assertPostCreateAccessPreconditions(VirtualMachine $vm): ?ImageTypeProfile
     {
+        if ($vm->isSuspended()) {
+            $this->abortAdministrativelySuspended();
+        }
+
         if (! $vm->status->equals(Running::class)) {
             throw $this->validationExceptionWithCode(
                 'virtual_machine',
@@ -299,6 +307,14 @@ final class VmAccessService
         }
 
         return $profile;
+    }
+
+    private function abortAdministrativelySuspended(): never
+    {
+        abort(response()->json([
+            'message' => Cast::string(__('messages.vm.administratively_suspended')),
+            'code' => 'VM_ADMINISTRATIVELY_SUSPENDED',
+        ], 409));
     }
 
     private function accessPendingException(): ValidationException

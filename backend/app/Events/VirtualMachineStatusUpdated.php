@@ -6,6 +6,7 @@ namespace App\Events;
 
 use App\Http\Resources\VirtualMachineResource;
 use App\Models\VirtualMachine;
+use App\Models\VmLock;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -36,6 +37,19 @@ final class VirtualMachineStatusUpdated implements ShouldBroadcast
         $this->userId = $virtualMachine->user_id;
         $this->isDelta = $isDelta;
 
+        $virtualMachine->loadMissing('locks');
+        $primaryLock = $virtualMachine->primaryLock();
+        $tenantLocks = $virtualMachine->locks
+            ->sortBy(static fn (VmLock $lock): int => $lock->scope->priority())
+            ->values()
+            ->toBase()
+            ->map(static fn (VmLock $lock): array => [
+                'scope' => $lock->scope->value,
+                'reason' => $lock->reason->value,
+                'created_at' => $lock->created_at?->toISOString(),
+            ])
+            ->all();
+
         if ($isDelta) {
             $failureReason = is_array($virtualMachine->metadata) && isset($virtualMachine->metadata['failure_reason']) && is_string($virtualMachine->metadata['failure_reason'])
                 ? $virtualMachine->metadata['failure_reason']
@@ -44,6 +58,10 @@ final class VirtualMachineStatusUpdated implements ShouldBroadcast
             $this->vm = [
                 'id' => $virtualMachine->id,
                 'status' => (string) $virtualMachine->status,
+                'is_suspended' => $primaryLock !== null,
+                'suspended_at' => $primaryLock?->created_at?->toISOString(),
+                'suspension_reason' => $primaryLock?->reason->value,
+                'locks' => $tenantLocks,
                 'failure_reason' => $failureReason,
                 'network_status' => $virtualMachine->network_status?->value,
                 'ipv4' => $virtualMachine->ipv4_address,

@@ -107,7 +107,7 @@ final class AccessProvisionJob implements ShouldQueue
         try {
             $accessLock->run($this->vmId, function () use ($gateway, $guestAccess, $guestOsResolver, $auditLogger): void {
                 $vm = VirtualMachine::query()->find($this->vmId);
-                if ($vm === null || ! $vm->status->equals(Running::class)) {
+                if ($vm === null || $vm->isSuspended() || ! $vm->status->equals(Running::class)) {
                     return;
                 }
 

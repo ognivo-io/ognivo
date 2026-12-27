@@ -34,17 +34,37 @@ final class StorageVolumePolicy
             return false;
         }
 
+        if (! $user->hasRole('admin') && $vm->isSuspended()) {
+            return false;
+        }
+
         return $volume->user_id === $vm->user_id && $volume->host_id === $vm->host_id;
     }
 
     public function detach(User $user, StorageVolume $volume): bool
     {
-        return $this->view($user, $volume);
+        if (! $this->view($user, $volume)) {
+            return false;
+        }
+
+        if (! $user->hasRole('admin') && $volume->attachment?->virtualMachine?->isSuspended() === true) {
+            return false;
+        }
+
+        return true;
     }
 
     public function resize(User $user, StorageVolume $volume): bool
     {
-        return $this->view($user, $volume);
+        if (! $this->view($user, $volume)) {
+            return false;
+        }
+
+        if (! $user->hasRole('admin') && $volume->attachment?->virtualMachine?->isSuspended() === true) {
+            return false;
+        }
+
+        return true;
     }
 
     public function delete(User $user, StorageVolume $volume): bool

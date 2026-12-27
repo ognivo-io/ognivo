@@ -83,6 +83,24 @@ export function useDashboardConfirmActions({
     [t, toast, requestConfirm, loadData]
   );
 
+  // Admin: Unsuspend (unlock) VM with Confirmation Dialog
+  const handleRequestUnsuspendVm = useCallback(
+    (vm: VirtualMachine, scope?: "admin" | "external" | "all") => {
+      requestConfirm({
+        title: t("suspensionUnsuspendTitle"),
+        message: `${t("suspensionUnsuspendMessage")} (${vm.name})`,
+        variant: "warning",
+        confirmText: t("suspensionUnsuspendConfirm"),
+        onConfirm: async () => {
+          const res = await api.adminUnsuspendVm(vm.id, scope);
+          toast.success(res.message || t("suspensionUnsuspendSuccess"));
+          await loadData();
+        },
+      });
+    },
+    [t, toast, requestConfirm, loadData]
+  );
+
   // IP Allocation Releasing with Confirmation Dialog
   const handleRequestReleaseIp = useCallback(
     (ip: IpAllocation) => {
@@ -218,6 +236,7 @@ export function useDashboardConfirmActions({
 
   return {
     handleRequestVmAction,
+    handleRequestUnsuspendVm,
     handleRequestReleaseIp,
     handleRequestDeleteUser,
     handleRequestToggleUserStatus,

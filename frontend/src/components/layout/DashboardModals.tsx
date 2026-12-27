@@ -31,6 +31,10 @@ const ConsoleModal = dynamic(
   () => import("@/components/vms/ConsoleModal").then((mod) => mod.ConsoleModal),
   { ssr: false }
 );
+const SuspendVmModal = dynamic(
+  () => import("@/components/vms/SuspendVmModal").then((mod) => mod.SuspendVmModal),
+  { ssr: false }
+);
 const VmDetailsModal = dynamic(
   () => import("@/components/vms/VmDetailsModal").then((mod) => mod.VmDetailsModal),
   { ssr: false }
@@ -121,6 +125,8 @@ export interface DashboardModalsProps {
   setCreateModalInitialPlan?: (plan: VpsPlanCatalogItem | null) => void;
   consoleVm?: VirtualMachine | null;
   setConsoleVm?: (vm: VirtualMachine | null) => void;
+  suspendVmTarget?: VirtualMachine | null;
+  setSuspendVmTarget?: (vm: VirtualMachine | null) => void;
   detailsVm?: { vm: VirtualMachine; initialTab?: string } | null;
   setDetailsVm?: (target: { vm: VirtualMachine; initialTab?: string } | null) => void;
 
@@ -195,6 +201,8 @@ export function DashboardModals(props: DashboardModalsProps) {
     setCreateModalInitialPlan = storeModals.setCreateModalInitialPlan,
     consoleVm = storeModals.consoleVm,
     setConsoleVm = storeModals.setConsoleVm,
+    suspendVmTarget = storeModals.suspendVmTarget,
+    setSuspendVmTarget = storeModals.setSuspendVmTarget,
     detailsVm,
     setDetailsVm,
 
@@ -261,6 +269,17 @@ export function DashboardModals(props: DashboardModalsProps) {
       {/* Console Modal */}
       {consoleVm && (
         <ConsoleModal vm={consoleVm} onClose={() => setConsoleVm(null)} />
+      )}
+
+      {/* Admin: Suspend (Lock) VM Modal */}
+      {suspendVmTarget && (
+        <SuspendVmModal
+          vm={suspendVmTarget}
+          onClose={() => setSuspendVmTarget(null)}
+          onSuccess={async () => {
+            await loadData();
+          }}
+        />
       )}
 
       {/* VM Details & Extensions Modal */}

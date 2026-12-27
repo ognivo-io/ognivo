@@ -23,6 +23,8 @@ export interface VmsTabProps {
   ) => void;
   onOpenConsole: (vm: VirtualMachine) => void;
   onOpenDetails?: (vm: VirtualMachine, initialTab?: string) => void;
+  onSuspendVm?: (vm: VirtualMachine) => void;
+  onUnsuspendVm?: (vm: VirtualMachine, scope?: "admin" | "external" | "all") => void;
 }
 
 export function VmsTab({
@@ -39,6 +41,8 @@ export function VmsTab({
   onRequestAction,
   onOpenConsole,
   onOpenDetails,
+  onSuspendVm,
+  onUnsuspendVm,
 }: VmsTabProps) {
   const { t } = useI18n();
 
@@ -75,6 +79,8 @@ export function VmsTab({
         onRequestAction={onRequestAction}
         onOpenConsole={onOpenConsole}
         onOpenDetails={onOpenDetails}
+        onSuspendVm={onSuspendVm}
+        onUnsuspendVm={onUnsuspendVm}
         pagination={{
           currentPage,
           lastPage,

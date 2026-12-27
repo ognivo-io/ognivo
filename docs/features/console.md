@@ -208,6 +208,7 @@ Ognivo enforces **tenant privacy isolation** on guest terminals:
 - **Owner-only access.** Only the user who owns the workload can issue terminal tickets, read the boot log or close sessions.
 - **Explicit admin denial.** `VirtualMachinePolicy::viewConsole` denies every user with the `admin` role. The message is: *"Console access is restricted to the workload owner only. Administrators are denied guest access."*
 - **Impersonation guard.** While an administrator impersonates a user, ticket issuance is refused with `403` and recorded as `vm.action.denied` (`action: console.ticket`, `reason: forbidden_while_impersonating`).
+- **Administrative suspension termination.** Locking a VM or suspending its owner immediately invokes `ConsoleTicketService::closeAllSessionsForVm()`, deleting Redis session hashes, canceling active hypervisor operations, and logging `terminal.session.closed` (`reason: vm_suspended` or `account_suspended`). New console tickets and boot log reads (`GET /api/v1/vms/{id}/console-log`) are blocked with `403 Forbidden` while locked.
 - **Single-use, short-lived tickets** redeemed with an atomic `GETDEL`.
 - **No secrets in the browser.** Responses go through `ConsoleSessionDTO`, which only contains session metadata.
 - **Pinned upstream TLS.** The proxy checks the Incus server's SubjectPublicKeyInfo (SPKI) hash (`sha256//...`) against `hosts.server_public_key_pin` and refuses the connection on mismatch.
@@ -220,7 +221,7 @@ This policy protects tenants from the panel's staff. It does not protect them fr
 | :--- | :--- |
 | `console.ticket.issued` | A ticket is issued (context: `console_type`, `driver`, `session_id`) |
 | `terminal.session.opened` | A session is recorded (adds `fallback_reason`) |
-| `terminal.session.closed` | A session is closed (adds `duration_seconds` and `reason`, for example `client_disconnect`, `client_closed`, `reconnect`, `modal_closed`, `idle_timeout`, `ticket_expired`) |
+| `terminal.session.closed` | A session is closed (adds `duration_seconds` and `reason`, for example `client_disconnect`, `client_closed`, `reconnect`, `modal_closed`, `idle_timeout`, `ticket_expired`, `vm_suspended`, `account_suspended`) |
 | `vm.action.denied` | Impersonation or policy denial (`action: console.ticket`, `reason: forbidden_while_impersonating` or `policy_denial`) |
 | `vm.action.requested` | Boot log viewed (`action: console_log.viewed`, `bytes_returned`) |
 

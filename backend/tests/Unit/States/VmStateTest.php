@@ -55,6 +55,7 @@ it('allows valid VmState transitions', function (string $from, string $to): void
         ->and($fresh->status)->toBeInstanceOf($to);
 })->with([
     'Provisioning -> Running' => [Provisioning::class, Running::class],
+    'Provisioning -> Stopped' => [Provisioning::class, Stopped::class],
     'Provisioning -> Deleting' => [Provisioning::class, Deleting::class],
     'Provisioning -> Failed' => [Provisioning::class, Failed::class],
     'Running -> Provisioning' => [Running::class, Provisioning::class],
@@ -97,7 +98,6 @@ it('rejects disallowed and redundant self VmState transitions', function (string
     expect($vm->fresh()?->status)->toBeInstanceOf($from);
 })->with([
     'Provisioning -> Provisioning' => [Provisioning::class, Provisioning::class],
-    'Provisioning -> Stopped' => [Provisioning::class, Stopped::class],
     'Provisioning -> Suspended' => [Provisioning::class, Suspended::class],
     'Provisioning -> Deleted' => [Provisioning::class, Deleted::class],
     'Running -> Running' => [Running::class, Running::class],

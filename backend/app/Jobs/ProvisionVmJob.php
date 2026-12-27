@@ -17,6 +17,7 @@ use App\States\Vm\Deleted;
 use App\States\Vm\Deleting;
 use App\States\Vm\Failed;
 use App\States\Vm\Running;
+use App\States\Vm\Stopped;
 use App\Support\Cast;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -183,6 +184,17 @@ final class ProvisionVmJob implements ShouldQueue
 
             // Step 2: Start instance only if it is not running
             $lease->renew();
+            $vm->refresh();
+            if ($vm->isSuspended()) {
+                Log::info(sprintf('Skipping startInstance in ProvisionVmJob for administratively suspended VM #%d (%s).', $vm->id, $vm->name));
+                if (! $vm->status->equals(Stopped::class, Failed::class, Deleting::class, Deleted::class) && $vm->status->canTransitionTo(Stopped::class)) {
+                    $vm->status->transitionTo(Stopped::class);
+                    $vm->save();
+                }
+
+                return;
+            }
+
             $status = $justCreated ? 'Stopped' : $driver->getInstanceStatus($vm);
             if ($status !== 'Running') {
                 try {

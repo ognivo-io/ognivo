@@ -170,6 +170,18 @@ test('GET /api/me and POST /api/logout remain accessible for suspended users wit
     $afterLogoutRes->assertUnauthorized();
 });
 
+test('suspending user via UserService increments session_version and expires active browser sessions with 401', function (): void {
+    $headers = establishStatefulCustomerSession($this, $this->customer->email);
+    $initialVersion = $this->customer->fresh()->session_version;
+
+    app(UserService::class)->updateStatus($this->admin, $this->customer, 'suspended');
+
+    expect($this->customer->fresh()->session_version)->toBeGreaterThan($initialVersion);
+
+    $this->app['auth']->forgetGuards();
+    $this->withHeaders($headers)->getJson('/api/v1/me')->assertUnauthorized();
+});
+
 test('password change by admin invalidates the old token', function (): void {
     $token = $this->customer->createToken('old-token')->plainTextToken;
     expect($this->customer->tokens()->count())->toBe(1);

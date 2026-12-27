@@ -182,11 +182,34 @@ export interface TwoFactorLoginResponse {
   recovery_codes_remaining?: number;
 }
 
+export type SuspensionSource = "admin" | "external" | "system";
+
+export type VmLockScope = "admin" | "external" | "account";
+
+export interface VmLock {
+  scope: VmLockScope;
+  reason: VmSuspensionReason;
+  created_at: string | null;
+  note?: string | null;
+  created_by_id?: number | null;
+  created_by_source?: SuspensionSource | null;
+}
+
+export type VmSuspensionReason =
+  | "unpaid"
+  | "abuse"
+  | "security"
+  | "manual"
+  | "account_suspended";
+
+export type UserStatusReason = "unpaid" | "abuse" | "security" | "manual";
+
 export interface User {
   id: number;
   name: string;
   email: string;
   status?: "active" | "suspended" | "inactive" | "pending" | "deleting" | "deletion_failed";
+  status_reason?: UserStatusReason | null;
   email_verified_at?: string | null;
   project_name?: string | null;
   quota_group_id?: number | null;
@@ -339,7 +362,11 @@ export type VmAccessMethod = "exec" | "cloud_init" | "none";
 
 export type VmAccessStatus = "pending" | "applied" | "applied_unverified" | "failed";
 
-export type VmAccessUnavailableReason = "not_running" | "no_agent" | "access_pending";
+export type VmAccessUnavailableReason =
+  | "not_running"
+  | "no_agent"
+  | "access_pending"
+  | "administratively_suspended";
 
 export type VmPasswordMode = "generate" | "custom" | "none";
 
@@ -374,6 +401,13 @@ export interface VirtualMachine {
   instance_type: "virtual-machine" | "container";
   status: VmStatus;
   resources_held?: boolean;
+  is_suspended?: boolean;
+  suspended_at?: string | null;
+  suspension_reason?: VmSuspensionReason | null;
+  suspension_note?: string | null;
+  suspended_by_id?: number | null;
+  suspended_by_source?: SuspensionSource | null;
+  locks?: VmLock[];
   unresolved_drifts_count?: number;
   failure_reason?: string | null;
   cpu_cores: number;
@@ -619,6 +653,11 @@ export interface AdminUserItem {
   name: string;
   email: string;
   status: "active" | "suspended" | "inactive" | "pending" | "deleting" | "deletion_failed";
+  status_reason?: UserStatusReason | null;
+  status_note?: string | null;
+  status_changed_at?: string | null;
+  status_changed_by_id?: number | null;
+  status_changed_by_source?: SuspensionSource | null;
   email_verified_at?: string | null;
   project_name?: string | null;
   created_at: string;

@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\Vm\AccessStatus;
 use App\Exceptions\DriverUnavailableException;
 use App\Jobs\AccessProvisionJob;
+use App\Jobs\EnforceVmSuspensionJob;
 use App\Models\DriftReport;
 use App\Models\Host;
 use App\Models\IpAllocation;
@@ -20,9 +21,11 @@ use App\States\Host\Ok;
 use App\States\Host\Unreachable;
 use App\States\Vm\Running as VmRunning;
 use App\States\Vm\Stopped as VmStopped;
+use App\States\Vm\Suspended as VmSuspended;
 use App\Support\Cast;
 use App\Support\Vps\ResourceBounds;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -93,6 +96,7 @@ class VmReconciliationService
         $query = VirtualMachine::query()
             ->where('status', VmRunning::$name)
             ->where('access_status', AccessStatus::Pending->value)
+            ->whereDoesntHave('locks')
             ->where('updated_at', '<=', $cutoff);
 
         if ($hostId !== null) {
@@ -176,7 +180,7 @@ class VmReconciliationService
 
         // 2. Gather all active VMs from database
         $dbVms = VirtualMachine::query()
-            ->with(['primaryAllocation.pool'])
+            ->with(['primaryAllocation.pool', 'locks'])
             ->where('host_id', $host->id)
             ->whereNotIn('status', ['deleted'])
             ->get();
@@ -311,7 +315,24 @@ class VmReconciliationService
                 $normalizedActual = $this->normalizeStatus($actualStatus);
                 $normalizedExpected = $this->normalizeStatus($vm->status->getValue());
 
-                if ($normalizedActual !== $normalizedExpected) {
+                if ($vm->isSuspended() && in_array($normalizedActual, ['running', 'suspended'], true)) {
+                    $targetState = $normalizedActual === 'running' ? VmRunning::class : VmSuspended::class;
+                    if ($normalizedExpected !== $normalizedActual && $vm->status->canTransitionTo($targetState)) {
+                        $vm->status->transitionTo($targetState);
+                        $vm->save();
+                    }
+
+                    if (Cache::add("vm:enforce-suspension:{$vm->id}", 1, 60)) {
+                        EnforceVmSuspensionJob::dispatch($vm->id, false);
+                        Log::warning(sprintf(
+                            'Reconcile: Administratively suspended VM [%s] (#%d) observed as [%s] on host [%s]; dispatched EnforceVmSuspensionJob.',
+                            $vm->name,
+                            $vm->id,
+                            $normalizedActual,
+                            $host->name,
+                        ));
+                    }
+                } elseif ($normalizedActual !== $normalizedExpected) {
                     DriftReport::updateOrCreate([
                         'host_id' => $host->id,
                         'virtual_machine_id' => $vm->id,

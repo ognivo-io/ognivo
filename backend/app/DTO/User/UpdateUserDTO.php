@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\DTO\User;
 
+use App\Enums\User\UserStatusReason;
 use App\Support\Cast;
 
 /**
@@ -20,6 +21,8 @@ final readonly class UpdateUserDTO
         public bool $hasQuotaGroupId = false,
         public ?int $quotaGroupId = null,
         public ?CustomQuotaDTO $quota = null,
+        public ?UserStatusReason $statusReason = null,
+        public ?string $statusNote = null,
     ) {}
 
     /**
@@ -29,6 +32,9 @@ final readonly class UpdateUserDTO
     {
         $quotaData = Cast::arrayOrNull($data['quota'] ?? null);
         $hasQuotaGroup = array_key_exists('quota_group_id', $data);
+        $rawReason = Cast::stringOrNull($data['status_reason'] ?? null);
+        $rawNote = Cast::stringOrNull($data['status_note'] ?? null);
+        $trimmedNote = $rawNote !== null ? trim($rawNote) : null;
 
         return new self(
             name: Cast::string($data['name'] ?? ''),
@@ -39,6 +45,8 @@ final readonly class UpdateUserDTO
             hasQuotaGroupId: $hasQuotaGroup,
             quotaGroupId: $hasQuotaGroup ? Cast::intOrNull($data['quota_group_id'] ?? null) : null,
             quota: $quotaData !== null ? CustomQuotaDTO::fromArray($quotaData) : null,
+            statusReason: $rawReason !== null && $rawReason !== '' ? UserStatusReason::tryFrom($rawReason) : null,
+            statusNote: $trimmedNote !== '' ? $trimmedNote : null,
         );
     }
 }

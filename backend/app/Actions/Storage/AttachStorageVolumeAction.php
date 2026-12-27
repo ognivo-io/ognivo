@@ -47,6 +47,13 @@ final class AttachStorageVolumeAction
             throw ValidationException::withMessages(['virtual_machine_id' => [__('messages.storage.volume_vm_invalid')]]);
         }
 
+        if ($vm->isSuspended()) {
+            abort(response()->json([
+                'message' => Cast::string(__('messages.vm.administratively_suspended')),
+                'code' => 'VM_ADMINISTRATIVELY_SUSPENDED',
+            ], 409));
+        }
+
         $volume = StorageVolume::query()->where('id', $volumeId)->lockForUpdate()->firstOrFail();
         if (! ($volume->status instanceof Available)) {
             abort(409, Cast::string(__('messages.storage.volume_not_available')));

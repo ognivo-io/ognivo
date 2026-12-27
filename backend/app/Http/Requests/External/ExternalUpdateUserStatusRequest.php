@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\External;
 
+use App\Enums\User\UserStatusReason;
 use App\Models\User;
 use App\Support\Cast;
 use Illuminate\Foundation\Http\FormRequest;
@@ -38,6 +39,8 @@ final class ExternalUpdateUserStatusRequest extends FormRequest
     {
         return [
             'status' => ['required', 'string', Rule::in(['active', 'inactive', 'suspended'])],
+            'reason' => ['nullable', 'string', Rule::in(array_column(UserStatusReason::cases(), 'value'))],
+            'note' => ['nullable', 'string', 'max:1000'],
         ];
     }
 
@@ -47,5 +50,24 @@ final class ExternalUpdateUserStatusRequest extends FormRequest
         $validated = $this->validated();
 
         return Cast::string($validated['status'] ?? '');
+    }
+
+    public function reason(): ?UserStatusReason
+    {
+        /** @var array<string, mixed> $validated */
+        $validated = $this->validated();
+        $raw = Cast::stringOrNull($validated['reason'] ?? null);
+
+        return $raw !== null && $raw !== '' ? UserStatusReason::tryFrom($raw) : null;
+    }
+
+    public function note(): ?string
+    {
+        /** @var array<string, mixed> $validated */
+        $validated = $this->validated();
+        $raw = Cast::stringOrNull($validated['note'] ?? null);
+        $trimmed = $raw !== null ? trim($raw) : null;
+
+        return $trimmed !== '' ? $trimmed : null;
     }
 }

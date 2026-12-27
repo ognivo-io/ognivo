@@ -24,6 +24,7 @@ export function AttachVolumeModal({ volume, vms, onClose, onAttached }: AttachVo
     if (!volume) return [];
     return vms.filter((vm) => {
       if (vm.host_id !== volume.host_id) return false;
+      if (vm.is_suspended) return false;
       if (["deleted", "deleting"].includes(vm.status.toLowerCase())) return false;
       if (volume.content_type === "block" && vm.instance_type === "container") return false;
       return true;

@@ -1,5 +1,14 @@
 import { request } from "./client";
-import { AdminUserItem, AdminStats, SystemSettings, PaginatedResponse, User } from "./types";
+import {
+  AdminUserItem,
+  AdminStats,
+  SystemSettings,
+  PaginatedResponse,
+  User,
+  UserStatusReason,
+  VirtualMachine,
+  VmSuspensionReason,
+} from "./types";
 
 /**
  * Tenant User Administration, Cluster Statistics, and System Settings API Methods.
@@ -78,6 +87,8 @@ export const adminApi = {
       password?: string;
       role: "customer" | "admin";
       status?: "active" | "suspended" | "inactive" | "pending";
+      status_reason?: UserStatusReason | null;
+      status_note?: string | null;
       quota_group_id?: number | null;
       quota?: {
         max_vms?: number;
@@ -99,12 +110,50 @@ export const adminApi = {
 
   async adminUpdateUserStatus(
     userId: number,
-    status: "active" | "suspended" | "inactive" | "pending"
+    status: "active" | "suspended" | "inactive" | "pending",
+    options?: {
+      reason?: UserStatusReason | null;
+      note?: string | null;
+    }
   ): Promise<{ message: string; user: AdminUserItem }> {
     return request<{ message: string; user: AdminUserItem }>(`/admin/users/${userId}/status`, {
       method: "POST",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(options?.reason !== undefined ? { reason: options.reason } : {}),
+        ...(options?.note !== undefined ? { note: options.note } : {}),
+      }),
     });
+  },
+
+  async adminSuspendVm(
+    vmId: number,
+    payload: {
+      reason: Exclude<VmSuspensionReason, "account_suspended">;
+      note?: string | null;
+      force?: boolean;
+    }
+  ): Promise<{ message: string; virtual_machine: VirtualMachine }> {
+    return request<{ message: string; virtual_machine: VirtualMachine }>(
+      `/admin/vms/${vmId}/suspend`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  async adminUnsuspendVm(
+    vmId: number,
+    scope?: "admin" | "external" | "all"
+  ): Promise<{ message: string; virtual_machine: VirtualMachine }> {
+    return request<{ message: string; virtual_machine: VirtualMachine }>(
+      `/admin/vms/${vmId}/unsuspend`,
+      {
+        method: "POST",
+        body: JSON.stringify(scope ? { scope } : {}),
+      }
+    );
   },
 
   async adminDeleteUser(userId: number): Promise<{ message: string; status?: string }> {

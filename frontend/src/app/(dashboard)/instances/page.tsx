@@ -17,6 +17,7 @@ export default function InstancesPage() {
     handlePerPageChange,
     modals,
     handleRequestVmAction,
+    handleRequestUnsuspendVm,
     handleSetDetailsVm,
   } = useDashboard();
 
@@ -35,6 +36,8 @@ export default function InstancesPage() {
       onRequestAction={handleRequestVmAction}
       onOpenConsole={(vm) => modals.setConsoleVm(vm)}
       onOpenDetails={(vm, initialTab) => handleSetDetailsVm({ vm, initialTab })}
+      onSuspendVm={(vm) => modals.setSuspendVmTarget(vm)}
+      onUnsuspendVm={handleRequestUnsuspendVm}
     />
   );
 }

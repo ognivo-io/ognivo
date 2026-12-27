@@ -21,6 +21,8 @@ import {
   Activity,
   Copy,
   Check,
+  ShieldBan,
+  ShieldCheck,
 } from "lucide-react";
 import { VirtualMachine } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -39,6 +41,8 @@ interface VmTableProps {
   onRequestAction?: (vm: VirtualMachine, action: "start" | "stop" | "restart" | "suspend" | "delete") => void;
   onOpenConsole: (vm: VirtualMachine) => void;
   onOpenDetails?: (vm: VirtualMachine, initialTab?: string) => void;
+  onSuspendVm?: (vm: VirtualMachine) => void;
+  onUnsuspendVm?: (vm: VirtualMachine, scope?: "admin" | "external" | "all") => void;
   pagination?: {
     currentPage: number;
     lastPage: number;
@@ -398,6 +402,8 @@ interface VmTableRowProps {
   onActionClick: (vm: VirtualMachine, action: VmAction) => void;
   onOpenConsole: (vm: VirtualMachine) => void;
   onOpenDetails?: (vm: VirtualMachine, initialTab?: string) => void;
+  onSuspendVm?: (vm: VirtualMachine) => void;
+  onUnsuspendVm?: (vm: VirtualMachine, scope?: "admin" | "external" | "all") => void;
 }
 
 /**
@@ -411,6 +417,8 @@ export const VmTableRow = React.memo(function VmTableRow({
   onActionClick,
   onOpenConsole,
   onOpenDetails,
+  onSuspendVm,
+  onUnsuspendVm,
 }: VmTableRowProps) {
   const { t } = useI18n();
   const { copiedKey: copiedAddress, markCopied } = useCopyFeedback();
@@ -425,6 +433,15 @@ export const VmTableRow = React.memo(function VmTableRow({
   const isRunning = statusLower === "running";
   const isStopped = statusLower === "stopped";
   const isSuspended = statusLower === "suspended";
+  const isPolicyLocked = Boolean(vm.is_suspended);
+  const hasAdminLock =
+    vm.locks !== undefined
+      ? vm.locks.some((lock) => lock.scope === "admin")
+      : isPolicyLocked && vm.suspended_by_source === "admin";
+  const hasExternalLock =
+    vm.locks !== undefined
+      ? vm.locks.some((lock) => lock.scope === "external")
+      : isPolicyLocked && vm.suspended_by_source === "external";
   const isNonOperationalStatus = ["provisioning", "failed", "deleting", "deleted"].includes(
     statusLower
   );
@@ -435,6 +452,32 @@ export const VmTableRow = React.memo(function VmTableRow({
   const hostUnavailableTooltip =
     vm.host?.status === "unreachable" ? t("hostUnreachableTooltip") : t("hostUnavailableTooltip");
   const disabledReason = isHostUnavailable ? hostUnavailableTooltip : undefined;
+  const tenantLockedReason = !isAdmin && isPolicyLocked ? t("suspensionLockedReadOnlyReason") : undefined;
+  const adminLockedReason = isAdmin && isPolicyLocked ? t("suspensionLockedAdminActionReason") : undefined;
+  const lockedTooltip = isPolicyLocked
+    ? vm.locks && vm.locks.length > 0
+      ? vm.locks
+          .map((lock) =>
+            [
+              `${lock.scope}: ${lock.reason}`,
+              isAdmin && lock.note ? `${t("suspensionNoteDisplayLabel")}: ${lock.note}` : null,
+            ]
+              .filter(Boolean)
+              .join(" ")
+          )
+          .join(" | ")
+      : [
+          vm.suspension_reason ? `${t("suspensionReasonLabel")}: ${vm.suspension_reason}` : null,
+          isAdmin && vm.suspended_by_source
+            ? `${t("suspensionSourceLabel")}: ${vm.suspended_by_source}`
+            : null,
+          isAdmin && vm.suspension_note
+            ? `${t("suspensionNoteDisplayLabel")}: ${vm.suspension_note}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" | ")
+    : undefined;
 
   const actions: RowAction[] = [
     {
@@ -443,8 +486,8 @@ export const VmTableRow = React.memo(function VmTableRow({
       label: t("openConsole"),
       severity: "safe",
       tone: "neutral",
-      disabled: isActing || isHostUnavailable || isNonOperationalStatus,
-      disabledReason,
+      disabled: isActing || isHostUnavailable || isNonOperationalStatus || (!isAdmin && isPolicyLocked),
+      disabledReason: disabledReason ?? tenantLockedReason,
       onSelect: () => onOpenConsole(vm),
     },
     {
@@ -476,8 +519,8 @@ export const VmTableRow = React.memo(function VmTableRow({
       severity: "caution",
       tone: "success",
       hidden: isRunning,
-      disabled: isActing || isHostUnavailable || isNonOperationalStatus,
-      disabledReason,
+      disabled: isActing || isHostUnavailable || isNonOperationalStatus || isPolicyLocked,
+      disabledReason: disabledReason ?? tenantLockedReason ?? adminLockedReason,
       loading: isActing,
       onSelect: () => onActionClick(vm, "start"),
     },
@@ -487,8 +530,9 @@ export const VmTableRow = React.memo(function VmTableRow({
       label: t("restartInstance"),
       severity: "disruptive",
       tone: "neutral",
-      disabled: isActing || isStopped || isSuspended || isHostUnavailable || isNonOperationalStatus,
-      disabledReason,
+      disabled:
+        isActing || isStopped || isSuspended || isHostUnavailable || isNonOperationalStatus || isPolicyLocked,
+      disabledReason: disabledReason ?? tenantLockedReason ?? adminLockedReason,
       onSelect: () => onActionClick(vm, "restart"),
     },
     {
@@ -498,8 +542,8 @@ export const VmTableRow = React.memo(function VmTableRow({
       severity: "disruptive",
       tone: "neutral",
       hidden: !isRunning,
-      disabled: isActing || isHostUnavailable,
-      disabledReason,
+      disabled: isActing || isHostUnavailable || isPolicyLocked,
+      disabledReason: disabledReason ?? tenantLockedReason ?? adminLockedReason,
       onSelect: () => onActionClick(vm, "suspend"),
     },
     {
@@ -509,10 +553,30 @@ export const VmTableRow = React.memo(function VmTableRow({
       severity: "disruptive",
       tone: "neutral",
       hidden: !isRunning,
-      disabled: isActing || isHostUnavailable,
-      disabledReason,
+      disabled: isActing || isHostUnavailable || (!isAdmin && isPolicyLocked),
+      disabledReason: disabledReason ?? tenantLockedReason,
       loading: isActing,
       onSelect: () => onActionClick(vm, "stop"),
+    },
+    {
+      id: "admin-suspend",
+      icon: ShieldBan,
+      label: t("suspensionAdminSuspendAction"),
+      severity: "critical",
+      tone: "neutral",
+      hidden: !isAdmin || hasAdminLock || ["deleting", "deleted"].includes(statusLower) || !onSuspendVm,
+      disabled: isActing,
+      onSelect: () => onSuspendVm?.(vm),
+    },
+    {
+      id: "admin-unsuspend",
+      icon: ShieldCheck,
+      label: t("suspensionAdminUnsuspendAction"),
+      severity: "caution",
+      tone: "success",
+      hidden: !isAdmin || (!hasAdminLock && !hasExternalLock) || !onUnsuspendVm,
+      disabled: isActing,
+      onSelect: () => onUnsuspendVm?.(vm, hasAdminLock ? "admin" : "external"),
     },
     {
       id: "delete",
@@ -520,8 +584,8 @@ export const VmTableRow = React.memo(function VmTableRow({
       label: t("deleteInstance"),
       severity: "critical",
       tone: "neutral",
-      disabled: isActing || isHostUnavailable || isCannotDeleteStatus,
-      disabledReason,
+      disabled: isActing || isHostUnavailable || isCannotDeleteStatus || (!isAdmin && isPolicyLocked),
+      disabledReason: disabledReason ?? tenantLockedReason,
       onSelect: () => onActionClick(vm, "delete"),
     },
   ];
@@ -591,6 +655,16 @@ export const VmTableRow = React.memo(function VmTableRow({
         <div className="flex flex-col items-start gap-1">
           <div className="flex items-center gap-1.5 flex-wrap">
             {getStatusBadge(vm.status, t)}
+            {isPolicyLocked && (
+              <span
+                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/25"
+                title={lockedTooltip}
+                data-testid={`vm-locked-badge-${vm.id}`}
+              >
+                <ShieldBan className="w-3 h-3 mr-1.5" />
+                {t("suspensionBadgeLocked")}
+              </span>
+            )}
             {isHostUnavailable && (
               <span
                 className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
@@ -666,6 +740,8 @@ export function VmTable({
   onRequestAction,
   onOpenConsole,
   onOpenDetails,
+  onSuspendVm,
+  onUnsuspendVm,
   pagination,
 }: VmTableProps) {
   const { t } = useI18n();
@@ -742,6 +818,8 @@ export function VmTable({
                 onActionClick={handleActionClick}
                 onOpenConsole={onOpenConsole}
                 onOpenDetails={onOpenDetails}
+                onSuspendVm={onSuspendVm}
+                onUnsuspendVm={onUnsuspendVm}
               />
             ))}
           </tbody>

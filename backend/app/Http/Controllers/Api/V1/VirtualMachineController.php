@@ -84,6 +84,7 @@ final class VirtualMachineController extends Controller
             'ipv6Allocation.pool',
             'user:id,name,email',
             'image',
+            'locks',
         ]);
 
         if (! $isAdmin) {

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Audit\Auditable;
+use App\Enums\SuspensionSource;
 use App\Enums\TwoFactor\TwoFactorMethodStatus;
+use App\Enums\User\UserStatusReason;
 use App\Notifications\QueuedResetPasswordNotification;
 use App\Notifications\QueuedVerifyEmailNotification;
 use App\States\User\UserState;
@@ -33,6 +35,11 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string $name
  * @property string $email
  * @property UserState $status (active, pending, suspended, inactive, deleting, deletion_failed)
+ * @property UserStatusReason|null $status_reason
+ * @property string|null $status_note
+ * @property Carbon|null $status_changed_at
+ * @property int|null $status_changed_by_id
+ * @property SuspensionSource|null $status_changed_by_source
  * @property string|null $project_name
  * @property int|null $quota_group_id
  * @property Carbon|null $email_verified_at
@@ -115,6 +122,11 @@ final class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'status' => UserState::class,
+            'status_reason' => UserStatusReason::class,
+            'status_note' => 'string',
+            'status_changed_at' => 'datetime',
+            'status_changed_by_id' => 'integer',
+            'status_changed_by_source' => SuspensionSource::class,
             'session_version' => 'integer',
         ];
     }
@@ -127,6 +139,28 @@ final class User extends Authenticatable implements MustVerifyEmail
     public function quota(): HasOne
     {
         return $this->hasOne(UserQuota::class);
+    }
+
+    /**
+     * The administrator who performed the most recent status transition, if applicable.
+     *
+     * @return BelongsTo<self, $this>
+     */
+    public function statusChangedBy(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'status_changed_by_id');
+    }
+
+    /**
+     * Determine whether an external integration may reactivate this user account.
+     */
+    public function canBeReactivatedByExternal(): bool
+    {
+        if ($this->status_changed_by_source === SuspensionSource::Admin) {
+            return false;
+        }
+
+        return $this->status_reason?->isRestrictedFromExternalReactivation() !== true;
     }
 
     /**
