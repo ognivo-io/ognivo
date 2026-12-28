@@ -52,4 +52,7 @@ export default {
   networkStatusAssignedHint: "Configuring routed NIC...",
   networkStatusUnverifiedHint: "Instance is running but guest agent is not reporting observed address yet.",
   networkStatusMismatchHint: "Reported address does not match allocated IP.",
+  networkExpectedIp: "Expected",
+  networkObservedIp: "Observed",
+  networkStatusMismatchDetail: "Expected {expected}, observed {observed}.",
 }

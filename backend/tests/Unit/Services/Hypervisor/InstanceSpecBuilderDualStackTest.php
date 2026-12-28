@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\Hypervisor;
 
+use App\Enums\Image\CapabilitiesSource;
+use App\Enums\Image\SshServerMode;
 use App\Enums\NetworkStatus;
 use App\Models\Host;
 use App\Models\Image;
+use App\Models\ImageTypeProfile;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\User;
@@ -54,6 +57,18 @@ final class InstanceSpecBuilderDualStackTest extends TestCase
             ]
         );
         $image->hosts()->syncWithoutDetaching([$this->host->id]);
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $image->id, 'instance_type' => 'container'],
+            [
+                'has_cloud_init' => true,
+                'cloud_init_alias_override' => 'ubuntu/24.04/cloud',
+                'has_agent' => false,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'root',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
     }
 
     /**

@@ -147,4 +147,55 @@ describe("mergeVmUpdateRecord suspension lock handling", () => {
     assert.equal(partialUnlock.locks?.[0]?.scope, "external");
     assert.equal(partialUnlock.capabilities?.can_reset_password, false);
   });
+
+  it("merges and clears observed IP addresses on mismatch delta updates", () => {
+    const base = makeBaseVm({
+      ipv4_address: "10.241.79.50",
+      network_status: "waiting",
+      network: {
+        primary: {
+          address: "10.241.79.50",
+          family: 4,
+          status: "waiting",
+        },
+        addresses: [
+          {
+            family: 4,
+            address: "10.241.79.50",
+            status: "waiting",
+            prefix: 24,
+            gateway: "10.241.79.1",
+          },
+        ],
+        settings: { prefix: 24, gateway: "10.241.79.1", dns: ["1.1.1.1"], mode: "bridged" },
+        summary_status: "waiting",
+        observed_at: null,
+      },
+    });
+
+    const mismatched = mergeVmUpdateRecord(base, {
+      id: 1,
+      is_delta: true,
+      network_status: "mismatch",
+      observed_ipv4_address: "10.241.79.40",
+      observed_ipv4_addresses: ["10.241.79.40"],
+    });
+
+    assert.equal(mismatched.observed_ipv4_address, "10.241.79.40");
+    assert.equal(mismatched.network?.primary.observed_address, "10.241.79.40");
+    assert.equal(mismatched.network?.addresses?.[0]?.observed_address, "10.241.79.40");
+    assert.deepEqual(mismatched.network?.addresses?.[0]?.observed_addresses, ["10.241.79.40"]);
+
+    const cleared = mergeVmUpdateRecord(mismatched, {
+      id: 1,
+      is_delta: true,
+      network_status: "unassigned",
+      ipv4_address: null,
+      observed_ipv4_address: null,
+      observed_ipv4_addresses: [],
+    });
+
+    assert.equal(cleared.observed_ipv4_address, null);
+    assert.equal(cleared.network?.primary.observed_address, null);
+  });
 });

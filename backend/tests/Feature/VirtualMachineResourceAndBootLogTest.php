@@ -117,6 +117,7 @@ final class VirtualMachineResourceAndBootLogTest extends TestCase
         $this->assertEquals([
             'primary' => [
                 'address' => '198.51.100.15',
+                'observed_address' => null,
                 'family' => 4,
                 'status' => 'observed',
                 'mac_address' => '00:16:3e:aa:bb:cc',
@@ -125,6 +126,8 @@ final class VirtualMachineResourceAndBootLogTest extends TestCase
                 [
                     'family' => 4,
                     'address' => '198.51.100.15',
+                    'observed_address' => null,
+                    'observed_addresses' => [],
                     'status' => 'observed',
                     'prefix' => 24,
                     'gateway' => '169.254.0.1',
@@ -169,6 +172,7 @@ final class VirtualMachineResourceAndBootLogTest extends TestCase
         $this->assertEquals([
             'primary' => [
                 'address' => '198.51.100.15',
+                'observed_address' => null,
                 'family' => 4,
                 'status' => 'observed',
                 'mac_address' => '00:16:3e:aa:bb:cc',
@@ -177,6 +181,8 @@ final class VirtualMachineResourceAndBootLogTest extends TestCase
                 [
                     'family' => 4,
                     'address' => '198.51.100.15',
+                    'observed_address' => null,
+                    'observed_addresses' => [],
                     'status' => 'observed',
                     'prefix' => 24,
                     'gateway' => '169.254.0.1',

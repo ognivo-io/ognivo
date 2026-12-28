@@ -21,6 +21,7 @@ import { useI18n } from "@/lib/i18n/I18nContext";
 import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
 import { formatPlanRam } from "@/components/plans/VpsPlanCard";
 import { computeVmSummaryStatus } from "./vmRealtimeMerge";
+import { formatMismatchTooltip, resolveObservedAddress } from "./networkMismatchHelpers";
 
 interface VmOverviewTabProps {
   vm: VirtualMachine;
@@ -58,6 +59,15 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
   const v6Entry = vm.network?.addresses?.find((a) => a.family === 6);
   const v4Address = v4Entry?.address ?? vm.network?.primary?.address ?? vm.ipv4_address ?? null;
   const v6Address = v6Entry?.address ?? vm.ipv6_address ?? null;
+  const v4Observed = resolveObservedAddress({
+    entryObserved: v4Entry?.observed_address,
+    primaryObserved: vm.network?.primary?.observed_address,
+    topLevelObserved: vm.observed_ipv4_address,
+  });
+  const v6Observed = resolveObservedAddress({
+    entryObserved: v6Entry?.observed_address,
+    topLevelObserved: vm.observed_ipv6_address,
+  });
   const isDualStack = Boolean(v6Address);
 
   const familySettings4 = vm.network?.settings_by_family?.["4"];
@@ -71,6 +81,7 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
                 family: 4 as const,
                 label: t("ipVersionIpv4"),
                 address: v4Address,
+                observedAddress: v4Observed,
                 status:
                   vm.network_status ??
                   v4Entry?.status ??
@@ -88,6 +99,7 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
                 family: 6 as const,
                 label: t("ipVersionIpv6"),
                 address: v6Address,
+                observedAddress: v6Observed,
                 status: vm.ipv6_network_status ?? v6Entry?.status ?? "assigned",
                 prefix: v6Entry?.prefix ?? familySettings6?.prefix ?? null,
                 gateway: v6Entry?.gateway ?? familySettings6?.gateway ?? null,
@@ -407,6 +419,21 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
                             </span>
                           )}
                         </div>
+                        {row.status.toLowerCase() === "mismatch" && row.observedAddress && (
+                          <div
+                            title={formatMismatchTooltip(
+                              row.address,
+                              row.observedAddress,
+                              t("networkStatusMismatchDetail"),
+                              t("networkStatusMismatchHint")
+                            )}
+                            className="text-[11px] text-red-600 dark:text-red-400 font-medium"
+                          >
+                            {t("networkExpectedIp")}: <span className="font-mono">{row.address}</span>
+                            {" · "}
+                            {t("networkObservedIp")}: <span className="font-mono">{row.observedAddress}</span>
+                          </div>
+                        )}
                       </div>
                       <div className="flex-shrink-0">
                         {getNetworkStatusBadge(row.status, row.mode === "manual")}
@@ -478,6 +505,21 @@ export function VmOverviewTab({ vm, isAdmin }: VmOverviewTabProps) {
               <div className="font-medium text-zinc-800 dark:text-zinc-200">
                 {showOperatorManaged ? t("networkOperatorManaged") : getNetworkStatusLabel(netStatus)}
               </div>
+              {netStatus.toLowerCase() === "mismatch" && v4Observed && (
+                <div
+                  title={formatMismatchTooltip(
+                    primaryIp,
+                    v4Observed,
+                    t("networkStatusMismatchDetail"),
+                    t("networkStatusMismatchHint")
+                  )}
+                  className="mt-1 text-[11px] text-red-600 dark:text-red-400"
+                >
+                  {t("networkExpectedIp")}: <span className="font-mono">{primaryIp}</span>
+                  {" · "}
+                  {t("networkObservedIp")}: <span className="font-mono">{v4Observed}</span>
+                </div>
+              )}
             </div>
           </div>
         )}

@@ -16,6 +16,10 @@ import {
   mergeVmListUpdate,
   mergeVmUpdateRecord,
 } from "../../../src/components/vms/vmRealtimeMerge.ts";
+import {
+  formatMismatchTooltip,
+  resolveObservedAddress,
+} from "../../../src/components/vms/networkMismatchHelpers.ts";
 
 function makeBaseVm(overrides: Partial<VirtualMachine> = {}): VirtualMachine {
   return {
@@ -116,6 +120,9 @@ function loadVmOverviewTab(): React.ComponentType<{
     }
     if (specifier === "./vmRealtimeMerge") {
       return { computeVmSummaryStatus };
+    }
+    if (specifier === "./networkMismatchHelpers") {
+      return { formatMismatchTooltip, resolveObservedAddress };
     }
     if (specifier === "@/lib/hooks/useCopyFeedback") {
       return {
@@ -427,5 +434,43 @@ describe("VmOverviewTab IPv4-only invariance (I11) and dual-stack rendering", ()
     assert.ok(html.includes("fe80::1"));
     assert.ok(html.includes(en.networkStatusWaiting));
     assert.ok(html.includes(en.networkStatusObserved));
+  });
+
+  it("renders expected and observed addresses when IPv4 or dual-stack status is mismatch", () => {
+    const singleStackMismatch = makeBaseVm({
+      ipv4_address: "10.241.79.50",
+      observed_ipv4_address: "10.241.79.40",
+      network_status: "mismatch",
+      network: {
+        primary: {
+          address: "10.241.79.50",
+          observed_address: "10.241.79.40",
+          family: 4,
+          status: "mismatch",
+          mac_address: "02:54:00:00:00:10",
+        },
+        addresses: [
+          {
+            family: 4,
+            address: "10.241.79.50",
+            observed_address: "10.241.79.40",
+            observed_addresses: ["10.241.79.40"],
+            status: "mismatch",
+            prefix: 24,
+            gateway: "10.241.79.1",
+          },
+        ],
+        settings: { prefix: 24, gateway: "10.241.79.1", dns: ["1.1.1.1"], mode: "bridged" },
+        summary_status: "mismatch",
+        observed_at: null,
+      },
+    });
+
+    const singleHtml = renderToStaticMarkup(
+      React.createElement(VmOverviewTab, { vm: singleStackMismatch, user: null, isAdmin: false })
+    );
+    assert.ok(singleHtml.includes("10.241.79.50"));
+    assert.ok(singleHtml.includes("10.241.79.40"));
+    assert.ok(singleHtml.includes(en.networkStatusMismatch));
   });
 });

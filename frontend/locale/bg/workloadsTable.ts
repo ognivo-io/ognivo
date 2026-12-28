@@ -52,4 +52,7 @@ export default {
   networkStatusAssignedHint: "Конфигуриране на мрежов интерфейс...",
   networkStatusUnverifiedHint: "Инстанцията работи, но агентът все още не докладва наблюдаван адрес.",
   networkStatusMismatchHint: "Докладваният адрес не съответства на разпределения IP адрес.",
+  networkExpectedIp: "Очакван",
+  networkObservedIp: "Наблюдаван",
+  networkStatusMismatchDetail: "Очакван {expected}, наблюдаван {observed}.",
 }

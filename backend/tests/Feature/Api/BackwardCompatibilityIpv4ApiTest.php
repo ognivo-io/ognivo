@@ -161,6 +161,8 @@ final class BackwardCompatibilityIpv4ApiTest extends TestCase
             ->assertJsonPath('virtual_machine.network.addresses.0', [
                 'family' => 4,
                 'address' => '198.51.100.10',
+                'observed_address' => null,
+                'observed_addresses' => [],
                 'status' => 'assigned',
                 'prefix' => 24,
                 'gateway' => '169.254.0.1',

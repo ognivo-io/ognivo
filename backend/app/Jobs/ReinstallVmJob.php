@@ -180,6 +180,7 @@ final class ReinstallVmJob implements ShouldQueue
 
                 $meta = is_array($vm->metadata) ? $vm->metadata : [];
                 $meta['reinstall_in_progress'] = true;
+                unset($meta['observed_ips']);
                 $vm->metadata = $meta;
 
                 $vm->network_wait_started_at = null;

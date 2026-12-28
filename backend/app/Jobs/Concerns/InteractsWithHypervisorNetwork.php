@@ -157,6 +157,38 @@ trait InteractsWithHypervisorNetwork
         if ($ipv6['requested'] && $this->isTerminalNetworkStatus($ipv6['status'])) {
             $vm->ipv6_network_status = $ipv6['status'];
         }
+
+        /** @var array<string, mixed> $metadata */
+        $metadata = is_array($vm->metadata) ? $vm->metadata : [];
+        /** @var array<string, list<string>> $observedIps */
+        $observedIps = isset($metadata['observed_ips']) && is_array($metadata['observed_ips'])
+            ? $metadata['observed_ips']
+            : [];
+        $observedDirty = false;
+
+        foreach ([4 => $ipv4, 6 => $ipv6] as $family => $result) {
+            if (! $result['requested'] || ! $this->isTerminalNetworkStatus($result['status'])) {
+                continue;
+            }
+
+            $key = (string) $family;
+            if (in_array($result['status'], [NetworkStatus::Observed, NetworkStatus::Mismatch], true) && $result['observed_ips'] !== []) {
+                $observedIps[$key] = $result['observed_ips'];
+                $observedDirty = true;
+            } elseif (array_key_exists($key, $observedIps)) {
+                unset($observedIps[$key]);
+                $observedDirty = true;
+            }
+        }
+
+        if ($observedDirty) {
+            if ($observedIps === []) {
+                unset($metadata['observed_ips']);
+            } else {
+                $metadata['observed_ips'] = $observedIps;
+            }
+            $vm->metadata = $metadata;
+        }
     }
 
     /**
@@ -253,6 +285,20 @@ trait InteractsWithHypervisorNetwork
         }
 
         if ($observedIps !== []) {
+            if ($allocation?->pool?->network_mode->isLayer2() === true) {
+                $elapsed = $this->resolveWaitElapsedSeconds($vm, $family, $waitTimestampsDirty);
+
+                if ($elapsed < $waitLimit) {
+                    return [
+                        'requested' => true,
+                        'status' => NetworkStatus::Waiting,
+                        'observed_ip' => $observedIps[0],
+                        'observed_ips' => $observedIps,
+                        'elapsed' => $elapsed,
+                    ];
+                }
+            }
+
             return [
                 'requested' => true,
                 'status' => NetworkStatus::Mismatch,
@@ -262,6 +308,24 @@ trait InteractsWithHypervisorNetwork
             ];
         }
 
+        $elapsed = $this->resolveWaitElapsedSeconds($vm, $family, $waitTimestampsDirty);
+
+        return [
+            'requested' => true,
+            'status' => $elapsed >= $waitLimit ? NetworkStatus::Unverified : NetworkStatus::Waiting,
+            'observed_ip' => null,
+            'observed_ips' => [],
+            'elapsed' => $elapsed,
+        ];
+    }
+
+    /**
+     * Resolve elapsed wait seconds for a family, initializing its wait timestamp on first observation.
+     *
+     * @param  4|6  $family
+     */
+    private function resolveWaitElapsedSeconds(VirtualMachine $vm, int $family, bool &$waitTimestampsDirty): int
+    {
         $waitStartedAt = $family === 4 ? $vm->network_wait_started_at : $vm->ipv6_network_wait_started_at;
         if ($waitStartedAt === null) {
             $waitStartedAt = Carbon::now();
@@ -273,15 +337,7 @@ trait InteractsWithHypervisorNetwork
             $waitTimestampsDirty = true;
         }
 
-        $elapsed = max(0, now()->getTimestamp() - $waitStartedAt->getTimestamp());
-
-        return [
-            'requested' => true,
-            'status' => $elapsed >= $waitLimit ? NetworkStatus::Unverified : NetworkStatus::Waiting,
-            'observed_ip' => null,
-            'observed_ips' => [],
-            'elapsed' => $elapsed,
-        ];
+        return max(0, now()->getTimestamp() - $waitStartedAt->getTimestamp());
     }
 
     /**

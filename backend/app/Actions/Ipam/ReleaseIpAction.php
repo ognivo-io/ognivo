@@ -60,6 +60,11 @@ final readonly class ReleaseIpAction
             $vm->ipv6_address = null;
             $vm->network_status = NetworkStatus::Unassigned;
             $vm->ipv6_network_status = NetworkStatus::Unassigned;
+            if (is_array($vm->metadata) && array_key_exists('observed_ips', $vm->metadata)) {
+                $metadata = $vm->metadata;
+                unset($metadata['observed_ips']);
+                $vm->metadata = $metadata;
+            }
             $vm->save();
         });
     }

@@ -53,7 +53,9 @@ function upsertFamilyAddress(
   family: 4 | 6,
   address: string | null | undefined,
   status: string | null | undefined,
-  network: VmNetwork
+  network: VmNetwork,
+  observedAddress?: string | null,
+  observedAddresses?: string[]
 ): VmNetworkAddress | null {
   if (typeof address !== "string" || address.trim().length === 0) {
     return null;
@@ -61,10 +63,16 @@ function upsertFamilyAddress(
 
   const existing = prevAddresses.find((entry) => entry.family === family);
   const familySettings = network.settings_by_family?.[String(family)];
+  const nextObservedAddress =
+    observedAddress !== undefined ? observedAddress : (existing?.observed_address ?? null);
+  const nextObservedAddresses =
+    observedAddresses !== undefined ? observedAddresses : (existing?.observed_addresses ?? []);
 
   return {
     family,
     address,
+    observed_address: nextObservedAddress,
+    observed_addresses: nextObservedAddresses,
     status: status !== undefined ? status : (existing?.status ?? null),
     prefix:
       existing?.prefix ??
@@ -109,6 +117,26 @@ export function mergeVmUpdateRecord(
       ? updatedVm.ipv6_network_status
       : prevVm.ipv6_network_status;
 
+  const observedIpv4Val =
+    updatedVm.observed_ipv4_address !== undefined
+      ? updatedVm.observed_ipv4_address
+      : prevVm.observed_ipv4_address;
+
+  const observedIpv6Val =
+    updatedVm.observed_ipv6_address !== undefined
+      ? updatedVm.observed_ipv6_address
+      : prevVm.observed_ipv6_address;
+
+  const observedIpv4ListVal =
+    updatedVm.observed_ipv4_addresses !== undefined
+      ? updatedVm.observed_ipv4_addresses
+      : prevVm.observed_ipv4_addresses;
+
+  const observedIpv6ListVal =
+    updatedVm.observed_ipv6_addresses !== undefined
+      ? updatedVm.observed_ipv6_addresses
+      : prevVm.observed_ipv6_addresses;
+
   let updatedNetwork: VmNetwork | undefined = prevVm.network;
 
   if (!updatedVm.is_delta && updatedVm.network) {
@@ -130,7 +158,9 @@ export function mergeVmUpdateRecord(
       4,
       ipv4Val,
       networkStatusVal,
-      prevVm.network
+      prevVm.network,
+      updatedVm.observed_ipv4_address,
+      updatedVm.observed_ipv4_addresses
     );
     if (v4Entry) {
       nextAddresses.push(v4Entry);
@@ -141,7 +171,9 @@ export function mergeVmUpdateRecord(
       6,
       ipv6Val,
       ipv6NetworkStatusVal,
-      prevVm.network
+      prevVm.network,
+      updatedVm.observed_ipv6_address,
+      updatedVm.observed_ipv6_addresses
     );
     if (v6Entry) {
       nextAddresses.push(v6Entry);
@@ -154,6 +186,10 @@ export function mergeVmUpdateRecord(
       primary: {
         ...prevVm.network.primary,
         address: ipv4Val ?? null,
+        observed_address:
+          updatedVm.observed_ipv4_address !== undefined
+            ? updatedVm.observed_ipv4_address
+            : (prevVm.network.primary.observed_address ?? null),
         status: (networkStatusVal as VmNetworkPrimary["status"]) ?? null,
       },
       addresses: nextAddresses,
@@ -248,6 +284,10 @@ export function mergeVmUpdateRecord(
     ...updatedVm,
     ipv4_address: ipv4Val ?? null,
     ipv6_address: ipv6Val ?? null,
+    ...(observedIpv4Val !== undefined ? { observed_ipv4_address: observedIpv4Val } : {}),
+    ...(observedIpv6Val !== undefined ? { observed_ipv6_address: observedIpv6Val } : {}),
+    ...(observedIpv4ListVal !== undefined ? { observed_ipv4_addresses: observedIpv4ListVal } : {}),
+    ...(observedIpv6ListVal !== undefined ? { observed_ipv6_addresses: observedIpv6ListVal } : {}),
     network_status: networkStatusVal,
     ipv6_network_status: ipv6NetworkStatusVal,
     network: updatedNetwork,

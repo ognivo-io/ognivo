@@ -85,6 +85,7 @@ class InstanceSpecBuilder
         $networkMode = $this->assertConsistentAttachment($allocations);
         $isManual = $networkMode->isManual();
         $isRoutedMode = false;
+        $isLayer2Mode = false;
         $profile = $image->profileForType($vm->instance_type);
 
         $devices = array_merge([
@@ -115,6 +116,7 @@ class InstanceSpecBuilder
             $macAddress = $this->resolveSharedMacAddress($allocations);
             $effectiveMode = $networkMode->effectiveHypervisorNicMode();
             $isRoutedMode = $effectiveMode->isRouted();
+            $isLayer2Mode = $effectiveMode->isLayer2();
 
             $ipv4 = isset($allocations[4]) ? $allocations[4]->ip_string : null;
             $ipv6 = isset($allocations[6]) ? $allocations[6]->ip_string : null;
@@ -214,6 +216,7 @@ class InstanceSpecBuilder
             || ($composed->userData !== null && $composed->userData !== '')
             || ($accessMethod === 'cloud_init')
             || $isManual
+            || $isLayer2Mode
             || ($isRoutedMode && ($profile?->has_cloud_init === true || $vm->instance_type->isVirtualMachine()))
             || ($vm->instance_type->isVirtualMachine() && $profile !== null && ! $profile->canExec());
 
