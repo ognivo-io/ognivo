@@ -676,7 +676,7 @@ final class ApplyVpsPlanChangeJob implements ShouldQueue
             ? new NetworkLimitsSpec(downloadMbps: $download, uploadMbps: $upload)
             : null;
 
-        $instanceType = $change->toVersion->instance_type ?? $vm->instance_type;
+        $instanceType = $change->toVersion !== null ? $change->toVersion->instance_type : $vm->instance_type;
 
         return new InstanceResourceSpec(
             cpuCores: Cast::int($new['cpu_cores'] ?? $vm->cpu_cores),

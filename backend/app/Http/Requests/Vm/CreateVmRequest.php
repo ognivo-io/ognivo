@@ -27,18 +27,27 @@ use InvalidArgumentException;
 final class CreateVmRequest extends FormRequest
 {
     /**
-     * Custom resource fields forbidden for non-administrator provisioning requests.
+     * Fields that are always restricted to administrators.
      *
      * @var list<string>
      */
-    private const array OVERRIDE_FIELDS = [
+    private const array ADMIN_ONLY_OVERRIDE_FIELDS = [
+        'net_download_mbps',
+        'net_upload_mbps',
+        'host_storage_pool_id',
+    ];
+
+    /**
+     * Custom resource fields allowed for non-administrators only when tenant custom resources are enabled
+     * and no VPS plan is selected.
+     *
+     * @var list<string>
+     */
+    private const array CUSTOM_RESOURCE_FIELDS = [
         'cpu_cores',
         'ram_mb',
         'disk_gb',
         'instance_type',
-        'net_download_mbps',
-        'net_upload_mbps',
-        'host_storage_pool_id',
     ];
 
     public function authorize(): bool
@@ -62,6 +71,7 @@ final class CreateVmRequest extends FormRequest
         /** @var User $user */
         $user = $this->user();
         $isAdmin = $user->hasRole('admin');
+        $canUseCustomResources = $isAdmin || SystemSetting::isTenantCustomResourcesAllowed();
 
         $hostId = $this->input('host_id');
 
@@ -84,7 +94,7 @@ final class CreateVmRequest extends FormRequest
 
         $rules = [
             'name' => $nameRules,
-            'vps_plan_id' => $isAdmin
+            'vps_plan_id' => $canUseCustomResources
                 ? ['nullable', 'integer', 'exists:vps_plans,id']
                 : ['required', 'integer', 'exists:vps_plans,id'],
             'os_image' => [
@@ -108,7 +118,7 @@ final class CreateVmRequest extends FormRequest
             'cloud_init.user-data' => ['nullable', 'string'],
         ];
 
-        if ($isAdmin) {
+        if ($canUseCustomResources) {
             $rules['instance_type'] = ['nullable', 'string', Rule::in(ResourceBounds::INSTANCE_TYPES)];
             $rules['cpu_cores'] = [
                 'required_without:vps_plan_id',
@@ -131,6 +141,9 @@ final class CreateVmRequest extends FormRequest
                 'min:'.ResourceBounds::DISK_GB_MIN,
                 'max:'.ResourceBounds::DISK_GB_MAX,
             ];
+        }
+
+        if ($isAdmin) {
             $rules['host_storage_pool_id'] = [
                 'nullable',
                 'integer',
@@ -154,9 +167,15 @@ final class CreateVmRequest extends FormRequest
             }
 
             $isAdmin = $user->hasRole('admin');
+            $tenantCustomAllowed = SystemSetting::isTenantCustomResourcesAllowed();
             if (! $isAdmin) {
+                $forbiddenFields = self::ADMIN_ONLY_OVERRIDE_FIELDS;
+                if (! $tenantCustomAllowed || $this->filled('vps_plan_id')) {
+                    $forbiddenFields = array_merge($forbiddenFields, self::CUSTOM_RESOURCE_FIELDS);
+                }
+
                 $overrideFields = [];
-                foreach (self::OVERRIDE_FIELDS as $field) {
+                foreach ($forbiddenFields as $field) {
                     if ($this->exists($field)) {
                         $overrideFields[] = $field;
                     }
@@ -207,7 +226,7 @@ final class CreateVmRequest extends FormRequest
                 $plan = VpsPlan::with('currentVersion')->find($this->integer('vps_plan_id'));
                 /** @var InstanceType|null $instanceType */
                 $instanceType = $plan?->currentVersion?->instance_type;
-            } elseif ($isAdmin && $this->filled('instance_type')) {
+            } elseif (($isAdmin || $tenantCustomAllowed) && $this->filled('instance_type')) {
                 $instanceType = InstanceType::tryFrom($this->string('instance_type')->value());
             } else {
                 $instanceType = SystemSetting::isVmEnabled() ? InstanceType::VirtualMachine : InstanceType::Container;

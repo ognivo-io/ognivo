@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Vps;
 
+use App\DTO\Vps\PlanChangeTargetDTO;
 use App\Enums\Hypervisor\ResourceKind;
 use App\Enums\Hypervisor\ResourceUpdateVerdict;
 use App\Exceptions\DriverUnavailableException;
@@ -12,7 +13,6 @@ use App\Models\Host;
 use App\Models\IpAllocation;
 use App\Models\IpPool;
 use App\Models\SystemSetting;
-use App\Models\UserQuota;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlan;
 use App\Models\VpsPlanChange;
@@ -62,12 +62,16 @@ final class VpsPlanChangeValidator
      */
     public function validate(
         VirtualMachine $vm,
-        VpsPlanVersion $targetVersion,
+        VpsPlanVersion|PlanChangeTargetDTO $target,
         bool $isAdmin = false,
         bool $skipDriverAssessment = false,
         ?int $excludeChangeId = null,
         bool $useLocks = false,
     ): array {
+        $resolvedTarget = $target instanceof PlanChangeTargetDTO
+            ? $target
+            : PlanChangeTargetDTO::fromVersion($target);
+
         /** @var list<array{code: string, message: string, kind?: string}> $blockingReasons */
         $blockingReasons = [];
         /** @var list<string> $warnings */
@@ -75,14 +79,14 @@ final class VpsPlanChangeValidator
         $requiresShutdown = false;
 
         $changes = [
-            ResourceKind::Cpu->value => $this->compareInt((int) $vm->cpu_cores, (int) $targetVersion->cpu_cores),
-            ResourceKind::Ram->value => $this->compareInt((int) $vm->ram_mb, (int) $targetVersion->ram_mb),
-            ResourceKind::Disk->value => $this->compareInt((int) $vm->disk_gb, (int) $targetVersion->disk_gb),
-            ResourceKind::NetDownload->value => $this->compareNullableInt($vm->net_download_mbps, $targetVersion->net_download_mbps),
-            ResourceKind::NetUpload->value => $this->compareNullableInt($vm->net_upload_mbps, $targetVersion->net_upload_mbps),
+            ResourceKind::Cpu->value => $this->compareInt((int) $vm->cpu_cores, $resolvedTarget->cpuCores),
+            ResourceKind::Ram->value => $this->compareInt((int) $vm->ram_mb, $resolvedTarget->ramMb),
+            ResourceKind::Disk->value => $this->compareInt((int) $vm->disk_gb, $resolvedTarget->diskGb),
+            ResourceKind::NetDownload->value => $this->compareNullableInt($vm->net_download_mbps, $resolvedTarget->netDownloadMbps),
+            ResourceKind::NetUpload->value => $this->compareNullableInt($vm->net_upload_mbps, $resolvedTarget->netUploadMbps),
         ];
 
-        if ((int) $targetVersion->disk_gb > (int) $vm->disk_gb) {
+        if ($resolvedTarget->diskGb > (int) $vm->disk_gb) {
             $warnings[] = 'DISK_GUEST_RESIZE_MAY_BE_REQUIRED';
         }
 
@@ -111,54 +115,90 @@ final class VpsPlanChangeValidator
             ];
         }
 
-        // 3 & 4. Plan and version availability
-        /** @var VpsPlan|null $plan */
-        $plan = $targetVersion->relationLoaded('vpsPlan')
-            ? $targetVersion->getRelation('vpsPlan')
-            : $targetVersion->vpsPlan()->first();
-
-        if (! $isAdmin) {
-            if ($plan === null || ! $plan->status->equals(PlanPublished::class)) {
+        // 3 & 4. Mode isolation & plan/version availability
+        if ($resolvedTarget->isCustom()) {
+            if ($vm->vps_plan_version_id !== null) {
                 $blockingReasons[] = [
-                    'code' => 'PLAN_NOT_AVAILABLE',
-                    'message' => 'The selected VPS plan is not available.',
+                    'code' => 'PLAN_TO_CUSTOM_NOT_ALLOWED',
+                    'message' => 'Plan-based instances cannot be switched to custom resources.',
                 ];
-            } elseif (! $targetVersion->status->equals(VersionPublished::class) || $plan->current_version_id !== $targetVersion->id) {
+            } elseif (! $isAdmin && ! SystemSetting::isTenantCustomResourcesAllowed()) {
                 $blockingReasons[] = [
-                    'code' => 'VERSION_NOT_AVAILABLE',
-                    'message' => 'The selected VPS plan version is not currently published.',
+                    'code' => 'CUSTOM_RESOURCES_NOT_ALLOWED',
+                    'message' => 'Custom resource changes are currently disabled for tenant accounts.',
                 ];
             }
-        } elseif ($plan === null || ! $plan->status->equals(PlanPublished::class)) {
-            $blockingReasons[] = [
-                'code' => 'VERSION_NOT_AVAILABLE',
-                'message' => 'The selected VPS plan version does not belong to an active published plan.',
-            ];
-        } elseif ($targetVersion->status->equals(VersionDraft::class)) {
-            $blockingReasons[] = [
-                'code' => 'VERSION_NOT_AVAILABLE',
-                'message' => 'Draft VPS plan versions cannot be applied to a virtual machine.',
-            ];
-        }
 
-        // 5. No-op change check against actual VM columns and current plan version ID
-        $profileMatchesActual = (int) $vm->cpu_cores === (int) $targetVersion->cpu_cores
-            && (int) $vm->ram_mb === (int) $targetVersion->ram_mb
-            && (int) $vm->disk_gb === (int) $targetVersion->disk_gb
-            && $vm->instance_type === $targetVersion->instance_type
-            && $vm->net_download_mbps === $targetVersion->net_download_mbps
-            && $vm->net_upload_mbps === $targetVersion->net_upload_mbps;
+            $isNoChange = $resolvedTarget->cpuCores === (int) $vm->cpu_cores
+                && $resolvedTarget->ramMb === (int) $vm->ram_mb
+                && $resolvedTarget->diskGb === (int) $vm->disk_gb
+                && $resolvedTarget->instanceType === $vm->instance_type;
 
-        $isNoChange = $profileMatchesActual && $vm->vps_plan_version_id === $targetVersion->id;
-        if ($isNoChange) {
-            $blockingReasons[] = [
-                'code' => 'NO_CHANGE',
-                'message' => 'The virtual machine already matches the target plan version.',
-            ];
+            if ($isNoChange) {
+                $blockingReasons[] = [
+                    'code' => 'NO_CHANGE',
+                    'message' => 'The virtual machine already matches the target resources.',
+                ];
+            }
+        } else {
+            /** @var VpsPlanVersion $targetVersion */
+            $targetVersion = $resolvedTarget->version;
+
+            if ($vm->vps_plan_version_id === null) {
+                $blockingReasons[] = [
+                    'code' => 'CUSTOM_TO_PLAN_NOT_ALLOWED',
+                    'message' => 'Custom-resource instances cannot be switched to a VPS plan.',
+                ];
+            }
+
+            /** @var VpsPlan|null $plan */
+            $plan = $targetVersion->relationLoaded('vpsPlan')
+                ? $targetVersion->getRelation('vpsPlan')
+                : $targetVersion->vpsPlan()->first();
+
+            if (! $isAdmin) {
+                if ($plan === null || ! $plan->status->equals(PlanPublished::class)) {
+                    $blockingReasons[] = [
+                        'code' => 'PLAN_NOT_AVAILABLE',
+                        'message' => 'The selected VPS plan is not available.',
+                    ];
+                } elseif (! $targetVersion->status->equals(VersionPublished::class) || $plan->current_version_id !== $targetVersion->id) {
+                    $blockingReasons[] = [
+                        'code' => 'VERSION_NOT_AVAILABLE',
+                        'message' => 'The selected VPS plan version is not currently published.',
+                    ];
+                }
+            } elseif ($plan === null || ! $plan->status->equals(PlanPublished::class)) {
+                $blockingReasons[] = [
+                    'code' => 'VERSION_NOT_AVAILABLE',
+                    'message' => 'The selected VPS plan version does not belong to an active published plan.',
+                ];
+            } elseif ($targetVersion->status->equals(VersionDraft::class)) {
+                $blockingReasons[] = [
+                    'code' => 'VERSION_NOT_AVAILABLE',
+                    'message' => 'Draft VPS plan versions cannot be applied to a virtual machine.',
+                ];
+            }
+
+            // 5. No-op change check against actual VM columns and current plan version ID
+            $profileMatchesActual = (int) $vm->cpu_cores === $resolvedTarget->cpuCores
+                && (int) $vm->ram_mb === $resolvedTarget->ramMb
+                && (int) $vm->disk_gb === $resolvedTarget->diskGb
+                && $vm->instance_type === $resolvedTarget->instanceType
+                && $vm->net_download_mbps === $resolvedTarget->netDownloadMbps
+                && $vm->net_upload_mbps === $resolvedTarget->netUploadMbps;
+
+            $isNoChange = $profileMatchesActual && $vm->vps_plan_version_id === $targetVersion->id;
+            if ($isNoChange) {
+                $blockingReasons[] = [
+                    'code' => 'NO_CHANGE',
+                    'message' => 'The virtual machine already matches the target plan version.',
+                ];
+            }
         }
 
         // 6. Instance type compatibility
-        $instanceTypeMismatch = $targetVersion->instance_type !== $vm->instance_type;
+        $instanceTypeMismatch = $resolvedTarget->instanceType !== $vm->instance_type;
         if ($instanceTypeMismatch) {
             $blockingReasons[] = [
                 'code' => 'INSTANCE_TYPE_MISMATCH',
@@ -167,7 +207,7 @@ final class VpsPlanChangeValidator
         }
 
         // 7. Disk shrink prohibition
-        $isDiskShrink = (int) $targetVersion->disk_gb < (int) $vm->disk_gb;
+        $isDiskShrink = $resolvedTarget->diskGb < (int) $vm->disk_gb;
         if ($isDiskShrink) {
             $blockingReasons[] = [
                 'code' => 'DISK_SHRINK_NOT_SUPPORTED',
@@ -176,7 +216,8 @@ final class VpsPlanChangeValidator
         }
 
         // 8. Tenant resource quota check (Spec 9.3)
-        $this->checkUserQuotas($vm, $targetVersion, $excludeChangeId, $blockingReasons, $useLocks);
+        (new VpsPlanChangeQuotaChecker($this->reservationService))
+            ->check($vm, $resolvedTarget, $excludeChangeId, $blockingReasons, $useLocks);
 
         // 9 & 11. Host reachability and capacity check
         /** @var Host|null $host */
@@ -192,18 +233,18 @@ final class VpsPlanChangeValidator
             ];
         }
 
-        $targetNetwork = ($targetVersion->net_download_mbps !== null || $targetVersion->net_upload_mbps !== null)
+        $targetNetwork = ($resolvedTarget->netDownloadMbps !== null || $resolvedTarget->netUploadMbps !== null)
             ? new NetworkLimitsSpec(
-                downloadMbps: $targetVersion->net_download_mbps,
-                uploadMbps: $targetVersion->net_upload_mbps,
+                downloadMbps: $resolvedTarget->netDownloadMbps,
+                uploadMbps: $resolvedTarget->netUploadMbps,
             )
             : null;
 
         $targetSpec = new InstanceResourceSpec(
-            cpuCores: (int) $targetVersion->cpu_cores,
-            ramMb: (int) $targetVersion->ram_mb,
-            diskGb: (int) $targetVersion->disk_gb,
-            instanceType: $targetVersion->instance_type->value,
+            cpuCores: $resolvedTarget->cpuCores,
+            ramMb: $resolvedTarget->ramMb,
+            diskGb: $resolvedTarget->diskGb,
+            instanceType: $resolvedTarget->instanceType->value,
             network: $targetNetwork,
         );
 
@@ -301,74 +342,6 @@ final class VpsPlanChangeValidator
             'blocking_reasons' => $blockingReasons,
             'warnings' => $warnings,
         ];
-    }
-
-    /**
-     * Evaluate per-resource user quota limits for increasing resources, including active reservations.
-     *
-     * @param  list<array{code: string, message: string, kind?: string}>  $blockingReasons
-     */
-    private function checkUserQuotas(
-        VirtualMachine $vm,
-        VpsPlanVersion $targetVersion,
-        ?int $excludeChangeId,
-        array &$blockingReasons,
-        bool $useLocks = false,
-    ): void {
-        $cpuDelta = max(0, (int) $targetVersion->cpu_cores - (int) $vm->cpu_cores);
-        $ramDelta = max(0, (int) $targetVersion->ram_mb - (int) $vm->ram_mb);
-        $diskDelta = max(0, (int) $targetVersion->disk_gb - (int) $vm->disk_gb);
-
-        if ($cpuDelta === 0 && $ramDelta === 0 && $diskDelta === 0) {
-            return;
-        }
-
-        /** @var object{cpu: int|float|string|null, ram: int|float|string|null, disk: int|float|string|null}|null $usage */
-        $usage = VirtualMachine::query()
-            ->where('user_id', $vm->user_id)
-            ->consumingResources()
-            ->selectRaw('COALESCE(SUM(cpu_cores), 0) as cpu, COALESCE(SUM(ram_mb), 0) as ram, COALESCE(SUM(disk_gb), 0) as disk')
-            ->first();
-
-        $reservations = $this->reservationService->getUserReservations($vm->user_id, $excludeChangeId, lock: $useLocks);
-
-        /** @var UserQuota|null $userQuota */
-        $userQuota = UserQuota::query()->where('user_id', $vm->user_id)->first();
-        $defaults = SystemSetting::getDefaultQuota();
-
-        $checks = [
-            [
-                'kind' => ResourceKind::Cpu->value,
-                'delta' => $cpuDelta,
-                'used' => (int) ($usage->cpu ?? 0) + $reservations['cpu'],
-                'max' => $userQuota !== null ? (int) $userQuota->max_cpu_cores : $defaults['max_cpu_cores'],
-                'message' => Cast::string(__('messages.quota.cpu_exceeded')),
-            ],
-            [
-                'kind' => ResourceKind::Ram->value,
-                'delta' => $ramDelta,
-                'used' => (int) ($usage->ram ?? 0) + $reservations['ram'],
-                'max' => $userQuota !== null ? (int) $userQuota->max_ram_mb : $defaults['max_ram_mb'],
-                'message' => Cast::string(__('messages.quota.ram_exceeded')),
-            ],
-            [
-                'kind' => ResourceKind::Disk->value,
-                'delta' => $diskDelta,
-                'used' => (int) ($usage->disk ?? 0) + $reservations['disk'],
-                'max' => $userQuota !== null ? (int) $userQuota->max_storage_gb : $defaults['max_storage_gb'],
-                'message' => Cast::string(__('messages.quota.storage_exceeded')),
-            ],
-        ];
-
-        foreach ($checks as $check) {
-            if ($check['delta'] > 0 && $check['max'] !== -1 && ($check['used'] + $check['delta']) > $check['max']) {
-                $blockingReasons[] = [
-                    'code' => 'QUOTA_EXCEEDED',
-                    'kind' => $check['kind'],
-                    'message' => $check['message'],
-                ];
-            }
-        }
     }
 
     private function compareInt(int $current, int $target): string

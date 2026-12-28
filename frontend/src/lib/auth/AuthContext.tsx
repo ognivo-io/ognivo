@@ -43,6 +43,8 @@ export interface AuthContextValue {
   setAllowContainers: (allowed: boolean) => void;
   allowTenantCloudInit: boolean;
   setAllowTenantCloudInit: (allowed: boolean) => void;
+  allowTenantCustomResources: boolean;
+  setAllowTenantCustomResources: (allowed: boolean) => void;
   systemSettings: SystemSettings;
   setSystemSettings: (settings: SystemSettings) => void;
   impersonating: boolean;
@@ -77,11 +79,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     allow_virtual_machines: true,
     allow_containers: true,
     allow_tenant_cloud_init: false,
+    allow_tenant_custom_resources: false,
   });
   const [registrationEnabledState, setRegistrationEnabledState] = useState<boolean>(true);
   const [allowVmState, setAllowVmState] = useState<boolean>(true);
   const [allowContainersState, setAllowContainersState] = useState<boolean>(true);
   const [allowTenantCloudInitState, setAllowTenantCloudInitState] = useState<boolean>(false);
+  const [allowTenantCustomResourcesState, setAllowTenantCustomResourcesState] = useState<boolean>(false);
 
   const [impersonatedUserState, setImpersonatedUserState] =
     useState<ImpersonatedUserInfo | null>(null);
@@ -174,12 +178,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const normalizedSettings: SystemSettings = {
       ...settings,
       allow_tenant_cloud_init: settings.allow_tenant_cloud_init ?? false,
+      allow_tenant_custom_resources: settings.allow_tenant_custom_resources ?? false,
     };
     setSystemSettingsState(normalizedSettings);
     setRegistrationEnabledState(normalizedSettings.registration_enabled);
     setAllowVmState(normalizedSettings.allow_virtual_machines);
     setAllowContainersState(normalizedSettings.allow_containers);
     setAllowTenantCloudInitState(normalizedSettings.allow_tenant_cloud_init ?? false);
+    setAllowTenantCustomResourcesState(normalizedSettings.allow_tenant_custom_resources ?? false);
   }, []);
 
   const setRegistrationEnabled = useCallback((enabled: boolean) => {
@@ -211,6 +217,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSystemSettingsState((prev) => ({
       ...prev,
       allow_tenant_cloud_init: allowed,
+    }));
+  }, []);
+
+  const setAllowTenantCustomResources = useCallback((allowed: boolean) => {
+    setAllowTenantCustomResourcesState(allowed);
+    setSystemSettingsState((prev) => ({
+      ...prev,
+      allow_tenant_custom_resources: allowed,
     }));
   }, []);
 
@@ -373,6 +387,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAllowContainers,
       allowTenantCloudInit: allowTenantCloudInitState,
       setAllowTenantCloudInit,
+      allowTenantCustomResources: allowTenantCustomResourcesState,
+      setAllowTenantCustomResources,
       systemSettings: systemSettingsState,
       setSystemSettings,
       impersonating: impersonatingState,
@@ -400,6 +416,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAllowContainers,
       allowTenantCloudInitState,
       setAllowTenantCloudInit,
+      allowTenantCustomResourcesState,
+      setAllowTenantCustomResources,
       systemSettingsState,
       setSystemSettings,
       impersonatingState,

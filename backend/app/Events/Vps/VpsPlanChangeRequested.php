@@ -25,7 +25,7 @@ final class VpsPlanChangeRequested extends AbstractOgnivoEvent
         public readonly int $virtualMachineId,
         public readonly int $userId,
         public readonly ?int $fromVersionId,
-        public readonly int $toVersionId,
+        public readonly ?int $toVersionId,
         public readonly array $oldResources,
         public readonly array $newResources,
         ?array $actor = null,
@@ -46,7 +46,7 @@ final class VpsPlanChangeRequested extends AbstractOgnivoEvent
      *     virtual_machine_id: int,
      *     user_id: int,
      *     from_version_id: int|null,
-     *     to_version_id: int,
+     *     to_version_id: int|null,
      *     old_resources: array<string, mixed>,
      *     new_resources: array<string, mixed>,
      * }

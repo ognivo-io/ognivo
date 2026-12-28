@@ -20,7 +20,7 @@ final readonly class VpsPlanChangeAuthorizationRequest
         public int $userId,
         public int $virtualMachineId,
         public ?int $fromVersionId,
-        public int $toVersionId,
+        public ?int $toVersionId,
         public array $oldResources,
         public array $newResources,
         public VpsAuthorizationInitiator $initiator,

@@ -27,6 +27,7 @@ function getInitialFormValues(settings: SystemSettings): AdminSettingsFormValues
     allowVm: settings.allow_virtual_machines,
     allowContainers: settings.allow_containers,
     allowTenantCloudInit: settings.allow_tenant_cloud_init ?? false,
+    allowTenantCustomResources: settings.allow_tenant_custom_resources ?? false,
     registrationEnabled: settings.registration_enabled,
     frontendUrl: settings.frontend_url ?? "",
     smtpEnabled: settings.smtp?.enabled ?? true,
@@ -129,9 +130,9 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-white dark:bg-[#0e131f] border border-gray-200 dark:border-gray-800 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="bg-white dark:bg-[#0e131f] border border-gray-200 dark:border-gray-800 rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="p-6 border-b border-gray-200 dark:border-gray-800/80 flex items-center justify-between">
+        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-800/80 flex items-center justify-between flex-shrink-0">
           <div className="flex items-center space-x-3">
             <div className="p-2.5 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-2xl border border-blue-500/20">
               <Settings className="w-5 h-5" />
@@ -147,7 +148,7 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex border-b border-gray-200 dark:border-gray-800 px-6 bg-gray-50/50 dark:bg-gray-900/30">
+        <div className="flex border-b border-gray-200 dark:border-gray-800 px-6 bg-gray-50/50 dark:bg-gray-900/30 flex-shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab("general")}
@@ -176,7 +177,7 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
         </div>
 
         {/* Content Body */}
-        <form method="post" onSubmit={handleSubmit} className="p-6 space-y-6 overflow-y-auto flex-1">
+        <form method="post" onSubmit={handleSubmit} className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto">
           {error && (
             <div className="p-3.5 bg-red-500/10 border border-red-500/20 rounded-2xl flex items-center space-x-2 text-xs text-red-600 dark:text-red-400">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -189,11 +190,13 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
               allowVm={form.allowVm}
               allowContainers={form.allowContainers}
               allowTenantCloudInit={form.allowTenantCloudInit}
+              allowTenantCustomResources={form.allowTenantCustomResources}
               registrationEnabled={form.registrationEnabled}
               frontendUrl={form.frontendUrl}
               onToggleVm={() => handleToggleMode("allowVm")}
               onToggleContainers={() => handleToggleMode("allowContainers")}
               onToggleTenantCloudInit={() => setField("allowTenantCloudInit", !form.allowTenantCloudInit)}
+              onToggleTenantCustomResources={() => setField("allowTenantCustomResources", !form.allowTenantCustomResources)}
               onToggleRegistration={() => setField("registrationEnabled", !form.registrationEnabled)}
               onFrontendUrlChange={(val) => setField("frontendUrl", val)}
             />
@@ -216,7 +219,7 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
           )}
 
           {/* Footer Controls */}
-          <div className="pt-4 border-t border-gray-100 dark:border-gray-800/80 flex items-center justify-end space-x-2.5">
+          <div className="pt-3.5 border-t border-gray-100 dark:border-gray-800/80 flex items-center justify-end space-x-2.5">
             <button
               type="button"
               onClick={onClose}

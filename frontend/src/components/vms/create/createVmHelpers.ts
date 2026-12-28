@@ -50,6 +50,29 @@ export function canConfigureCloudInit(
 }
 
 /**
+ * Returns true when the current user is permitted to provision or resize custom resources.
+ */
+export function canUseCustomResources(
+  isAdmin: boolean,
+  allowTenantCustomResources?: boolean
+): boolean {
+  return Boolean(isAdmin || allowTenantCustomResources);
+}
+
+/**
+ * Returns true when no published plans exist and custom resources are available,
+ * so the plan selector and mode toggle should be hidden.
+ */
+export function shouldHidePlanSelection(
+  plansLoading: boolean,
+  plansError: string | null,
+  visiblePlansCount: number,
+  canCustom: boolean
+): boolean {
+  return !plansLoading && !plansError && visiblePlansCount === 0 && canCustom;
+}
+
+/**
  * Returns true when the Advanced (custom cloud-init) section should be rendered.
  */
 export function shouldShowAdvancedSection(
@@ -235,6 +258,7 @@ export function isAccessConfigValid(input: {
 export function buildCreateVmPayload(input: {
   isAdmin: boolean;
   allowTenantCloudInit?: boolean;
+  allowTenantCustomResources?: boolean;
   useCustomResources: boolean;
   name: string;
   osImage: string;
@@ -279,7 +303,10 @@ export function buildCreateVmPayload(input: {
     accessFields.cloud_init = { "user-data": input.cloudInitUserData };
   }
 
-  if (input.isAdmin && input.useCustomResources) {
+  if (
+    canUseCustomResources(input.isAdmin, input.allowTenantCustomResources) &&
+    input.useCustomResources
+  ) {
     const payload: CreateVmCustomPayload = {
       name: input.name,
       instance_type: input.instanceType,
@@ -291,7 +318,11 @@ export function buildCreateVmPayload(input: {
     };
     if (input.selectedHostId !== null) {
       payload.host_id = input.selectedHostId;
-      if (input.selectedStoragePoolId !== null && input.selectedStoragePoolId !== undefined) {
+      if (
+        input.isAdmin &&
+        input.selectedStoragePoolId !== null &&
+        input.selectedStoragePoolId !== undefined
+      ) {
         payload.host_storage_pool_id = input.selectedStoragePoolId;
       }
     }

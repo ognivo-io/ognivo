@@ -35,6 +35,8 @@ export default {
   tenantCloudInit: "Cloud-Init User Data за Клиенти",
   tenantCloudInitDesc: "Позволява на потребители без администраторски права да задават персонализирани cloud-init user-data настройки при създаване или преинсталиране на инстанции.",
   tenantCloudInitWarning: "Внимание: Невалидна cloud-init конфигурация може да направи инстанцията недостъпна.",
+  tenantCustomResources: "Персонализирани Ресурси за Клиенти",
+  tenantCustomResourcesDesc: "Позволява на потребители без администраторски права да създават и преоразмеряват инстанции с персонализирани CPU, RAM и диск вместо VPS план.",
   atLeastOneModeRequired: "Поне един режим на виртуализация трябва задължително да остане включен.",
   saveSettings: "Запази Настройките",
   tabGeneral: "Платформа и Режими",

@@ -275,13 +275,34 @@ final class SystemOverviewService
      */
     public function setTenantCloudInitAllowed(bool $allowed): void
     {
+        $this->setBooleanSettingWithBaseline('allow_tenant_cloud_init', $allowed);
+    }
+
+    /**
+     * Check if non-admin tenants are allowed to provision or resize custom resources.
+     */
+    public function isTenantCustomResourcesAllowed(): bool
+    {
+        return SystemSetting::isTenantCustomResourcesAllowed();
+    }
+
+    /**
+     * Update the non-admin tenant custom resources toggle.
+     */
+    public function setTenantCustomResourcesAllowed(bool $allowed): void
+    {
+        $this->setBooleanSettingWithBaseline('allow_tenant_custom_resources', $allowed);
+    }
+
+    private function setBooleanSettingWithBaseline(string $key, bool $allowed): void
+    {
         /** @var SystemSetting|null $setting */
-        $setting = SystemSetting::where(['key' => 'allow_tenant_cloud_init'])->first();
+        $setting = SystemSetting::where(['key' => $key])->first();
         if ($setting === null) {
             // Seed the baseline default (false) before updating so Auditable records the initial change.
             /** @var SystemSetting $setting */
             $setting = SystemSetting::create([
-                'key' => 'allow_tenant_cloud_init',
+                'key' => $key,
                 'value' => false,
             ]);
 

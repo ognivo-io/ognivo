@@ -14,6 +14,7 @@ const baseFormValues: AdminSettingsFormValues = {
   allowVm: true,
   allowContainers: true,
   allowTenantCloudInit: false,
+  allowTenantCustomResources: false,
   frontendUrl: "https://panel.example.com",
   smtpEnabled: true,
   smtpHost: "smtp.example.com",
@@ -57,6 +58,7 @@ describe("buildAdminSettingsPayload", () => {
     const payload = buildAdminSettingsPayload({
       ...baseFormValues,
       allowTenantCloudInit: true,
+      allowTenantCustomResources: true,
       frontendUrl: "  https://panel.example.com  ",
       smtpHost: "  smtp.example.com  ",
       smtpPort: "465",
@@ -72,6 +74,7 @@ describe("buildAdminSettingsPayload", () => {
       allow_virtual_machines: true,
       allow_containers: true,
       allow_tenant_cloud_init: true,
+      allow_tenant_custom_resources: true,
       frontend_url: "https://panel.example.com",
       smtp: {
         enabled: true,
@@ -108,6 +111,7 @@ describe("buildAdminSettingsPayload", () => {
       allow_virtual_machines: false,
       allow_containers: true,
       allow_tenant_cloud_init: false,
+      allow_tenant_custom_resources: false,
       frontend_url: undefined,
       smtp: {
         enabled: false,

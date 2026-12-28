@@ -23,7 +23,7 @@ final class VpsPlanChangeStarted extends AbstractOgnivoEvent
         public readonly int $virtualMachineId,
         public readonly int $userId,
         public readonly ?int $fromVersionId,
-        public readonly int $toVersionId,
+        public readonly ?int $toVersionId,
         ?array $actor = null,
     ) {
         parent::__construct(actor: $actor);
@@ -42,7 +42,7 @@ final class VpsPlanChangeStarted extends AbstractOgnivoEvent
      *     virtual_machine_id: int,
      *     user_id: int,
      *     from_version_id: int|null,
-     *     to_version_id: int,
+     *     to_version_id: int|null,
      * }
      */
     #[Override]

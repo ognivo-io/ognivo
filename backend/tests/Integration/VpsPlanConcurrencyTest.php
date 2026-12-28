@@ -402,7 +402,6 @@ test('two concurrent plan-change requests for the same user do not exceed UserQu
         'user_id' => $user->id,
         'host_id' => $host->id,
         'host_storage_pool_id' => ensureDefaultPoolId($host->id),
-        'vps_plan_version_id' => $v1->id,
         'name' => 'quota-vm-a-'.$suffix,
         'incus_project' => 'default',
         'instance_type' => 'container',
@@ -412,12 +411,12 @@ test('two concurrent plan-change requests for the same user do not exceed UserQu
         'disk_gb' => 10,
         'os_image' => 'ubuntu:24.04',
     ]);
+    $vmA->forceFill(['vps_plan_version_id' => $v1->id])->save();
 
     $vmB = VirtualMachine::create([
         'user_id' => $user->id,
         'host_id' => $host->id,
         'host_storage_pool_id' => ensureDefaultPoolId($host->id),
-        'vps_plan_version_id' => $v1->id,
         'name' => 'quota-vm-b-'.$suffix,
         'incus_project' => 'default',
         'instance_type' => 'container',
@@ -427,6 +426,7 @@ test('two concurrent plan-change requests for the same user do not exceed UserQu
         'disk_gb' => 10,
         'os_image' => 'ubuntu:24.04',
     ]);
+    $vmB->forceFill(['vps_plan_version_id' => $v1->id])->save();
 
     $workerScript = <<<'PHP'
 $vm = App\Models\VirtualMachine::query()->findOrFail((int) $payload['vm_id']);
@@ -587,7 +587,6 @@ test('two concurrent plan-change requests on the same host do not exceed HostCap
         'user_id' => $userA->id,
         'host_id' => $host->id,
         'host_storage_pool_id' => ensureDefaultPoolId($host->id),
-        'vps_plan_version_id' => $v1->id,
         'name' => 'host-cap-vm-a-'.$suffix,
         'incus_project' => 'default',
         'instance_type' => 'container',
@@ -597,12 +596,12 @@ test('two concurrent plan-change requests on the same host do not exceed HostCap
         'disk_gb' => 10,
         'os_image' => 'ubuntu:24.04',
     ]);
+    $vmA->forceFill(['vps_plan_version_id' => $v1->id])->save();
 
     $vmB = VirtualMachine::create([
         'user_id' => $userB->id,
         'host_id' => $host->id,
         'host_storage_pool_id' => ensureDefaultPoolId($host->id),
-        'vps_plan_version_id' => $v1->id,
         'name' => 'host-cap-vm-b-'.$suffix,
         'incus_project' => 'default',
         'instance_type' => 'container',
@@ -612,6 +611,7 @@ test('two concurrent plan-change requests on the same host do not exceed HostCap
         'disk_gb' => 10,
         'os_image' => 'ubuntu:24.04',
     ]);
+    $vmB->forceFill(['vps_plan_version_id' => $v1->id])->save();
 
     $workerScript = <<<'PHP'
 $vm = App\Models\VirtualMachine::query()->findOrFail((int) $payload['vm_id']);

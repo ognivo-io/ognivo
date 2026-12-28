@@ -163,7 +163,7 @@ it('approves valid container resize, computes per-resource change directions, an
         ]);
 });
 
-it('allows assigning a plan version when from_version_id is null even if resource columns match', function (): void {
+it('blocks assigning a plan version when from_version_id is null even if resource columns match', function (): void {
     HypervisorManager::fake(new FakeHypervisorDriver);
 
     [$host] = makeReadyHost();
@@ -192,15 +192,8 @@ it('allows assigning a plan version when from_version_id is null even if resourc
 
     $result = app(VpsPlanChangeValidator::class)->validate($vm, $targetVersion);
 
-    expect($result['can_submit'])->toBeTrue()
-        ->and($result['blocking_reasons'])->toBe([])
-        ->and($result['changes'])->toBe([
-            'cpu' => 'unchanged',
-            'ram' => 'unchanged',
-            'disk' => 'unchanged',
-            'net_download' => 'unchanged',
-            'net_upload' => 'unchanged',
-        ]);
+    expect($result['can_submit'])->toBeFalse()
+        ->and(collect($result['blocking_reasons'])->pluck('code')->all())->toContain('CUSTOM_TO_PLAN_NOT_ALLOWED');
 });
 
 it('blocks NO_CHANGE when actual VM columns and vps_plan_version_id both match target version', function (): void {
@@ -266,11 +259,13 @@ it('blocks ANOTHER_CHANGE_IN_PROGRESS when an active plan change exists unless e
 
     [$host] = makeReadyHost();
     $user = makeUserWithQuota();
+    [, $baseVersion] = makePublishedPlanWithVersion();
     [, $targetVersion] = makePublishedPlanWithVersion(['cpu_cores' => 4]);
 
     $vm = VirtualMachine::factory()->create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'vps_plan_version_id' => $baseVersion->id,
         'instance_type' => 'container',
         'status' => VmRunning::class,
         'cpu_cores' => 2,
@@ -301,10 +296,12 @@ it('enforces PLAN_NOT_AVAILABLE and VERSION_NOT_AVAILABLE rules for tenants and 
 
     [$host] = makeReadyHost();
     $user = makeUserWithQuota();
+    [, $baseVersion] = makePublishedPlanWithVersion();
 
     $vm = VirtualMachine::factory()->create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'vps_plan_version_id' => $baseVersion->id,
         'instance_type' => 'container',
         'status' => VmRunning::class,
         'cpu_cores' => 2,
@@ -415,10 +412,12 @@ it('blocks QUOTA_EXCEEDED per increasing resource including active reservations 
         'max_ram_mb' => 6144,
         'max_storage_gb' => 50,
     ]);
+    [, $baseVersion] = makePublishedPlanWithVersion();
 
     $vm = VirtualMachine::factory()->create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'vps_plan_version_id' => $baseVersion->id,
         'instance_type' => 'container',
         'status' => VmRunning::class,
         'cpu_cores' => 2,
@@ -602,10 +601,12 @@ it('blocks REQUIRES_SHUTDOWN_NOT_SUPPORTED on running virtual-machine resize and
 
     [$host] = makeReadyHost();
     $user = makeUserWithQuota();
+    [, $baseVersion] = makePublishedPlanWithVersion(['instance_type' => 'virtual-machine']);
 
     $vm = VirtualMachine::factory()->create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'vps_plan_version_id' => $baseVersion->id,
         'instance_type' => 'virtual-machine',
         'status' => VmRunning::class,
         'cpu_cores' => 2,
@@ -649,10 +650,12 @@ it('maps NETWORK_LIMIT_NO_NIC and other Unsupported driver verdicts to blocking 
 
     [$host, $pool] = makeReadyHost();
     $user = makeUserWithQuota();
+    [, $baseVersion] = makePublishedPlanWithVersion();
 
     $vm = VirtualMachine::factory()->create([
         'user_id' => $user->id,
         'host_id' => $host->id,
+        'vps_plan_version_id' => $baseVersion->id,
         'instance_type' => 'container',
         'status' => VmRunning::class,
         'cpu_cores' => 2,

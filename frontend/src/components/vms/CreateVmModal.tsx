@@ -34,6 +34,7 @@ import {
   buildAccessSummary,
   buildCreateVmPayload,
   buildFooterSummary,
+  canUseCustomResources,
   computeHostManualOnlyMap,
   hostFitsMinimum,
   hostSelectionSupportsIpv6,
@@ -43,6 +44,7 @@ import {
   isNetworkLimitNotSupportedError,
   planHasNetworkLimits,
   resolveDefaultAccessSelection,
+  shouldHidePlanSelection,
   shouldShowAdvancedSection,
   shouldShowNetworkSection,
 } from "./create/createVmHelpers";
@@ -65,6 +67,7 @@ interface CreateVmModalProps {
     allow_virtual_machines?: boolean;
     allow_containers?: boolean;
     allow_tenant_cloud_init?: boolean;
+    allow_tenant_custom_resources?: boolean;
   } | null;
   existingVms?: { name: string; host_id?: number | null; status?: string }[];
   existingVmNames?: string[];
@@ -118,12 +121,20 @@ export function CreateVmModal({
   initialPlan = null,
 }: CreateVmModalProps) {
   const { t } = useI18n();
-  const { user, isAdmin, allowTenantCloudInit: authAllowTenantCloudInit } = useAuth();
+  const {
+    user,
+    isAdmin,
+    allowTenantCloudInit: authAllowTenantCloudInit,
+    allowTenantCustomResources: authAllowTenantCustomResources,
+  } = useAuth();
 
   const allowVm = systemSettings?.allow_virtual_machines ?? true;
   const allowContainers = systemSettings?.allow_containers ?? true;
   const allowTenantCloudInit =
     systemSettings?.allow_tenant_cloud_init ?? authAllowTenantCloudInit ?? false;
+  const allowTenantCustomResources =
+    systemSettings?.allow_tenant_custom_resources ?? authAllowTenantCustomResources ?? false;
+  const canCustom = canUseCustomResources(isAdmin, allowTenantCustomResources);
   const bothEnabled = allowVm && allowContainers;
   const canShowAdvanced = shouldShowAdvancedSection(isAdmin, allowTenantCloudInit);
 
@@ -134,6 +145,7 @@ export function CreateVmModal({
   );
   const [plans, setPlans] = useState<VpsPlanCatalogItem[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
+  const [plansHasLoaded, setPlansHasLoaded] = useState(false);
   const [plansError, setPlansError] = useState<string | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState<number | null>(null);
 
@@ -193,8 +205,6 @@ export function CreateVmModal({
   const accessSectionRef = useRef<HTMLDivElement | null>(null);
   const networkSectionRef = useRef<HTMLDivElement | null>(null);
   const advancedSectionRef = useRef<HTMLDivElement | null>(null);
-
-  const isCustomMode = isAdmin && useCustomResources;
 
   const isNameDuplicate = Boolean(
     name.trim() &&
@@ -300,6 +310,7 @@ export function CreateVmModal({
       } finally {
         if (!signal?.aborted) {
           setPlansLoading(false);
+          setPlansHasLoaded(true);
         }
       }
     },
@@ -394,6 +405,14 @@ export function CreateVmModal({
     if (version.instance_type === "container" && !allowContainers) return false;
     return true;
   });
+
+  const hidePlanSelection = shouldHidePlanSelection(
+    plansLoading || !plansHasLoaded,
+    plansError,
+    visiblePlans.length,
+    canCustom
+  );
+  const isCustomMode = canCustom && (useCustomResources || hidePlanSelection);
 
   const eligiblePlans = visiblePlans.filter(
     (plan) => !(isSelectedHostManualOnly && planHasNetworkLimits(plan))
@@ -762,7 +781,8 @@ export function CreateVmModal({
       const payload = buildCreateVmPayload({
         isAdmin,
         allowTenantCloudInit,
-        useCustomResources,
+        allowTenantCustomResources,
+        useCustomResources: isCustomMode,
         name,
         osImage,
         selectedPlanId: effectiveSelectedPlanId,
@@ -938,7 +958,9 @@ export function CreateVmModal({
                 {/* 2. Size (always open) */}
                 <SizeSection
                   isAdmin={isAdmin}
-                  useCustomResources={useCustomResources}
+                  canCustomResources={canCustom}
+                  hidePlanSelection={hidePlanSelection}
+                  useCustomResources={isCustomMode}
                   onSetUseCustomResources={setUseCustomResources}
                   isCustomMode={isCustomMode}
                   isSelectedHostManualOnly={isSelectedHostManualOnly}

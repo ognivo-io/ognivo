@@ -35,6 +35,8 @@ export default {
   tenantCloudInit: "Tenant Cloud-Init User Data",
   tenantCloudInitDesc: "Allow non-admin tenants to provide custom cloud-init user-data when creating or reinstalling instances.",
   tenantCloudInitWarning: "Warning: Invalid cloud-init can leave an instance unreachable.",
+  tenantCustomResources: "Custom Tenant Resources",
+  tenantCustomResourcesDesc: "Allow non-admin tenants to create and resize instances with custom CPU, RAM, and disk sizes instead of a VPS plan.",
   atLeastOneModeRequired: "At least one virtualization mode must remain active.",
   saveSettings: "Save Settings",
   tabGeneral: "Platform & Modes",
