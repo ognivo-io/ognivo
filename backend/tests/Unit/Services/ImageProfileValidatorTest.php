@@ -275,6 +275,73 @@ final class ImageProfileValidatorTest extends TestCase
         $this->assertTrue($resolved->is($containerProfile));
     }
 
+    public function test_bridged_and_macvlan_pools_without_cloud_init_throw_422_for_vm_and_container(): void
+    {
+        $image = Image::factory()->create(['name' => 'images:ubuntu/24.04-l2-no-cloud-init-test']);
+        ImageTypeProfile::factory()->forContainer()->create([
+            'image_id' => $image->id,
+            'has_cloud_init' => false,
+            'default_user' => 'root',
+            'ssh_server' => SshServerMode::Install,
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
+        ImageTypeProfile::factory()->forVirtualMachine(hasAgent: true, hasCloudInit: false)->create([
+            'image_id' => $image->id,
+            'default_user' => 'root',
+            'ssh_server' => SshServerMode::Install,
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
+
+        foreach (['bridged', 'macvlan'] as $mode) {
+            $pool = IpPool::factory()->make(['network_mode' => $mode]);
+
+            foreach (['container', 'virtual-machine'] as $instanceType) {
+                try {
+                    $this->validator->validateProfileForCreation($image, $instanceType, ipv4Pool: $pool);
+                    $this->fail("Expected ValidationException for {$instanceType} on {$mode} IPv4 pool without cloud-init.");
+                } catch (ValidationException $e) {
+                    $this->assertCloudInitRequiredException($e);
+                }
+
+                try {
+                    $this->validator->validateProfileForCreation($image, $instanceType, ipv6Pool: $pool);
+                    $this->fail("Expected ValidationException for {$instanceType} on {$mode} IPv6 pool without cloud-init.");
+                } catch (ValidationException $e) {
+                    $this->assertCloudInitRequiredException($e);
+                }
+            }
+        }
+    }
+
+    public function test_bridged_and_macvlan_pools_with_cloud_init_are_accepted_for_vm_and_container(): void
+    {
+        $image = Image::factory()->create(['name' => 'images:ubuntu/24.04-l2-cloud-init-test']);
+        $ctProfile = ImageTypeProfile::factory()->forContainer()->create([
+            'image_id' => $image->id,
+            'has_cloud_init' => true,
+            'cloud_init_alias_override' => 'ubuntu/24.04/cloud',
+            'default_user' => 'root',
+            'ssh_server' => SshServerMode::Install,
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
+        $vmProfile = ImageTypeProfile::factory()->forVirtualMachine(hasAgent: true, hasCloudInit: true)->create([
+            'image_id' => $image->id,
+            'cloud_init_alias_override' => 'ubuntu/24.04/cloud',
+            'default_user' => 'ubuntu',
+            'ssh_server' => SshServerMode::Install,
+            'capabilities_source' => CapabilitiesSource::Declared,
+        ]);
+
+        foreach (['bridged', 'macvlan'] as $mode) {
+            $pool = IpPool::factory()->make(['network_mode' => $mode]);
+
+            $this->assertTrue($this->validator->validateProfileForCreation($image, 'container', ipv4Pool: $pool)->is($ctProfile));
+            $this->assertTrue($this->validator->validateProfileForCreation($image, 'virtual-machine', ipv4Pool: $pool)->is($vmProfile));
+            $this->assertTrue($this->validator->validateProfileForCreation($image, 'container', ipv6Pool: $pool)->is($ctProfile));
+            $this->assertTrue($this->validator->validateProfileForCreation($image, 'virtual-machine', ipv6Pool: $pool)->is($vmProfile));
+        }
+    }
+
     public function test_vm_on_routed_pool_with_cloud_init_is_accepted(): void
     {
         $image = Image::factory()->create(['name' => 'ubuntu:24.04-routed-vm-cloud-init-test']);

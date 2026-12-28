@@ -203,6 +203,10 @@ final class ImageProfileValidator
                 return true;
             }
 
+            if ($pool->network_mode->isLayer2()) {
+                return true;
+            }
+
             if ($instanceType->isVirtualMachine() && $pool->network_mode->isRouted()) {
                 return true;
             }

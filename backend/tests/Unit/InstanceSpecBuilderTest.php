@@ -358,7 +358,7 @@ final class InstanceSpecBuilderTest extends TestCase
         $this->assertStringContainsString('to: 0.0.0.0/0', $bridgedNetplan);
         $this->assertStringContainsString('via: 198.51.100.1', $bridgedNetplan);
         $this->assertStringContainsString('nameservers:', $bridgedNetplan);
-        $this->assertSame('ubuntu/24.04', $bridgedSpec['source']['alias']);
+        $this->assertSame('ubuntu/24.04/cloud', $bridgedSpec['source']['alias']);
 
         // Routed container with has_cloud_init=true uses cloud_init_alias_override so cloud-init applies routed network config
         $debian13 = Image::create([
@@ -460,7 +460,7 @@ final class InstanceSpecBuilderTest extends TestCase
         ], $macvlanSpec['devices']['agent']);
         $this->assertSame('macvlan', $macvlanSpec['devices']['eth0']['nictype']);
         $this->assertSame('eno1', $macvlanSpec['devices']['eth0']['parent']);
-        $this->assertSame('ubuntu/24.04', $macvlanSpec['source']['alias']);
+        $this->assertSame('ubuntu/24.04/cloud', $macvlanSpec['source']['alias']);
         $macvlanNetplan = $macvlanSpec['config']['cloud-init.network-config'];
         $macvlanParsed = Yaml::parse($macvlanNetplan);
         $this->assertStringContainsString('match:', $macvlanNetplan);

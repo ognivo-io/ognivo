@@ -449,9 +449,15 @@ abstract class AbstractIncusLxdDriver implements HypervisorDriverInterface
         $created = $this->handleOperationResponse($response, $vm->incus_project);
 
         // If creation failed because a /cloud image variant does not exist on the remote server,
-        // automatically fall back to the base alias (without /cloud) and retry once.
+        // automatically fall back to the base alias (without /cloud) and retry once for non-Layer-2 modes.
+        $devices = isset($payload['devices']) && is_array($payload['devices']) ? $payload['devices'] : [];
+        $eth0 = isset($devices['eth0']) && is_array($devices['eth0']) ? $devices['eth0'] : [];
+        $nicType = isset($eth0['nictype']) && is_string($eth0['nictype']) ? $eth0['nictype'] : null;
+        $isLayer2Nic = in_array($nicType, ['bridged', 'macvlan'], true);
+
         if (
             ! $created
+            && ! $isLayer2Nic
             && $this->lastError !== null
             && isset($payload['source'])
             && is_array($payload['source'])

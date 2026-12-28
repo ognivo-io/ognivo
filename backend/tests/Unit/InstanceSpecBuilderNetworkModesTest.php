@@ -8,6 +8,7 @@ use App\Enums\Image\CapabilitiesSource;
 use App\Enums\Image\SshServerMode;
 use App\Enums\NetworkStatus;
 use App\Enums\Vm\InstanceType;
+use App\Exceptions\ImageCloudInitRequiredException;
 use App\Models\Host;
 use App\Models\Image;
 use App\Models\ImageTypeProfile;
@@ -58,6 +59,18 @@ final class InstanceSpecBuilderNetworkModesTest extends TestCase
             ]
         );
         $image->hosts()->syncWithoutDetaching([$this->host->id]);
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $image->id, 'instance_type' => 'container'],
+            [
+                'has_cloud_init' => true,
+                'cloud_init_alias_override' => 'ubuntu/24.04/cloud',
+                'has_agent' => false,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'root',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
     }
 
     /**
@@ -165,7 +178,7 @@ YAML;
         $this->assertStringContainsString('addresses:', $netplanYaml);
         $this->assertStringContainsString('to: 0.0.0.0/0', $netplanYaml);
         $this->assertStringContainsString('nameservers:', $netplanYaml);
-        $this->assertSame('ubuntu/24.04', $spec['source']['alias']);
+        $this->assertSame('ubuntu/24.04/cloud', $spec['source']['alias']);
     }
 
     public function test_bridged_virtual_machine_spec_with_custom_dns(): void
@@ -735,5 +748,139 @@ YAML), Yaml::parse($rhelYaml));
         ], $netplan['network']['ethernets']['eth0']['routes'] ?? null);
         $this->assertArrayHasKey('cloud-init.vendor-data', $spec['config']);
         $this->assertStringContainsString('10-ognivo-net-reconcile.sh', (string) $spec['config']['cloud-init.vendor-data']);
+    }
+
+    public function test_bridged_and_macvlan_apply_cloud_init_alias_override_without_tenant_user_data(): void
+    {
+        $image = Image::where('name', 'ubuntu/24.04')->firstOrFail();
+
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $image->id, 'instance_type' => 'container'],
+            [
+                'has_cloud_init' => true,
+                'cloud_init_alias_override' => 'ubuntu/24.04/cloud',
+                'has_agent' => false,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'root',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
+
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $image->id, 'instance_type' => 'virtual-machine'],
+            [
+                'has_cloud_init' => true,
+                'cloud_init_alias_override' => 'ubuntu/24.04/cloud',
+                'has_agent' => true,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'ubuntu',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
+
+        foreach (['bridged' => 'incusbr0', 'macvlan' => 'eno1'] as $mode => $parent) {
+            foreach ([InstanceType::VirtualMachine, InstanceType::Container] as $type) {
+                [$vm, $allocation] = $this->createWorkload(
+                    instanceType: $type,
+                    networkMode: $mode,
+                    parentInterface: $parent,
+                    cidr: '10.241.79.0/24',
+                    ip: '10.241.79.50',
+                    gateway: '10.241.79.1',
+                    dnsServers: ['1.1.1.1'],
+                );
+
+                $spec = $this->builder->build($vm, $allocation, 'default', [$parent]);
+
+                $this->assertSame('ubuntu/24.04/cloud', $spec['source']['alias']);
+                $this->assertArrayHasKey('cloud-init.network-config', $spec['config']);
+            }
+        }
+    }
+
+    public function test_bridged_and_macvlan_throw_when_profile_lacks_cloud_init(): void
+    {
+        $image = Image::where('name', 'ubuntu/24.04')->firstOrFail();
+
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $image->id, 'instance_type' => 'container'],
+            [
+                'has_cloud_init' => false,
+                'cloud_init_alias_override' => null,
+                'has_agent' => false,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'root',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
+
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $image->id, 'instance_type' => 'virtual-machine'],
+            [
+                'has_cloud_init' => false,
+                'cloud_init_alias_override' => null,
+                'has_agent' => true,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'ubuntu',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
+
+        foreach (['bridged' => 'incusbr0', 'macvlan' => 'eno1'] as $mode => $parent) {
+            foreach ([InstanceType::VirtualMachine, InstanceType::Container] as $type) {
+                [$vm, $allocation] = $this->createWorkload(
+                    instanceType: $type,
+                    networkMode: $mode,
+                    parentInterface: $parent,
+                    cidr: '10.241.79.0/24',
+                    ip: '10.241.79.50',
+                    gateway: '10.241.79.1',
+                    dnsServers: ['1.1.1.1'],
+                );
+
+                try {
+                    $this->builder->build($vm, $allocation, 'default', [$parent]);
+                    $this->fail("Expected ImageCloudInitRequiredException for {$mode} {$type->value} without cloud-init.");
+                } catch (ImageCloudInitRequiredException) {
+                    $this->addToAssertionCount(1);
+                }
+            }
+        }
+    }
+
+    public function test_routed_container_without_cloud_init_still_builds_without_exception(): void
+    {
+        $image = Image::where('name', 'ubuntu/24.04')->firstOrFail();
+
+        ImageTypeProfile::updateOrCreate(
+            ['image_id' => $image->id, 'instance_type' => 'container'],
+            [
+                'has_cloud_init' => false,
+                'cloud_init_alias_override' => null,
+                'has_agent' => false,
+                'agent_requires_cdrom' => false,
+                'ssh_server' => SshServerMode::Install,
+                'default_user' => 'root',
+                'capabilities_source' => CapabilitiesSource::Declared,
+            ]
+        );
+
+        [$vm, $allocation] = $this->createWorkload(
+            instanceType: InstanceType::Container,
+            networkMode: 'routed',
+            parentInterface: 'eth0',
+            cidr: '198.51.100.0/24',
+            ip: '198.51.100.77',
+            gateway: null,
+            dnsServers: ['1.1.1.1'],
+        );
+
+        $spec = $this->builder->build($vm, $allocation, 'default', ['eth0']);
+
+        $this->assertSame('ubuntu/24.04', $spec['source']['alias']);
     }
 }
