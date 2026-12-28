@@ -11,8 +11,8 @@ Ognivo provides a versioned **VPS Plan Catalog** and an **Online Plan-Change** o
 
 - **Catalog & Immutable Versioning:** Administrators manage reusable VPS plans (`draft`, `published`, `archived`) whose resource profiles are stored in immutable version records (`draft`, `published`, `superseded`) with monotonic `MAX+1` version numbering.
 - **Exact Binary Resource Units:** Memory is stored and verified in **MiB** (`1 MiB = 1,048,576 bytes`) and root disk capacity in **GiB** (`1 GiB = 1,073,741,824 bytes`).
-- **Online Plan Changes:** Tenants and administrators can preview eligibility, upgrade/downgrade CPU, RAM, and network speed limits, or scale up root disk storage asynchronously without destroying the instance.
-- **Custom-to-Plan Assignment:** Existing instances provisioned with custom specs (`vps_plan_version_id = NULL`) can be assigned to any published plan version via an online plan change (`from_version_id = NULL`).
+- **Online Plan & Custom Resource Changes:** Tenants and administrators can preview eligibility, upgrade/downgrade CPU, RAM, and network speed limits, or scale up root disk storage asynchronously without destroying the instance.
+- **Mode Isolation (Plan ↔ Plan, Custom ↔ Custom):** Plan-based instances (`vps_plan_version_id != NULL`) can only switch to another published plan, and custom-resource instances (`vps_plan_version_id = NULL`) can only resize via `custom_resources` (`to_version_id = NULL`). Cross-mode transitions (`CUSTOM_TO_PLAN_NOT_ALLOWED`, `PLAN_TO_CUSTOM_NOT_ALLOWED`, `PLAN_MODE_MISMATCH`) are rejected for all roles.
 - **Administrative Suspension Lock:** Plan changes (targets, preview, request, cancel) are denied for tenants (`403 Forbidden`) and report blocking reason `VM_ADMINISTRATIVELY_SUSPENDED` in `VpsPlanChangeValidator` while an instance is administratively suspended.
 - **Extension Hooks (`@experimental`):** External billing, approval, or UI integrations can participate via `VpsProvisioningAuthorizerInterface`, `VpsPlanChangeAuthorizerInterface`, domain events, and UI slots.
 
@@ -75,7 +75,7 @@ stateDiagram-v2
 When creating an instance via `POST /api/v1/vms`:
 
 - **Plan-based provisioning (`vps_plan_id`):** Resolves the plan's `currentVersion` (must be in `published` status on a `published` plan), snapshots `cpu_cores`, `ram_mb`, `disk_gb`, `instance_type`, `net_download_mbps`, and `net_upload_mbps` onto the `VirtualMachine`, and records `vps_plan_version_id = currentVersion.id`.
-- **Custom provisioning (`vps_plan_id` omitted / `NULL`):** Uses caller-supplied `cpu_cores`, `ram_mb`, `disk_gb`, and `instance_type` with `vps_plan_version_id = NULL` and no network bandwidth limits.
+- **Custom provisioning (`vps_plan_id` omitted / `NULL`):** Uses caller-supplied `cpu_cores`, `ram_mb`, `disk_gb`, and `instance_type` (with optional `host_id`) with `vps_plan_version_id = NULL` and no network bandwidth limits. Available to administrators always, and to non-admin tenants when `allow_tenant_custom_resources` is enabled (default `false`); `host_storage_pool_id`, `net_download_mbps`, and `net_upload_mbps` remain restricted to administrators. In the UI, when no published plans exist and custom provisioning is permitted, the Plan selector and toggle are hidden and only the custom form is shown.
 - **Dual-Stack IPv6 & Quotas:** Enabling IPv6 (`ip_families: [4, 6]`) does not modify plan CPU, RAM, disk, or bandwidth resource profiles. However, the per-user `max_ips` quota counts **allocated IP addresses**, so a dual-stack VM consumes **2** quota units (1 IPv4 + 1 IPv6; see [Network Modes & Host IPAM](networking.md#9-ip-version-support)).
 
 Before entering the provisioning database transaction and locks, `ProvisionInstanceAction` (`AuthorizeProvisioningStage`) invokes `VpsProvisioningAuthorizerInterface::authorize()` (bounded by `vps.authorizer_timeout_seconds`). See [Service Contracts](../extensions/service-contracts.md) for details.
@@ -86,8 +86,8 @@ Before entering the provisioning database transaction and locks, `ProvisionInsta
 
 ### 4.1 Discovery, Preview & Submission
 
-1. **List eligible targets (`GET /api/v1/vms/{vm}/plan-change/targets`):** Evaluates all published plans' `currentVersion` records against the VM via `VpsPlanChangeValidator` (throttled via `plan-change-preview`).
-2. **Preflight preview (`POST /api/v1/vms/{vm}/plan-change/preview`):** Evaluates a specific target (`vps_plan_id`, or `vps_plan_version_id` for admins targeting any non-draft version of an active published plan) without mutating state. Returns:
+1. **List eligible targets (`GET /api/v1/vms/{vm}/plan-change/targets`):** Evaluates all published plans' `currentVersion` records against the VM via `VpsPlanChangeValidator` (throttled via `plan-change-preview`). Returns `[]` for custom-resource instances (`vps_plan_version_id = NULL`).
+2. **Preflight preview (`POST /api/v1/vms/{vm}/plan-change/preview`):** Evaluates either a target plan (`vps_plan_id`, or `vps_plan_version_id` for admins) on plan-based VMs, or `custom_resources: { cpu_cores, ram_mb, disk_gb }` on custom-resource VMs without mutating state. Returns:
    - `can_submit` (`bool`) and `requires_shutdown` (`bool`)
    - `from` and `to` resource snapshots
    - `changes` (`cpu`, `ram`, `disk`, `net_download`, `net_upload`: `increase`, `decrease`, `unchanged`, `limit_added`, `limit_removed`, etc.)
@@ -99,13 +99,11 @@ Before entering the provisioning database transaction and locks, `ProvisionInsta
    - Returns **`202 Accepted`** with `VpsPlanChangeResource`. Dispatches `ApplyVpsPlanChangeJob` onto the `high` queue (unless the authorizer returned `Pending`, in which case the operation waits in `awaiting_authorization` until `VpsPlanChangeService::resumeAuthorization()` is called).
 4. **Track & cancel:** Poll `GET /api/v1/vms/{vm}/plan-changes/{public_id}` (or listen on Reverb WebSocket updates), list history at `GET /api/v1/vms/{vm}/plan-changes`, or cancel a `pending` / `awaiting_authorization` operation via `POST /api/v1/vms/{vm}/plan-changes/{public_id}/cancel`.
 
-### 4.2 Custom-Sized VM Assignment (`from_version_id = NULL`)
+### 4.2 Custom-to-Custom Resource Resizing (`from_version_id = NULL`, `to_version_id = NULL`)
 
-An instance created without a plan (`vps_plan_version_id = NULL`) can be moved onto a published plan version using the exact same preview and submission endpoints:
-
-- `VpsPlanChange.from_version_id` is stored as `NULL`, while `old_resources` snapshots the VM's current `cpu_cores`, `ram_mb`, `disk_gb`, `net_download_mbps`, and `net_upload_mbps`.
-- Even if the VM's current resource values happen to match the target plan version numerically, `VpsPlanChangeValidator` treats assigning a plan version (`$vm->vps_plan_version_id !== $targetVersion->id`) as a valid change rather than `NO_CHANGE`.
-- On completion, `VirtualMachine.vps_plan_version_id` is updated to `to_version_id`, and `instance.resized` is emitted with `operation_id` and `to_plan_version_id` (omitting `from_plan_version_id` when `null`).
+- Custom-resource instances (`vps_plan_version_id = NULL`) resize using `custom_resources: { cpu_cores, ram_mb, disk_gb }`. Both `from_version_id` and `to_version_id` are `NULL` on `VpsPlanChange`, while `old_resources` and `new_resources` snapshot the before/after specs.
+- Same instance-type, no-disk-shrink, quota, `ResourceBounds`, node `max_instance`, and `allow_tenant_custom_resources` (or admin) checks apply.
+- On completion, `VirtualMachine.vps_plan_version_id` remains `NULL`, and `instance.resized` is emitted with `operation_id` and `null` plan version IDs.
 
 ### 4.3 Plan-Change State Machine & Stages
 
