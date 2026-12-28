@@ -3,9 +3,10 @@
 Operator runbook for preparing Incus 6.0+ LTS hypervisor hosts and upstream networks for **dual-stack (`IPv4 + IPv6`)** Ognivo instances.
 
 > [!WARNING]
-> **Unverified live hypervisor and guest behaviors:** The following behaviors require live Incus 6.0 LTS hardware verification and remain **unverified** until tested on live hardware:
+> **IPv6 is not fully tested end-to-end:** Because routable public IPv6 addresses were not available in the test environment, only guest-side static assignment and routing have been verified on live Incus 6.x (`bridged`, Ubuntu 24.04 VM: guest receives the static IPv6 address with `accept-ra: false`, installs `default via <gateway> dev eth0 proto static`, and transitions to `observed` in Ognivo). The following behaviors remain **unverified** on live hardware:
+> - **External IPv6 reachability:** End-to-end public IPv6 traffic across upstream routers/ISPs.
 > - **`bridged` anti-spoofing:** Exact Incus semantics of `security.mac_filtering`, `security.ipv4_filtering`, and `security.ipv6_filtering` on **unmanaged** bridges with statically assigned addresses, and their effect on tenant Router Advertisements. Ognivo does **not** currently apply these keys automatically.
-> - **Live guest `cloud-init`:** End-to-end guest boot and IPv6/dual-stack configuration across Ubuntu, Debian, RHEL-family, Alpine (`version: 1` `static6`), and FreeBSD (`nuageinit` + `/etc/rc.conf.d/routing`) images.
+> - **Live guest `cloud-init` (other OS families):** End-to-end guest boot and IPv6/dual-stack configuration across Debian, RHEL-family, Alpine (`version: 1` `static6`), and FreeBSD (`nuageinit` + `/etc/rc.conf.d/routing`) images.
 > - **`macvlan` limits:** Live Incus 6.0 confirmation that `limits.ingress` / `limits.egress` are rejected on `macvlan` NICs for both VMs and containers.
 > - **Routed containers:** Whether Incus retains its automatically installed `fe80::1` IPv6 default gateway inside routed containers when `cloud-init.network-config` configures IPv4-only vs. dual-stack.
 > - **Routed IPv6 end-to-end:** Live routed IPv6 host packet forwarding, `proxy_ndp`, `ipv6.neighbor_probe` behavior, and external reachability over a real parent interface.

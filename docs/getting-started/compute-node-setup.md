@@ -129,7 +129,8 @@ Install the required host utilities that Incus and Ognivo's networking model dep
 
 ```bash
 sudo apt update
-sudo apt install -y genisoimage iptables-persistent
+sudo apt install -y genisoimage nftables
+sudo systemctl enable --now nftables
 ```
 
 ### Why each package is required
@@ -143,8 +144,8 @@ sudo apt install -y genisoimage iptables-persistent
    > Neither mkisofs nor genisoimage could be found in $PATH
    > ```
 
-2. **`iptables-persistent` (and `netfilter-persistent`):**
-   Saves your IPv4 NAT and `FORWARD` firewall rules to `/etc/iptables/rules.v4` and automatically restores them when the compute node reboots. Without it, custom `iptables` rules are lost on reboot and guests lose external connectivity.
+2. **`nftables`:**
+   Modern Linux packet filter (default on Debian 11+ and Ubuntu 22.04+, and used natively by Incus 6.0+). Rules are stored persistently under `/etc/nftables.conf` (and drop-in files such as `/etc/nftables.d/ognivo.nft`) and restored automatically on boot when the `nftables` service is enabled.
 
 ---
 
@@ -179,38 +180,63 @@ Verify the active values:
 sysctl net.ipv4.ip_forward net.ipv4.conf.all.proxy_arp net.ipv4.conf.<INTERFACE>.proxy_arp
 ```
 
-### NAT & Firewall Rules (`iptables`)
+### NAT & Firewall Rules (`nftables`)
 
 #### Why NAT is required for private IPv4 pools
 
-If your routed IPv4 pool uses private **RFC 1918** addresses (such as `10.0.0.0/8`, `172.16.0.0/12`, or `192.168.0.0/16`), upstream routers will not route those source addresses on the public internet. The compute node must perform **Source NAT (`MASQUERADE`)** on outbound traffic leaving the subnet while leaving instance-to-instance traffic inside `<SUBNET_CIDR>` un-NATted.
+If your routed IPv4 pool uses private **RFC 1918** addresses (such as `10.0.0.0/8`, `172.16.0.0/12`, or `192.168.0.0/16`), upstream routers will not route those source addresses on the public internet. The compute node must perform **Source NAT (`masquerade`)** on outbound traffic leaving the subnet while leaving instance-to-instance traffic inside `<SUBNET_CIDR>` un-NATted.
 
-#### Resolving Docker's `FORWARD` chain `DROP` policy
+#### Resolving Docker's `forward` chain `drop` policy
 
-If **Docker** is installed on the same host (for example on single-host deployments running both Ognivo and Incus, or alongside other containerized services), Docker changes the default policy of the `iptables` `FORWARD` chain from `ACCEPT` to **`DROP`**. When `FORWARD` defaults to `DROP`, forwarded packets between Incus instances and the host uplink are silently dropped—cutting off guest internet access even when `net.ipv4.ip_forward = 1` is set.
+If **Docker** is installed on the same host (for example on single-host deployments running both Ognivo and Incus, or alongside other containerized services), Docker changes the default policy of the `forward` chain to **`drop`**. When `forward` defaults to `drop`, forwarded packets between Incus instances and the host uplink are silently dropped—cutting off guest internet access even when `net.ipv4.ip_forward = 1` is set.
 
-Insert explicit `ACCEPT` rules at the top of the `FORWARD` chain and add the `MASQUERADE` rule for your routed subnet (replace `<SUBNET_CIDR>`, for example `10.10.0.0/24`):
+Create `/etc/nftables.d/ognivo.nft` with a dedicated `inet ognivo` table (replace `<SUBNET_CIDR>`, for example `10.10.0.0/24`):
 
 ```bash
-sudo iptables -t nat -A POSTROUTING -s <SUBNET_CIDR> ! -d <SUBNET_CIDR> -j MASQUERADE
-sudo iptables -I FORWARD -s <SUBNET_CIDR> -j ACCEPT
-sudo iptables -I FORWARD -d <SUBNET_CIDR> -m state --state RELATED,ESTABLISHED -j ACCEPT
-sudo netfilter-persistent save
+sudo mkdir -p /etc/nftables.d
+sudo tee /etc/nftables.d/ognivo.nft <<'EOF'
+table inet ognivo {
+    chain forward {
+        type filter hook forward priority filter - 1; policy accept;
+        ip saddr <SUBNET_CIDR> accept
+        ip daddr <SUBNET_CIDR> ct state established,related accept
+    }
+
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr <SUBNET_CIDR> ip daddr != <SUBNET_CIDR> masquerade
+    }
+}
+EOF
+```
+
+Ensure `/etc/nftables.conf` loads drop-in files from `/etc/nftables.d/*.nft`, then validate and apply:
+
+```bash
+grep -qxF 'include "/etc/nftables.d/*.nft"' /etc/nftables.conf || \
+  echo 'include "/etc/nftables.d/*.nft"' | sudo tee -a /etc/nftables.conf
+sudo nft -c -f /etc/nftables.conf && sudo nft -f /etc/nftables.conf
+sudo systemctl enable --now nftables
 ```
 
 > [!NOTE]
-> - `-I FORWARD` inserts the rules at the top of the `FORWARD` chain so they are evaluated before Docker's isolation/drop rules.
-> - If you manage multiple routed subnets on the same compute node, repeat the three `iptables` rules for each `<SUBNET_CIDR>` and run `sudo netfilter-persistent save` again.
-> - If your routed pool uses **publicly routable IPv4 addresses** assigned directly to the host, you do **not** need the `MASQUERADE` rule, though you still need the `FORWARD` `ACCEPT` rules if Docker is present or the `FORWARD` policy is `DROP`.
+> - `priority filter - 1` evaluates the `accept` rules **before** Docker's `filter` (`priority 0`) `drop` policy without modifying Docker-managed tables.
+> - If you manage multiple routed subnets on the same compute node, add the three rules for each `<SUBNET_CIDR>` in `/etc/nftables.d/ognivo.nft` and reload with `sudo nft -f /etc/nftables.conf`.
+> - If your routed pool uses **publicly routable IPv4 addresses** assigned directly to the host, you do **not** need the `postrouting` `masquerade` rule, though you still need the `forward` `accept` rules if Docker is present or the `forward` policy is `drop`.
 
-#### Docker and Incus on the Same Host (`DOCKER-USER` for `incusbr0`)
+#### Docker and Incus on the Same Host (`incusbr0` egress)
 
-If **Docker** and **Incus** run on the same host (including single-host lab/test setups using `incusbr0`), Docker routes forwarded packets through the `DOCKER-USER` chain and sets the `FORWARD` chain policy to `DROP`. Without explicit `DOCKER-USER` rules for `incusbr0`, guests on `incusbr0` cannot reach external OS package mirrors (`apt`, `apk`, `dnf`), causing `ssh_server = install` and `cloud-init` package installation to fail or time out:
+If **Docker** and **Incus** run on the same host (including single-host lab/test setups using `incusbr0`), Docker sets the `forward` policy to `drop`. Without explicit `forward` rules for `incusbr0`, guests on `incusbr0` cannot reach external OS package mirrors (`apt`, `apk`, `dnf`), causing `ssh_server = install` and `cloud-init` package installation to fail or time out. Add these rules inside the `chain forward` block of `/etc/nftables.d/ognivo.nft`:
+
+```nft
+iifname "incusbr0" accept
+oifname "incusbr0" ct state established,related accept
+```
+
+Then reload:
 
 ```bash
-sudo iptables -I DOCKER-USER -i incusbr0 -j ACCEPT
-sudo iptables -I DOCKER-USER -o incusbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-sudo netfilter-persistent save
+sudo nft -c -f /etc/nftables.conf && sudo nft -f /etc/nftables.conf
 ```
 
 *(Replace `incusbr0` if your Incus bridge uses another interface name.)*
@@ -261,18 +287,19 @@ Run the following checks on the compute node before onboarding it in Ognivo:
 | KVM hardware support | `ls -l /dev/kvm` | Character device `/dev/kvm` exists |
 | Incus version | `incus --version` | `6.0` or newer |
 | `genisoimage` installed | `command -v genisoimage` | Prints `/usr/bin/genisoimage` |
-| `netfilter-persistent` installed | `command -v netfilter-persistent` | Prints `/usr/sbin/netfilter-persistent` |
+| `nftables` installed & enabled | `command -v nft && systemctl is-enabled nftables` | Prints `/usr/sbin/nft` and `enabled` |
 | IPv4 forwarding enabled | `sysctl -n net.ipv4.ip_forward` | `1` |
 | Proxy ARP enabled | `sysctl -n net.ipv4.conf.all.proxy_arp` | `1` |
-| NAT `MASQUERADE` rule active | `sudo iptables -t nat -L POSTROUTING -n -v` | Shows `MASQUERADE` rule for `<SUBNET_CIDR>` |
-| `FORWARD` `ACCEPT` rules active | `sudo iptables -L FORWARD -n -v` | Shows `ACCEPT` rules for `<SUBNET_CIDR>` above any `DROP` policy |
+| NAT `masquerade` rule active | `sudo nft list chain inet ognivo postrouting` | Shows `masquerade` rule for `<SUBNET_CIDR>` |
+| `forward` `accept` rules active | `sudo nft list chain inet ognivo forward` | Shows `accept` rules for `<SUBNET_CIDR>` at `priority filter - 1` |
 | Incus listening on port `8443` | `sudo ss -tlnp \| grep 8443` | Shows `incusd` listening on `<NODE_IP>:8443` |
 
 Quick one-line check script:
 
 ```bash
 echo "genisoimage: $(command -v genisoimage)" && \
+echo "nft: $(command -v nft)" && \
 echo "ip_forward: $(sysctl -n net.ipv4.ip_forward)" && \
-sudo iptables -t nat -S POSTROUTING | grep MASQUERADE && \
+sudo nft list table inet ognivo | grep masquerade && \
 sudo ss -tlnp | grep ':8443'
 ```

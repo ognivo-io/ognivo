@@ -91,7 +91,6 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
                 if ($address->family === 4) {
                     array_push($routes, ...$this->routedRoutes());
                 } else {
-                    // UNVERIFIED (Spike S2 / S4): IPv6 routed Netplan route and accept-ra semantics pending guest OS spike.
                     $gateway = $address->gateway !== null && trim($address->gateway) !== ''
                         ? trim($address->gateway)
                         : NetworkConstants::ROUTED_GUEST_GATEWAY_V6;
@@ -119,7 +118,6 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
 
         $acceptRa = null;
         if ($hasIpv6) {
-            // UNVERIFIED (Spike S2 / S4): Netplan IPv6 accept-ra semantics pending guest OS spike.
             $acceptRa = $spec->mode->isRouted()
                 ? false
                 : $this->resolveIpv6AcceptRa();
@@ -307,7 +305,6 @@ abstract class AbstractLinuxCloudInitOsAdapter implements GuestOsAdapterInterfac
         }
 
         if ($acceptRa !== null) {
-            // UNVERIFIED (Spike S2 / S4): Static IPAM accept-ra behavior on IPv6 Netplan interfaces.
             $eth0['accept-ra'] = $acceptRa;
         }
 

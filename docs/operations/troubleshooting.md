@@ -106,16 +106,22 @@ docker logs -f ognivo-frontend-dev
 | `CLOUD_INIT_NOT_ALLOWED` | `422` on VM create or reinstall (`cloud_init.user-data`) | A non-admin user supplied non-empty custom `cloud_init.user-data` while `allow_tenant_cloud_init` is `false` (default). | Omit `cloud_init.user-data` from the request, or ask an administrator to enable **Tenant Cloud-Init User Data** in **Settings → General** (`PUT /api/v1/admin/settings` with `allow_tenant_cloud_init: true`). |
 | `IMAGE_CLOUD_INIT_REQUIRED` | `422` on VM create or reinstall | Provisioning requires cloud-init (`manual` IP pool, `virtual-machine` on `routed` pool, agentless VM fallback, or tenant `cloud_init.user-data`), but the image's capability profile has `has_cloud_init = false`. | In **Admin → OS Images**, enable `has_cloud_init` on the matching `(image, instance_type)` profile and set `cloud_init_alias_override` (e.g. `ubuntu/24.04/cloud`) if a separate `/cloud` alias is needed on the remote image server. |
 
-### 7.2 `apt` / `apk` Mirror, Lock Contention & `DOCKER-USER` `incusbr0` Egress Blocks
+### 7.2 `apt` / `apk` Mirror, Lock Contention & `incusbr0` Egress Blocks
 
-- **Docker `DOCKER-USER` blocking `incusbr0` egress:** When Docker and Incus coexist on the same host, Docker sets the `iptables` `FORWARD` policy to `DROP` and intercepts traffic in `DOCKER-USER`, silently dropping outbound `apt`/`apk`/`dnf` connections from `incusbr0` guests (`ssh_install_failed` or `cloud-init` `package_update_upgrade_install` timeouts). Verify and allow `incusbr0`:
+- **Docker `forward` `drop` policy blocking `incusbr0` egress:** When Docker and Incus coexist on the same host, Docker sets the `forward` chain policy to `drop`, silently dropping outbound `apt`/`apk`/`dnf` connections from `incusbr0` guests (`ssh_install_failed` or `cloud-init` `package_update_upgrade_install` timeouts). Verify and allow `incusbr0` via `nftables` (`/etc/nftables.d/ognivo.nft` at `priority filter - 1`):
   ```bash
-  sudo iptables -L DOCKER-USER -n -v
-  sudo iptables -I DOCKER-USER -i incusbr0 -j ACCEPT
-  sudo iptables -I DOCKER-USER -o incusbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-  sudo netfilter-persistent save
+  sudo nft list chain inet ognivo forward
   ```
-  See [Compute Node Setup — Docker and Incus on the Same Host](../getting-started/compute-node-setup.md#docker-and-incus-on-the-same-host-docker-user-for-incusbr0).
+  Add inside `chain forward` of `/etc/nftables.d/ognivo.nft`:
+  ```nft
+  iifname "incusbr0" accept
+  oifname "incusbr0" ct state established,related accept
+  ```
+  Then reload:
+  ```bash
+  sudo nft -c -f /etc/nftables.conf && sudo nft -f /etc/nftables.conf
+  ```
+  See [Compute Node Setup — Docker and Incus on the Same Host](../getting-started/compute-node-setup.md#docker-and-incus-on-the-same-host-incusbr0-egress).
 - **`apt` / `dpkg` lock or mirror errors:** Ognivo passes `-o DPkg::Lock::Timeout=120` to `apt-get` to tolerate transient `apt-daily` / `unattended-upgrades` locks. Persistent failures indicate unreachable mirrors, missing IPv4/IPv6 default route, or broken DNS servers configured on the IP pool.
 - **Alpine `/cloud` `dhcpcd` IPv4 startup delay:** On `alpine/*/cloud`, `cloud-init status --wait` can return ~4 seconds before `dhcpcd` finishes leasing IPv4 (`apk add` fails immediately with network/permission errors). `GuestAccessService` retries with exponential backoff; if an `apk` mirror remains unreachable, inspect `/etc/resolv.conf` and `ip route` inside the guest via the Web Console.
 
