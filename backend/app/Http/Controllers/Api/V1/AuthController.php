@@ -174,6 +174,7 @@ final class AuthController extends Controller
             'allow_virtual_machines' => SystemSetting::isVmEnabled(),
             'allow_containers' => SystemSetting::isContainerEnabled(),
             'allow_tenant_cloud_init' => SystemSetting::isTenantCloudInitAllowed(),
+            'allow_tenant_custom_resources' => SystemSetting::isTenantCustomResourcesAllowed(),
             'metrics_enabled' => $metricsConfig->isEnabled(),
             'metrics_interval_seconds' => $metricsConfig->intervalSeconds(),
             'metrics_available_ranges' => $metricsConfig->availableRanges(),

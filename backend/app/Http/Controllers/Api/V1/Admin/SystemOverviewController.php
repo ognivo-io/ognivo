@@ -100,6 +100,9 @@ final class SystemOverviewController extends Controller
         if ($dto->allowTenantCloudInit !== null) {
             $this->overviewService->setTenantCloudInitAllowed($dto->allowTenantCloudInit);
         }
+        if ($dto->allowTenantCustomResources !== null) {
+            $this->overviewService->setTenantCustomResourcesAllowed($dto->allowTenantCustomResources);
+        }
         if ($dto->frontendUrl !== null) {
             $this->overviewService->setFrontendUrl($dto->frontendUrl);
         }
@@ -139,6 +142,7 @@ final class SystemOverviewController extends Controller
      *     allow_virtual_machines: bool,
      *     allow_containers: bool,
      *     allow_tenant_cloud_init: bool,
+     *     allow_tenant_custom_resources: bool,
      *     frontend_url: string,
      *     smtp: array{
      *         enabled: bool,
@@ -164,6 +168,7 @@ final class SystemOverviewController extends Controller
             'allow_virtual_machines' => $this->overviewService->isVmEnabled(),
             'allow_containers' => $this->overviewService->isContainerEnabled(),
             'allow_tenant_cloud_init' => $this->overviewService->isTenantCloudInitAllowed(),
+            'allow_tenant_custom_resources' => $this->overviewService->isTenantCustomResourcesAllowed(),
             'frontend_url' => $this->overviewService->getFrontendUrl(),
             'smtp' => $this->overviewService->getSmtpSettings(),
             'metrics_enabled' => $this->overviewService->isMetricsEnabled(),
