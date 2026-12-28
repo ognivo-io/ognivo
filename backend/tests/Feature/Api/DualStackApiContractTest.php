@@ -204,6 +204,8 @@ final class DualStackApiContractTest extends TestCase
                 [
                     'family' => 4,
                     'address' => '192.0.2.10',
+                    'observed_address' => null,
+                    'observed_addresses' => [],
                     'status' => 'assigned',
                     'prefix' => 24,
                     'gateway' => '169.254.0.1',
@@ -211,6 +213,8 @@ final class DualStackApiContractTest extends TestCase
                 [
                     'family' => 6,
                     'address' => '2001:db8:100::10',
+                    'observed_address' => null,
+                    'observed_addresses' => [],
                     'status' => 'assigned',
                     'prefix' => 64,
                     'gateway' => 'fe80::1',
