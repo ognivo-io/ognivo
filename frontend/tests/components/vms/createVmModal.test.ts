@@ -623,7 +623,9 @@ describe("CreateVmModal & Plan-based Provisioning Tests", () => {
         })
       );
       assert.ok(v6Html.includes('data-testid="create-vm-ipv6-option"'));
-      assert.ok(v6Html.includes('aria-expanded="false"'));
+      assert.ok(v6Html.includes('data-testid="create-vm-ipv4-only"'));
+      assert.ok(v6Html.includes('data-testid="create-vm-assign-ipv6"'));
+      assert.ok(v6Html.includes('aria-pressed="true"'));
       assert.ok(v6Html.includes("IPv4 only"));
     });
   });

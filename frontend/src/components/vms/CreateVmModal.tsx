@@ -188,7 +188,6 @@ export function CreateVmModal({
 
   // Collapsible section states
   const [accessOpen, setAccessOpen] = useState(true);
-  const [networkOpen, setNetworkOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const accessSectionRef = useRef<HTMLDivElement | null>(null);
@@ -242,7 +241,6 @@ export function CreateVmModal({
         setSshKeyFieldError(null);
         setAccessConflictError(false);
         setAccessOpen(true);
-        setNetworkOpen(false);
         setAdvancedOpen(false);
         setOpenSessionId((prev) => prev + 1);
         const preferredType = initialPlan?.current_version?.instance_type;
@@ -621,7 +619,6 @@ export function CreateVmModal({
     passwordFieldError || sshKeyFieldError || accessConflictError
   );
   const isAccessExpanded = accessOpen || hasAccessError;
-  const isNetworkExpanded = networkOpen || !hasEnoughDualStackIpQuota;
   const isAdvancedExpanded = advancedOpen || Boolean(cloudInitFieldError);
 
   const accessSummary = buildAccessSummary({
@@ -737,7 +734,6 @@ export function CreateVmModal({
         })
       );
       if (canAssignIpv6) {
-        setNetworkOpen(true);
         scrollAndFocusSection(networkSectionRef.current);
       }
       return;
@@ -863,7 +859,6 @@ export function CreateVmModal({
         }
 
         if (ipFamiliesErr && canAssignIpv6) {
-          setNetworkOpen(true);
           scrollTarget = scrollTarget ?? networkSectionRef.current;
         }
 
@@ -1038,15 +1033,13 @@ export function CreateVmModal({
                   sshKeyFieldError={sshKeyFieldError}
                 />
 
-                {/* 5. Network (IPv6 dual-stack, collapsible, conditional) */}
+                {/* 5. Network (IPv4 / IPv6 dual-stack, compact 1-click, conditional) */}
                 <NetworkSection
                   canAssignIpv6={canAssignIpv6}
                   effectiveAssignIpv6={effectiveAssignIpv6}
                   onAssignIpv6Change={setAssignIpv6}
                   hasEnoughDualStackIpQuota={hasEnoughDualStackIpQuota}
                   availableIps={availableIps}
-                  isOpen={isNetworkExpanded}
-                  onToggle={() => setNetworkOpen((prev) => !prev)}
                   sectionRef={networkSectionRef}
                 />
 
