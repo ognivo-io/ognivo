@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { VpsPlanChange, vmsApi } from "@/lib/api";
 import { extractPaginationMeta } from "@/lib/api/client";
+import { useAuth } from "@/lib/auth/AuthContext";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
@@ -34,9 +35,12 @@ import {
   translatePlanChangeStatus,
 } from "./ChangePlanModal";
 
-export function VmPlanTab({ vm, onVmUpdated }: VmTabComponentProps) {
+export function VmPlanTab({ vm, isAdmin, onVmUpdated }: VmTabComponentProps) {
   const { t } = useI18n();
   const { toast } = useToast();
+  const { allowTenantCustomResources } = useAuth();
+  const isCustomVm = !vm.vps_plan;
+  const customResizeBlocked = isCustomVm && !isAdmin && !allowTenantCustomResources;
 
   const [changes, setChanges] = useState<VpsPlanChange[]>([]);
   const [loading, setLoading] = useState(true);
@@ -193,8 +197,14 @@ export function VmPlanTab({ vm, onVmUpdated }: VmTabComponentProps) {
 
             <button
               type="button"
-              disabled={isPolicyLocked}
-              title={isPolicyLocked ? t("suspensionPlanChangeBlocked") : undefined}
+              disabled={isPolicyLocked || customResizeBlocked}
+              title={
+                isPolicyLocked
+                  ? t("suspensionPlanChangeBlocked")
+                  : customResizeBlocked
+                  ? t("vpsPlanChangeCustomResourcesDisabledHint")
+                  : undefined
+              }
               onClick={() => {
                 setModalInitialChange(null);
                 setModalOpen(true);
@@ -202,7 +212,11 @@ export function VmPlanTab({ vm, onVmUpdated }: VmTabComponentProps) {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-sm shadow-blue-600/20 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Package className="w-3.5 h-3.5" />
-              <span>{t("vpsPlanChangeButton")}</span>
+              <span>
+                {isCustomVm
+                  ? t("vpsPlanChangeResourcesButton")
+                  : t("vpsPlanChangeButton")}
+              </span>
             </button>
           </div>
         </div>
@@ -210,6 +224,12 @@ export function VmPlanTab({ vm, onVmUpdated }: VmTabComponentProps) {
         {isPolicyLocked && (
           <div className="px-5 py-2.5 bg-rose-500/10 border-b border-rose-500/20 text-xs text-rose-700 dark:text-rose-300">
             {t("suspensionPlanChangeBlocked")}
+          </div>
+        )}
+
+        {customResizeBlocked && !isPolicyLocked && (
+          <div className="px-5 py-2.5 bg-amber-500/10 border-b border-amber-500/20 text-xs text-amber-800 dark:text-amber-300">
+            {t("vpsPlanChangeCustomResourcesDisabledHint")}
           </div>
         )}
 
@@ -376,7 +396,7 @@ export function VmPlanTab({ vm, onVmUpdated }: VmTabComponentProps) {
                             {" → "}
                             {change.to?.plan_name
                               ? `${change.to.plan_name} (v${change.to.version ?? "?"})`
-                              : "—"}
+                              : t("vpsPlanChangeCustomResourcesLabel")}
                           </div>
                         </td>
 

@@ -22,10 +22,12 @@ import {
   buildNetworkSummary,
   buildReinstallVmPayload,
   canConfigureCloudInit,
+  canUseCustomResources,
   filterOsImages,
   isAccessConfigValid,
   isCloudInitNotAllowedError,
   resolveDefaultAccessSelection,
+  shouldHidePlanSelection,
   shouldShowAdvancedSection,
   shouldShowNetworkSection,
 } from "../../../src/components/vms/create/createVmHelpers.ts";
@@ -634,6 +636,8 @@ describe("CreateVm Helpers, Visibility Rules, Summary Builders & Cloud-Init Gati
         "summaryPasswordGenerated",
         "summaryPasswordCustom",
         "summaryPasswordSshOnly",
+        "tenantCustomResources",
+        "tenantCustomResourcesDesc",
       ];
       const enDict = en as Record<string, string>;
       const bgDict = bg as Record<string, string>;
@@ -641,6 +645,37 @@ describe("CreateVm Helpers, Visibility Rules, Summary Builders & Cloud-Init Gati
         assert.ok(enDict[key]?.trim().length > 0, `Missing EN key: ${key}`);
         assert.ok(bgDict[key]?.trim().length > 0, `Missing BG key: ${key}`);
       }
+    });
+
+    it("gates custom resources by admin or allowTenantCustomResources and hides plans when none exist", () => {
+      assert.equal(canUseCustomResources(false, false), false);
+      assert.equal(canUseCustomResources(false, true), true);
+      assert.equal(canUseCustomResources(true, false), true);
+
+      assert.equal(shouldHidePlanSelection(false, null, 0, true), true);
+      assert.equal(shouldHidePlanSelection(false, null, 1, true), false);
+      assert.equal(shouldHidePlanSelection(false, null, 0, false), false);
+      assert.equal(shouldHidePlanSelection(true, null, 0, true), false);
+
+      const tenantCustomPayload = buildCreateVmPayload({
+        isAdmin: false,
+        allowTenantCustomResources: true,
+        useCustomResources: true,
+        name: "tenant-custom",
+        osImage: "ubuntu/24.04",
+        selectedPlanId: null,
+        selectedHostId: 5,
+        selectedStoragePoolId: 9,
+        instanceType: "container",
+        cpuCores: 2,
+        ramGb: 4,
+        diskGb: 25,
+      });
+      assert.equal(tenantCustomPayload.host_id, 5);
+      assert.equal("host_storage_pool_id" in tenantCustomPayload, false);
+      assert.ok("cpu_cores" in tenantCustomPayload);
+      assert.equal(tenantCustomPayload.cpu_cores, 2);
+      assert.equal(tenantCustomPayload.ram_mb, 4096);
     });
   });
 });

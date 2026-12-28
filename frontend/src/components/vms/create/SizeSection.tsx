@@ -20,6 +20,8 @@ import { planHasNetworkLimits } from "./createVmHelpers";
 
 export interface SizeSectionProps {
   isAdmin: boolean;
+  canCustomResources?: boolean;
+  hidePlanSelection?: boolean;
   useCustomResources: boolean;
   onSetUseCustomResources: (useCustom: boolean) => void;
   isCustomMode: boolean;
@@ -61,6 +63,8 @@ export interface SizeSectionProps {
  */
 export function SizeSection({
   isAdmin,
+  canCustomResources,
+  hidePlanSelection = false,
   useCustomResources,
   onSetUseCustomResources,
   isCustomMode,
@@ -96,8 +100,8 @@ export function SizeSection({
 
   return (
     <div className="space-y-4">
-      {/* Admin-only Custom Resources Toggle */}
-      {isAdmin && (
+      {/* Plan vs Custom Resources Toggle (shown when custom is permitted and plans exist) */}
+      {(canCustomResources ?? isAdmin) && !hidePlanSelection && (
         <div
           data-testid="create-vm-mode-toggle"
           className="flex items-center justify-between gap-3 p-1.5 bg-gray-100 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-2xl"

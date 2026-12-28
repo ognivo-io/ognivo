@@ -709,6 +709,7 @@ export interface SystemSettings {
   allow_virtual_machines: boolean;
   allow_containers: boolean;
   allow_tenant_cloud_init?: boolean;
+  allow_tenant_custom_resources?: boolean;
   frontend_url?: string;
   smtp?: SmtpSettings;
   metrics_enabled?: boolean;
@@ -1148,6 +1149,11 @@ export interface VpsPlanChangePreview {
 export interface PlanChangePayload {
   vps_plan_id?: number | null;
   vps_plan_version_id?: number | null;
+  custom_resources?: {
+    cpu_cores: number;
+    ram_mb: number;
+    disk_gb: number;
+  } | null;
 }
 
 export interface VpsPlanChangeVersionSummary {

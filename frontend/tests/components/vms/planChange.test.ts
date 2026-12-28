@@ -225,22 +225,44 @@ interface ChangePlanModalModule {
 }
 
 function loadChangePlanModalModule(): ChangePlanModalModule {
-  return transpileAndLoad("../../../src/components/vms/ChangePlanModal.tsx", (specifier) => {
-    if (specifier === "react") return React;
-    if (specifier === "lucide-react") return lucideReact;
-    if (specifier === "@/lib/api") return { ApiError, vmsApi };
-    if (specifier === "@/lib/i18n/I18nContext") return i18nEnStub;
-    if (specifier === "@/lib/toast/ToastContext") return toastStub;
-    if (specifier === "@/lib/hooks/useModalEscape") return { useModalEscape: () => {} };
-    if (specifier === "@/lib/registry/slotRegistry") return { getSlotComponents };
-    if (specifier === "@/components/plans/VpsPlanCard") {
-      return {
-        formatPlanRam: formatPlanRamStub,
-        formatNetworkLimit: formatNetworkLimitStub,
-      };
-    }
-    throw new Error(`Unexpected import in ChangePlanModal.tsx: ${specifier}`);
-  }) as unknown as ChangePlanModalModule;
+  const cache = new Map<string, Record<string, unknown>>();
+
+  const loadRelative = (relativePath: string): Record<string, unknown> => {
+    const cached = cache.get(relativePath);
+    if (cached) return cached;
+
+    const loaded = transpileAndLoad(relativePath, (specifier) => {
+      if (specifier === "react") return React;
+      if (specifier === "lucide-react") return lucideReact;
+      if (specifier === "@/lib/api") return { ApiError, vmsApi };
+      if (specifier === "@/lib/i18n/I18nContext") return i18nEnStub;
+      if (specifier === "@/lib/toast/ToastContext") return toastStub;
+      if (specifier === "@/lib/hooks/useModalEscape") return { useModalEscape: () => {} };
+      if (specifier === "@/lib/registry/slotRegistry") return { getSlotComponents };
+      if (specifier === "@/components/plans/VpsPlanCard") {
+        return {
+          formatPlanRam: formatPlanRamStub,
+          formatNetworkLimit: formatNetworkLimitStub,
+        };
+      }
+      if (specifier.startsWith("./")) {
+        const baseDir = relativePath.slice(0, relativePath.lastIndexOf("/") + 1);
+        const normalized = specifier.replace(/^\.\//, "");
+        const target = normalized.endsWith(".ts") || normalized.endsWith(".tsx")
+          ? `${baseDir}${normalized}`
+          : fs.existsSync(fileURLToPath(new URL(`${baseDir}${normalized}.tsx`, import.meta.url)))
+            ? `${baseDir}${normalized}.tsx`
+            : `${baseDir}${normalized}.ts`;
+        return loadRelative(target);
+      }
+      throw new Error(`Unexpected import in ${relativePath}: ${specifier}`);
+    });
+
+    cache.set(relativePath, loaded);
+    return loaded;
+  };
+
+  return loadRelative("../../../src/components/vms/ChangePlanModal.tsx") as unknown as ChangePlanModalModule;
 }
 
 const changePlanModalMod = loadChangePlanModalModule();
@@ -254,11 +276,18 @@ interface VmPlanTabModule {
   }>;
 }
 
-function loadVmPlanTabModule(): VmPlanTabModule {
+function loadVmPlanTabModule(allowTenantCustomResources = false): VmPlanTabModule {
   return transpileAndLoad("../../../src/components/vms/VmPlanTab.tsx", (specifier) => {
     if (specifier === "react") return React;
     if (specifier === "lucide-react") return lucideReact;
     if (specifier === "@/lib/api") return { vmsApi };
+    if (specifier === "@/lib/auth/AuthContext") {
+      return {
+        useAuth: () => ({
+          allowTenantCustomResources,
+        }),
+      };
+    }
     if (specifier === "@/lib/api/client") {
       return {
         extractPaginationMeta: () => ({
@@ -960,7 +989,7 @@ describe("VPS Plan Change Frontend Tests", () => {
 
       assert.match(html, /No plan assigned/);
       assert.match(html, /Not applicable/);
-      assert.match(html, /Change Plan/);
+      assert.match(html, /Change Resources/);
     });
 
     it("computes field-by-field version diffs and sorts versions newest-first with draft first", () => {
@@ -1167,6 +1196,56 @@ describe("VPS Plan Change Frontend Tests", () => {
       const source = fs.readFileSync(builtinsPath, "utf8");
       assert.match(source, /id:\s*"plan"/);
       assert.match(source, /VmPlanTab/);
+    });
+
+    it("renders custom-resource resize UI for custom VMs and disables button when tenant custom resources are off", () => {
+      const customVm: VirtualMachine = {
+        id: 77,
+        name: "custom-vm-01",
+        status: "running",
+        instance_type: "container",
+        cpu_cores: 2,
+        ram_mb: 2048,
+        disk_gb: 20,
+        vps_plan: null,
+        network_limits: null,
+        host: { id: 1, name: "node-1" },
+        ip_addresses: [],
+      } as unknown as VirtualMachine;
+
+      const { ChangePlanModal } = changePlanModalMod;
+      const modalHtml = renderToStaticMarkup(
+        React.createElement(ChangePlanModal, {
+          isOpen: true,
+          onClose: () => {},
+          vm: customVm,
+        })
+      );
+      assert.match(modalHtml, /data-testid="custom-resources-select-step"/);
+      assert.match(modalHtml, /Change Instance Resources/);
+
+      const { VmPlanTab: LockedTenantPlanTab } = loadVmPlanTabModule(false);
+      const lockedTabHtml = renderToStaticMarkup(
+        React.createElement(LockedTenantPlanTab, {
+          vm: customVm,
+          user: null,
+          isAdmin: false,
+        })
+      );
+      assert.match(lockedTabHtml, /Change Resources/);
+      assert.match(lockedTabHtml, /disabled=""/);
+      assert.match(lockedTabHtml, /Custom resource resizing is currently disabled/);
+
+      const { VmPlanTab: AllowedTenantPlanTab } = loadVmPlanTabModule(true);
+      const allowedTabHtml = renderToStaticMarkup(
+        React.createElement(AllowedTenantPlanTab, {
+          vm: customVm,
+          user: null,
+          isAdmin: false,
+        })
+      );
+      assert.match(allowedTabHtml, /Change Resources/);
+      assert.equal(allowedTabHtml.includes("Custom resource resizing is currently disabled"), false);
     });
   });
 });

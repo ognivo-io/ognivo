@@ -18,6 +18,7 @@ import { ApiError } from "../../../src/lib/api/client.ts";
 import { vmsApi, type CreateVmPayload } from "../../../src/lib/api/vms.ts";
 import type { HostNode, IpPool, SshKeyItem, VpsPlanCatalogItem } from "../../../src/lib/api/types.ts";
 import type { AccessSectionProps } from "../../../src/components/vms/create/AccessSection.tsx";
+import type { SizeSectionProps } from "../../../src/components/vms/create/SizeSection.tsx";
 
 interface CreateVmModalModule {
   CreateVmModal: React.ComponentType<{
@@ -29,6 +30,7 @@ interface CreateVmModalModule {
       allow_virtual_machines?: boolean;
       allow_containers?: boolean;
       allow_tenant_cloud_init?: boolean;
+      allow_tenant_custom_resources?: boolean;
     } | null;
     onSuccess: () => void;
   }>;
@@ -56,6 +58,7 @@ interface CreateVmModalModule {
     cloudInitUserData?: string;
   }) => CreateVmPayload;
   AccessSection: React.ComponentType<AccessSectionProps>;
+  SizeSection: React.ComponentType<SizeSectionProps>;
 }
 
 function loadCreateVmModalModule(options: {
@@ -205,16 +208,23 @@ function loadCreateVmModalModule(options: {
     return moduleObj.exports;
   };
 
-  const modalExports = loadModule(modalPath) as Omit<CreateVmModalModule, "AccessSection">;
+  const modalExports = loadModule(modalPath) as Omit<CreateVmModalModule, "AccessSection" | "SizeSection">;
   const accessSectionPath = fileURLToPath(
     new URL("../../../src/components/vms/create/AccessSection.tsx", import.meta.url)
   );
   const accessExports = loadModule(accessSectionPath) as {
     AccessSection: React.ComponentType<AccessSectionProps>;
   };
+  const sizeSectionPath = fileURLToPath(
+    new URL("../../../src/components/vms/create/SizeSection.tsx", import.meta.url)
+  );
+  const sizeExports = loadModule(sizeSectionPath) as {
+    SizeSection: React.ComponentType<SizeSectionProps>;
+  };
   return {
     ...modalExports,
     AccessSection: accessExports.AccessSection,
+    SizeSection: sizeExports.SizeSection,
   };
 }
 
@@ -752,6 +762,89 @@ describe("CreateVmModal & Plan-based Provisioning Tests", () => {
           /disabled=""[^>]*data-testid="create-vm-access-method-ssh"/.test(absentHtml)
       );
       assert.ok(absentHtml.includes(en.accessSetCustomPasswordToggle));
+    });
+  });
+
+  describe("8. Tenant custom resources and no-plans visibility", () => {
+    it("shows Plan / Custom toggle for tenants when allow_tenant_custom_resources is true", () => {
+      const { CreateVmModal: TenantCustomModal } = loadCreateVmModalModule({
+        isAdmin: false,
+        allowTenantCloudInit: false,
+      });
+
+      const html = renderToStaticMarkup(
+        React.createElement(TenantCustomModal, {
+          isOpen: true,
+          onClose: () => {},
+          quotaData: null,
+          systemSettings: { allow_tenant_custom_resources: true },
+          onSuccess: () => {},
+        })
+      );
+
+      assert.ok(html.includes('data-testid="create-vm-mode-toggle"'));
+    });
+
+    it("hides Plan / Custom toggle in SizeSection when hidePlanSelection is true and forces custom inputs", () => {
+      const { SizeSection } = modalHelpers;
+
+      const html = renderToStaticMarkup(
+        React.createElement(SizeSection, {
+          isAdmin: false,
+          canCustomResources: true,
+          hidePlanSelection: true,
+          useCustomResources: true,
+          onSetUseCustomResources: () => {},
+          isCustomMode: true,
+          isSelectedHostManualOnly: false,
+          plansLoading: false,
+          plansError: null,
+          onRetryPlans: () => {},
+          visiblePlans: [],
+          eligiblePlans: [],
+          effectiveSelectedPlanId: null,
+          onSelectPlan: () => {},
+          bothEnabled: true,
+          instanceType: "virtual-machine",
+          onSelectInstanceType: () => {},
+          cpuCores: 2,
+          onCpuCoresChange: () => {},
+          ramGb: 4,
+          onRamGbChange: () => {},
+          diskGb: 20,
+          onDiskGbChange: () => {},
+          effectiveMaxCpu: 16,
+          effectiveMaxRamGb: 32,
+          effectiveMaxDiskGb: 500,
+          nodeMaxCpu: null,
+          nodeMaxRamGb: null,
+          nodeMaxDiskGb: null,
+        })
+      );
+
+      assert.equal(html.includes('data-testid="create-vm-mode-toggle"'), false);
+      assert.equal(html.includes(en.vpsPlansEmptyTitle), false);
+      assert.ok(html.includes(en.vpsPlanCpuLabel));
+    });
+
+    it("shows empty plans notice when no plans exist and tenant custom resources is disabled", () => {
+      const { CreateVmModal: TenantLockedModal } = loadCreateVmModalModule({
+        isAdmin: false,
+        allowTenantCloudInit: false,
+      });
+
+      const html = renderToStaticMarkup(
+        React.createElement(TenantLockedModal, {
+          isOpen: true,
+          onClose: () => {},
+          quotaData: null,
+          systemSettings: { allow_tenant_custom_resources: false },
+          onSuccess: () => {},
+        })
+      );
+
+      assert.equal(html.includes('data-testid="create-vm-mode-toggle"'), false);
+      assert.ok(html.includes(en.vpsPlansEmptyTitle));
     });
   });
 });
