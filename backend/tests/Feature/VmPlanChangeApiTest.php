@@ -21,7 +21,6 @@ use App\Models\VpsPlanChange;
 use App\Models\VpsPlanVersion;
 use App\Services\Hypervisor\Drivers\FakeHypervisorDriver;
 use App\Services\Hypervisor\HypervisorManager;
-use App\Services\Vps\VpsPlanChangeService;
 use App\States\Host\Ok as HostOk;
 use App\States\Host\Unreachable as HostUnreachable;
 use App\States\User\Suspended as UserSuspended;
@@ -502,11 +501,11 @@ it('maps blocking reasons to 422, active conflict to 409, and unreachable host t
         ->assertJsonPath('code', 'ANOTHER_CHANGE_IN_PROGRESS');
 });
 
-it('supports legacy VMs with from_version_id = NULL and assigns target version on completion', function (): void {
+it('blocks custom-resource VMs (vps_plan_version_id = NULL) from switching to a plan', function (): void {
     Queue::fake();
     $fx = setupPlanChangeApiFixture();
 
-    $legacyVm = VirtualMachine::factory()->create([
+    $customVm = VirtualMachine::factory()->create([
         'user_id' => $fx['customerA']->id,
         'host_id' => $fx['host']->id,
         'vps_plan_version_id' => null,
@@ -521,45 +520,33 @@ it('supports legacy VMs with from_version_id = NULL and assigns target version o
 
     IpAllocation::factory()->create([
         'pool_id' => $fx['pool']->id,
-        'virtual_machine_id' => $legacyVm->id,
+        'virtual_machine_id' => $customVm->id,
         'user_id' => $fx['customerA']->id,
         'status' => IpAllocationStatus::Allocated,
     ]);
 
+    $this->actingAs($fx['customerA'])
+        ->getJson("/api/v1/vms/{$customVm->id}/plan-change/targets")
+        ->assertOk()
+        ->assertExactJson(['data' => []]);
+
     $preview = $this->actingAs($fx['customerA'])
-        ->postJson("/api/v1/vms/{$legacyVm->id}/plan-change/preview", [
+        ->postJson("/api/v1/vms/{$customVm->id}/plan-change/preview", [
             'vps_plan_id' => $fx['proPlan']->id,
         ])
         ->assertOk();
 
-    $preview->assertJsonPath('data.can_submit', true)
-        ->assertJsonPath('data.from.vps_plan_id', null)
-        ->assertJsonPath('data.from.vps_plan_version_id', null)
-        ->assertJsonPath('data.from.cpu_cores', 2)
-        ->assertJsonPath('data.to.vps_plan_version_id', $fx['proV1']->id);
+    $preview->assertJsonPath('data.can_submit', false)
+        ->assertJsonPath('data.blocking_reasons.0.code', 'CUSTOM_TO_PLAN_NOT_ALLOWED');
 
-    $store = $this->actingAs($fx['customerA'])
-        ->postJson("/api/v1/vms/{$legacyVm->id}/plan-change", [
+    $this->actingAs($fx['customerA'])
+        ->postJson("/api/v1/vms/{$customVm->id}/plan-change", [
             'vps_plan_id' => $fx['proPlan']->id,
         ])
-        ->assertStatus(202);
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'CUSTOM_TO_PLAN_NOT_ALLOWED');
 
-    $store->assertJsonPath('data.from_version_id', null)
-        ->assertJsonPath('data.from', null)
-        ->assertJsonPath('data.to_version_id', $fx['proV1']->id)
-        ->assertJsonPath('data.old_resources.cpu_cores', 2)
-        ->assertJsonPath('data.new_resources.cpu_cores', 4);
-
-    /** @var VpsPlanChange $planChange */
-    $planChange = VpsPlanChange::query()->where('public_id', $store->json('data.public_id'))->firstOrFail();
-    expect($planChange->from_version_id)->toBeNull();
-
-    $service = app(VpsPlanChangeService::class);
-    $started = $service->startApplying($planChange);
-    expect($started)->not->toBeNull();
-    $service->commitCompleted($started);
-
-    expect($legacyVm->fresh()?->vps_plan_version_id)->toBe($fx['proV1']->id);
+    expect($customVm->fresh()?->vps_plan_version_id)->toBeNull();
 });
 
 it('lists paginated history, shows a single sanitized plan change, and cancels pending changes', function (): void {

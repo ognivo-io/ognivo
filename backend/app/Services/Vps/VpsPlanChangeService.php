@@ -12,6 +12,7 @@ use App\Contracts\Data\VpsAuthorizationInitiator;
 use App\Contracts\Data\VpsPlanChangeAuthorizationRequest;
 use App\Contracts\Data\VpsPlanChangeAuthorizationResult;
 use App\Contracts\VpsPlanChangeAuthorizerInterface;
+use App\DTO\Vps\PlanChangeTargetDTO;
 use App\Enums\Vps\VpsAuthorizationStatus;
 use App\Events\Instance\InstanceResized;
 use App\Events\Vps\VpsPlanChangeCancelled;
@@ -79,13 +80,17 @@ final class VpsPlanChangeService
      */
     public function request(
         VirtualMachine $vm,
-        VpsPlanVersion $targetVersion,
+        VpsPlanVersion|PlanChangeTargetDTO $target,
         User $actor,
         bool $isAdmin = false,
     ): VpsPlanChange {
-        $preValidation = $this->validator->validate($vm, $targetVersion, $isAdmin);
+        $resolvedTarget = $target instanceof PlanChangeTargetDTO
+            ? $target
+            : PlanChangeTargetDTO::fromVersion($target);
+
+        $preValidation = $this->validator->validate($vm, $resolvedTarget, $isAdmin);
         if (! $preValidation['can_submit']) {
-            $this->denyRequest($vm, $targetVersion, $actor, $preValidation['blocking_reasons']);
+            $this->denyRequest($vm, $resolvedTarget->version, $actor, $preValidation['blocking_reasons']);
         }
 
         $publicId = strtolower((string) Str::ulid());
@@ -94,9 +99,9 @@ final class VpsPlanChangeService
             userId: (int) $vm->user_id,
             virtualMachineId: (int) $vm->id,
             fromVersionId: $vm->vps_plan_version_id,
-            toVersionId: (int) $targetVersion->id,
+            toVersionId: $resolvedTarget->version?->id,
             oldResources: $this->vmResourceSnapshot($vm),
-            newResources: $this->versionResourceSnapshot($targetVersion),
+            newResources: $resolvedTarget->toResourceSnapshot(),
             initiator: new VpsAuthorizationInitiator(
                 id: (int) $actor->id,
                 isAdmin: $isAdmin,
@@ -110,7 +115,7 @@ final class VpsPlanChangeService
                 ? trim($authResult->safeMessage)
                 : 'Plan change request was denied by the authorization provider.';
 
-            $this->denyRequest($vm, $targetVersion, $actor, [[
+            $this->denyRequest($vm, $resolvedTarget->version, $actor, [[
                 'code' => 'EXTENSION_AUTHORIZATION_DENIED',
                 'message' => $message,
                 'kind' => 'authorization',
@@ -123,8 +128,8 @@ final class VpsPlanChangeService
 
         try {
             /** @var VpsPlanChange $change */
-            $change = $lock->block(5, function () use ($vm, $targetVersion, $actor, $isAdmin, $publicId, $authResult, $isPendingAuthorization): VpsPlanChange {
-                return DB::transaction(function () use ($vm, $targetVersion, $actor, $isAdmin, $publicId, $authResult, $isPendingAuthorization): VpsPlanChange {
+            $change = $lock->block(5, function () use ($vm, $resolvedTarget, $actor, $isAdmin, $publicId, $authResult, $isPendingAuthorization): VpsPlanChange {
+                return DB::transaction(function () use ($vm, $resolvedTarget, $actor, $isAdmin, $publicId, $authResult, $isPendingAuthorization): VpsPlanChange {
                     $quota = UserQuota::firstOrCreate(
                         ['user_id' => $vm->user_id],
                         SystemSetting::getDefaultQuota(),
@@ -142,25 +147,29 @@ final class VpsPlanChangeService
                         ->lockForUpdate()
                         ->firstOrFail();
 
-                    /** @var VpsPlanVersion $lockedVersion */
-                    $lockedVersion = VpsPlanVersion::query()
-                        ->with('vpsPlan')
-                        ->where('id', $targetVersion->id)
-                        ->firstOrFail();
+                    $lockedTarget = $resolvedTarget;
+                    if ($resolvedTarget->version !== null) {
+                        /** @var VpsPlanVersion $lockedVersion */
+                        $lockedVersion = VpsPlanVersion::query()
+                            ->with('vpsPlan')
+                            ->where('id', $resolvedTarget->version->id)
+                            ->firstOrFail();
+                        $lockedTarget = PlanChangeTargetDTO::fromVersion($lockedVersion);
+                    }
 
                     $validation = $this->validator->validate(
                         vm: $lockedVm,
-                        targetVersion: $lockedVersion,
+                        target: $lockedTarget,
                         isAdmin: $isAdmin,
                         skipDriverAssessment: true,
                         useLocks: true,
                     );
                     if (! $validation['can_submit']) {
-                        $this->denyRequest($lockedVm, $lockedVersion, $actor, $validation['blocking_reasons']);
+                        $this->denyRequest($lockedVm, $lockedTarget->version, $actor, $validation['blocking_reasons']);
                     }
 
                     $oldResources = $this->vmResourceSnapshot($lockedVm);
-                    $newResources = $this->versionResourceSnapshot($lockedVersion);
+                    $newResources = $lockedTarget->toResourceSnapshot();
 
                     /** @var VpsPlanChange $created */
                     $created = VpsPlanChange::query()->create([
@@ -169,7 +178,7 @@ final class VpsPlanChangeService
                         'user_id' => $lockedVm->user_id,
                         'initiated_by' => $actor->id,
                         'from_version_id' => $lockedVm->vps_plan_version_id,
-                        'to_version_id' => $lockedVersion->id,
+                        'to_version_id' => $lockedTarget->version?->id,
                         'old_resources' => $oldResources,
                         'new_resources' => $newResources,
                         'status' => $isPendingAuthorization ? AwaitingAuthorization::class : Pending::class,
@@ -803,7 +812,7 @@ final class VpsPlanChangeService
      */
     private function denyRequest(
         VirtualMachine $vm,
-        VpsPlanVersion $targetVersion,
+        ?VpsPlanVersion $targetVersion,
         User $actor,
         array $blockingReasons,
     ): never {
@@ -820,7 +829,7 @@ final class VpsPlanChangeService
             visibility: 'tenant',
             context: [
                 'virtual_machine_id' => $vm->id,
-                'target_version_id' => $targetVersion->id,
+                'target_version_id' => $targetVersion?->id,
                 'blocking_reasons' => $blockingReasons,
             ],
             actorType: 'user',
@@ -907,26 +916,6 @@ final class VpsPlanChangeService
             'disk_gb' => (int) $vm->disk_gb,
             'net_download_mbps' => $vm->net_download_mbps !== null ? (int) $vm->net_download_mbps : null,
             'net_upload_mbps' => $vm->net_upload_mbps !== null ? (int) $vm->net_upload_mbps : null,
-        ];
-    }
-
-    /**
-     * @return array{
-     *     cpu_cores: int,
-     *     ram_mb: int,
-     *     disk_gb: int,
-     *     net_download_mbps: int|null,
-     *     net_upload_mbps: int|null,
-     * }
-     */
-    private function versionResourceSnapshot(VpsPlanVersion $version): array
-    {
-        return [
-            'cpu_cores' => (int) $version->cpu_cores,
-            'ram_mb' => (int) $version->ram_mb,
-            'disk_gb' => (int) $version->disk_gb,
-            'net_download_mbps' => $version->net_download_mbps !== null ? (int) $version->net_download_mbps : null,
-            'net_upload_mbps' => $version->net_upload_mbps !== null ? (int) $version->net_upload_mbps : null,
         ];
     }
 

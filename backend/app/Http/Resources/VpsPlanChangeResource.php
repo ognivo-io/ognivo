@@ -36,10 +36,13 @@ final class VpsPlanChangeResource extends JsonResource
                 : $change->fromVersion()->with('vpsPlan')->first();
         }
 
-        /** @var VpsPlanVersion|null $toVersion */
-        $toVersion = $change->relationLoaded('toVersion')
-            ? $change->toVersion
-            : $change->toVersion()->with('vpsPlan')->first();
+        $toVersion = null;
+        if ($change->to_version_id !== null) {
+            /** @var VpsPlanVersion|null $toVersion */
+            $toVersion = $change->relationLoaded('toVersion')
+                ? $change->toVersion
+                : $change->toVersion()->with('vpsPlan')->first();
+        }
 
         return [
             'public_id' => $change->public_id,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\DTO\Vps\PlanChangeTargetDTO;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlan;
 use App\Models\VpsPlanVersion;
@@ -28,9 +29,15 @@ final class VpsPlanChangePreviewResource extends JsonResource
     {
         $vm = $this->resource;
 
+        /** @var mixed $rawTarget */
+        $rawTarget = $vm->getAttribute('plan_change_target');
+        $target = $rawTarget instanceof PlanChangeTargetDTO ? $rawTarget : null;
+
         /** @var mixed $rawTargetVersion */
         $rawTargetVersion = $vm->getAttribute('plan_change_target_version');
-        $targetVersion = $rawTargetVersion instanceof VpsPlanVersion ? $rawTargetVersion : null;
+        $targetVersion = $target !== null
+            ? $target->version
+            : ($rawTargetVersion instanceof VpsPlanVersion ? $rawTargetVersion : null);
 
         /** @var mixed $rawValidation */
         $rawValidation = $vm->getAttribute('plan_change_validation');
@@ -83,7 +90,19 @@ final class VpsPlanChangePreviewResource extends JsonResource
                 'net_download_mbps' => $vm->net_download_mbps,
                 'net_upload_mbps' => $vm->net_upload_mbps,
             ],
-            'to' => $targetVersion !== null ? [
+            'to' => $target !== null ? [
+                'vps_plan_id' => $targetVersion?->vps_plan_id,
+                'vps_plan_version_id' => $targetVersion?->id,
+                'plan_name' => $targetPlan?->name,
+                'plan_slug' => $targetPlan?->slug,
+                'version' => $targetVersion?->version,
+                'cpu_cores' => $target->cpuCores,
+                'ram_mb' => $target->ramMb,
+                'disk_gb' => $target->diskGb,
+                'instance_type' => $target->instanceType->value,
+                'net_download_mbps' => $target->netDownloadMbps,
+                'net_upload_mbps' => $target->netUploadMbps,
+            ] : ($targetVersion !== null ? [
                 'vps_plan_id' => $targetVersion->vps_plan_id,
                 'vps_plan_version_id' => $targetVersion->id,
                 'plan_name' => $targetPlan?->name,
@@ -95,7 +114,7 @@ final class VpsPlanChangePreviewResource extends JsonResource
                 'instance_type' => $targetVersion->instance_type->value,
                 'net_download_mbps' => $targetVersion->net_download_mbps,
                 'net_upload_mbps' => $targetVersion->net_upload_mbps,
-            ] : null,
+            ] : null),
             'changes' => $validation['changes'] ?? [],
             'warnings' => $validation['warnings'] ?? [],
             'blocking_reasons' => $validation['blocking_reasons'] ?? [],

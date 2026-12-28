@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\DTO\Vps\PlanChangeTargetDTO;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Vps\PlanChangePreviewRequest;
 use App\Http\Requests\Vps\PlanChangeStoreRequest;
@@ -56,6 +57,10 @@ final class VmPlanChangeController extends Controller
         $user = $this->authorizeVmAccess($request, $vm, 'changePlan', requireRequestGate: true);
         $isAdmin = $user->hasRole('admin');
 
+        if ($vm->vps_plan_version_id === null) {
+            return VpsPlanChangeTargetResource::collection(collect());
+        }
+
         $vm->loadMissing(['host', 'primaryAllocation.pool', 'ipv4Allocation.pool', 'ipv6Allocation.pool', 'vpsPlanVersion.vpsPlan']);
 
         $plans = $this->catalogService->listPublishedPlans();
@@ -85,10 +90,13 @@ final class VmPlanChangeController extends Controller
         $isAdmin = $user->hasRole('admin');
 
         $vm->loadMissing(['host', 'primaryAllocation.pool', 'ipv4Allocation.pool', 'ipv6Allocation.pool', 'vpsPlanVersion.vpsPlan']);
-        $targetVersion = $this->resolveTargetVersion($request, $isAdmin);
-        $validation = $this->validator->validate($vm, $targetVersion, $isAdmin);
+        $target = $this->resolvePlanChangeTarget($request, $vm, $isAdmin);
+        $validation = $this->validator->validate($vm, $target, $isAdmin);
 
-        $vm->setAttribute('plan_change_target_version', $targetVersion);
+        $vm->setAttribute('plan_change_target', $target);
+        if ($target->version !== null) {
+            $vm->setAttribute('plan_change_target_version', $target->version);
+        }
         $vm->setAttribute('plan_change_validation', $validation);
 
         return new VpsPlanChangePreviewResource($vm);
@@ -105,10 +113,10 @@ final class VmPlanChangeController extends Controller
         $isAdmin = $user->hasRole('admin');
 
         $vm->loadMissing(['host', 'primaryAllocation.pool', 'ipv4Allocation.pool', 'ipv6Allocation.pool', 'vpsPlanVersion.vpsPlan']);
-        $targetVersion = $this->resolveTargetVersion($request, $isAdmin);
+        $target = $this->resolvePlanChangeTarget($request, $vm, $isAdmin);
 
         try {
-            $planChange = $this->planChangeService->request($vm, $targetVersion, $user, $isAdmin);
+            $planChange = $this->planChangeService->request($vm, $target, $user, $isAdmin);
         } catch (ValidationException $e) {
             $response = $e->response;
             if ($response instanceof JsonResponse) {
@@ -229,6 +237,25 @@ final class VmPlanChangeController extends Controller
         }
 
         return $user;
+    }
+
+    private function resolvePlanChangeTarget(Request $request, VirtualMachine $vm, bool $isAdmin): PlanChangeTargetDTO
+    {
+        if ($request->has('custom_resources')) {
+            /** @var array{cpu_cores: int|string, ram_mb: int|string, disk_gb: int|string} $custom */
+            $custom = $request->input('custom_resources');
+
+            return PlanChangeTargetDTO::fromCustom(
+                cpuCores: (int) $custom['cpu_cores'],
+                ramMb: (int) $custom['ram_mb'],
+                diskGb: (int) $custom['disk_gb'],
+                instanceType: $vm->instance_type,
+                netDownloadMbps: $vm->net_download_mbps,
+                netUploadMbps: $vm->net_upload_mbps,
+            );
+        }
+
+        return PlanChangeTargetDTO::fromVersion($this->resolveTargetVersion($request, $isAdmin));
     }
 
     /**

@@ -495,9 +495,8 @@ it('inspects hypervisor spec after Failed or Unknown apply outcome and routes to
         ->and($drift?->resolved_at)->toBeNull();
 });
 
-it('commits vps_plan_version_id without applyResourceUpdate for from_version_id = null assignment when resources match', function (): void {
+it('rejects switching a custom VM (from_version_id = null) to a plan version', function (): void {
     Queue::fake();
-    Event::fake([VpsPlanChangeCompleted::class, InstanceResized::class]);
 
     $env = setupPlanChangeEnvironment(
         vmOverrides: [
@@ -511,19 +510,17 @@ it('commits vps_plan_version_id without applyResourceUpdate for from_version_id 
     );
 
     $service = app(VpsPlanChangeService::class);
-    $manager = app(HypervisorManager::class);
 
-    $change = $service->request($env['vm'], $env['toVersion'], $env['user']);
-    expect($change->from_version_id)->toBeNull();
-
-    (new ApplyVpsPlanChangeJob($change->id, $env['vm']->id))->handle($service, $manager);
-
-    expect($change->fresh()?->status)->toBeInstanceOf(Completed::class)
-        ->and($env['vm']->fresh()?->vps_plan_version_id)->toBe($env['toVersion']->id)
-        ->and($env['driver']->appliedResourceUpdates)->toBeEmpty();
-
-    Event::assertDispatched(VpsPlanChangeCompleted::class);
-    Event::assertDispatched(InstanceResized::class, fn (InstanceResized $e): bool => $e->fromPlanVersionId === null && $e->toPlanVersionId === $env['toVersion']->id);
+    try {
+        $service->request($env['vm'], $env['toVersion'], $env['user']);
+        $this->fail('Expected ValidationException for custom-to-plan request.');
+    } catch (ValidationException $e) {
+        $this->assertNotNull($e->response);
+        $this->assertSame(422, $e->response->getStatusCode());
+        /** @var array<string, mixed> $payload */
+        $payload = $e->response->getData(true);
+        $this->assertSame('CUSTOM_TO_PLAN_NOT_ALLOWED', $payload['code'] ?? null);
+    }
 });
 
 it('exits ApplyVpsPlanChangeJob as a no-op when change is already in an unexpected state', function (): void {

@@ -24,7 +24,7 @@ use Spatie\ModelStates\HasStates;
  * @property int $user_id
  * @property int|null $initiated_by
  * @property int|null $from_version_id
- * @property int $to_version_id
+ * @property int|null $to_version_id
  * @property array<string, mixed> $old_resources
  * @property array<string, mixed> $new_resources
  * @property VpsPlanChangeState $status

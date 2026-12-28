@@ -7,6 +7,7 @@ namespace App\Http\Requests\Vps;
 use App\Models\User;
 use App\Models\VirtualMachine;
 use App\Models\VpsPlanVersion;
+use App\Support\Vps\ResourceBounds;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\ValidationException;
@@ -74,17 +75,24 @@ final class PlanChangePreviewRequest extends FormRequest
      */
     public static function sharedRules(bool $isAdmin): array
     {
+        $customRules = [
+            'custom_resources' => ['nullable', 'array'],
+            'custom_resources.cpu_cores' => ['required_with:custom_resources', 'integer', 'min:'.ResourceBounds::CPU_MIN, 'max:'.ResourceBounds::CPU_MAX],
+            'custom_resources.ram_mb' => ['required_with:custom_resources', 'integer', 'min:'.ResourceBounds::RAM_MB_MIN, 'max:'.ResourceBounds::RAM_MB_MAX],
+            'custom_resources.disk_gb' => ['required_with:custom_resources', 'integer', 'min:'.ResourceBounds::DISK_GB_MIN, 'max:'.ResourceBounds::DISK_GB_MAX],
+        ];
+
         if ($isAdmin) {
-            return [
-                'vps_plan_id' => ['required_without:vps_plan_version_id', 'nullable', 'integer', 'exists:vps_plans,id'],
-                'vps_plan_version_id' => ['required_without:vps_plan_id', 'nullable', 'integer', 'exists:vps_plan_versions,id'],
-            ];
+            return array_merge([
+                'vps_plan_id' => ['nullable', 'integer', 'exists:vps_plans,id'],
+                'vps_plan_version_id' => ['nullable', 'integer', 'exists:vps_plan_versions,id'],
+            ], $customRules);
         }
 
-        return [
-            'vps_plan_id' => ['required', 'integer', 'exists:vps_plans,id'],
+        return array_merge([
+            'vps_plan_id' => ['nullable', 'integer', 'exists:vps_plans,id'],
             'vps_plan_version_id' => ['nullable', 'integer'],
-        ];
+        ], $customRules);
     }
 
     /**
@@ -97,6 +105,47 @@ final class PlanChangePreviewRequest extends FormRequest
             $user = $request->user();
             if ($user === null) {
                 return;
+            }
+
+            $vm = $request->route('vm');
+            if ($vm instanceof VirtualMachine) {
+                $isCustomVm = $vm->vps_plan_version_id === null;
+                $hasCustomPayload = $request->exists('custom_resources');
+                $hasPlanPayload = $request->filled('vps_plan_id') || $request->filled('vps_plan_version_id');
+
+                if (! $isCustomVm && $hasCustomPayload) {
+                    $errors = [
+                        'custom_resources' => ['Plan-based instances cannot be switched to custom resources.'],
+                    ];
+
+                    $exception = ValidationException::withMessages($errors);
+                    $exception->response = response()->json([
+                        'message' => 'Plan-based instances cannot be switched to custom resources.',
+                        'code' => 'PLAN_MODE_MISMATCH',
+                        'errors' => $errors,
+                    ], 422);
+
+                    throw $exception;
+                }
+
+                if ($isCustomVm && $hasCustomPayload && $hasPlanPayload) {
+                    $errors = [
+                        'vps_plan_id' => ['Cannot specify both a VPS plan and custom resources.'],
+                    ];
+
+                    $exception = ValidationException::withMessages($errors);
+                    $exception->response = response()->json([
+                        'message' => 'Cannot specify both a VPS plan and custom resources.',
+                        'code' => 'PLAN_MODE_MISMATCH',
+                        'errors' => $errors,
+                    ], 422);
+
+                    throw $exception;
+                }
+            }
+
+            if (! $request->filled('vps_plan_id') && ! $request->filled('vps_plan_version_id') && ! $request->has('custom_resources')) {
+                $validator->errors()->add('vps_plan_id', 'Either a target VPS plan or custom_resources must be provided.');
             }
 
             $isAdmin = $user->hasRole('admin');
