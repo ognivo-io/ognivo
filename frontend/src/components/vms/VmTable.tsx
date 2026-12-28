@@ -32,6 +32,7 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 import { RowActions } from "@/components/ui/rowActions/RowActions";
 import { type RowAction } from "@/components/ui/rowActions/types";
 import { StickyActionsTh, StickyActionsTd } from "@/components/ui/rowActions/StickyActionsCell";
+import { formatMismatchTooltip, resolveObservedAddress } from "./networkMismatchHelpers";
 
 interface VmTableProps {
   vms: VirtualMachine[];
@@ -201,13 +202,28 @@ function renderIpNetworkStatus(vm: VirtualMachine, t: TranslateFn) {
   }
 
   if (status === "mismatch") {
+    const v4Entry = vm.network?.addresses?.find((a) => a.family === 4);
+    const observedIp = resolveObservedAddress({
+      entryObserved: v4Entry?.observed_address,
+      primaryObserved: vm.network?.primary?.observed_address,
+      topLevelObserved: vm.observed_ipv4_address,
+    });
+    const tooltip = formatMismatchTooltip(
+      ip,
+      observedIp,
+      t("networkStatusMismatchDetail"),
+      t("networkStatusMismatchHint")
+    );
     return (
-      <div className="flex flex-col" title="Reported address does not match allocated IP.">
+      <div className="flex flex-col" title={tooltip}>
         <div className="flex items-center space-x-1.5 text-red-600 dark:text-red-400 font-semibold">
           <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
           <span>{ip}</span>
         </div>
-        <span className="text-[10px] text-red-500 font-sans">IP Mismatch</span>
+        <span className="text-[10px] text-red-500 font-sans">
+          {t("networkStatusMismatch")}
+          {observedIp ? ` · ${t("networkObservedIp")}: ${observedIp}` : ""}
+        </span>
       </div>
     );
   }
@@ -325,6 +341,7 @@ function renderDualStackOrLegacyIpCell(
     family: 4 | 6;
     label: string;
     address: string;
+    observedAddress: string | null;
     status: string;
     isManual: boolean;
   }> = [];
@@ -334,6 +351,11 @@ function renderDualStackOrLegacyIpCell(
       family: 4,
       label: t("ipVersionIpv4"),
       address: v4Address,
+      observedAddress: resolveObservedAddress({
+        entryObserved: v4Entry?.observed_address,
+        primaryObserved: vm.network?.primary?.observed_address,
+        topLevelObserved: vm.observed_ipv4_address,
+      }),
       status: v4Status,
       isManual: mode4 === "manual",
     });
@@ -343,6 +365,10 @@ function renderDualStackOrLegacyIpCell(
     family: 6,
     label: t("ipVersionIpv6"),
     address: v6Address,
+    observedAddress: resolveObservedAddress({
+      entryObserved: v6Entry?.observed_address,
+      topLevelObserved: vm.observed_ipv6_address,
+    }),
     status: v6Status,
     isManual: mode6 === "manual",
   });
@@ -352,42 +378,60 @@ function renderDualStackOrLegacyIpCell(
       {rows.map((row) => {
         const meta = getCompactFamilyStatusMeta(row.status, row.isManual, t);
         const isCopied = copiedAddress === row.address;
+        const rowHint =
+          row.status.toLowerCase() === "mismatch"
+            ? formatMismatchTooltip(
+                row.address,
+                row.observedAddress,
+                t("networkStatusMismatchDetail"),
+                t("networkStatusMismatchHint")
+              )
+            : meta.hint;
         return (
-          <div key={row.family} className="flex items-center gap-1.5" title={meta.hint}>
-            <span className={`w-2 h-2 rounded-full flex-shrink-0 ${meta.dotClass}`} />
-            <span
-              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold border flex-shrink-0 ${
-                row.family === 6
-                  ? "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/20"
-                  : "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20"
-              }`}
-            >
-              {row.label}
-            </span>
-            <span
-              className="font-mono text-xs text-gray-900 dark:text-gray-100 max-w-[230px] truncate"
-              title={row.address}
-            >
-              {row.address}
-            </span>
-            <button
-              type="button"
-              onClick={() => onCopyAddress(row.address)}
-              title={isCopied ? t("ipCopied") : t("copyIp")}
-              aria-label={t("copyIp")}
-              className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition flex-shrink-0"
-            >
-              {isCopied ? (
-                <Check className="w-3.5 h-3.5 text-emerald-500" />
-              ) : (
-                <Copy className="w-3.5 h-3.5" />
-              )}
-            </button>
-            <span
-              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-sans font-medium border flex-shrink-0 ${meta.chipClass}`}
-            >
-              {meta.label}
-            </span>
+          <div key={row.family} className="flex flex-col gap-0.5" title={rowHint}>
+            <div className="flex items-center gap-1.5">
+              <span className={`w-2 h-2 rounded-full flex-shrink-0 ${meta.dotClass}`} />
+              <span
+                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold border flex-shrink-0 ${
+                  row.family === 6
+                    ? "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/20"
+                    : "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20"
+                }`}
+              >
+                {row.label}
+              </span>
+              <span
+                className="font-mono text-xs text-gray-900 dark:text-gray-100 max-w-[230px] truncate"
+                title={row.address}
+              >
+                {row.address}
+              </span>
+              <button
+                type="button"
+                onClick={() => onCopyAddress(row.address)}
+                title={isCopied ? t("ipCopied") : t("copyIp")}
+                aria-label={t("copyIp")}
+                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition flex-shrink-0"
+              >
+                {isCopied ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <span
+                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-sans font-medium border flex-shrink-0 ${meta.chipClass}`}
+              >
+                {meta.label}
+              </span>
+            </div>
+            {row.status.toLowerCase() === "mismatch" && row.observedAddress && (
+              <span className="pl-3.5 text-[10px] text-red-500 font-sans">
+                {t("networkExpectedIp")}: <span className="font-mono">{row.address}</span>
+                {" · "}
+                {t("networkObservedIp")}: <span className="font-mono">{row.observedAddress}</span>
+              </span>
+            )}
           </div>
         );
       })}

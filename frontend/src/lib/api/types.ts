@@ -322,6 +322,7 @@ export type VmNetworkStatus =
 
 export interface VmNetworkPrimary {
   address: string | null;
+  observed_address?: string | null;
   family: number;
   status: VmNetworkStatus | null;
   mac_address?: string | null;
@@ -337,6 +338,8 @@ export interface VmNetworkSettings {
 export interface VmNetworkAddress {
   family: 4 | 6;
   address: string;
+  observed_address?: string | null;
+  observed_addresses?: string[];
   status: string | null;
   prefix: number | null;
   gateway: string | null;
@@ -440,6 +443,10 @@ export interface VirtualMachine {
   capabilities?: VmAccessCapabilities;
   ipv4_address: string | null;
   ipv6_address: string | null;
+  observed_ipv4_address?: string | null;
+  observed_ipv6_address?: string | null;
+  observed_ipv4_addresses?: string[];
+  observed_ipv6_addresses?: string[];
   mac_address?: string | null;
   network_status?: VmNetworkStatus | null;
   ipv6_network_status?: string | null;

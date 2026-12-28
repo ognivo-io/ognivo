@@ -88,8 +88,10 @@ final class VirtualMachineResource extends JsonResource
         $address = $v4Allocation !== null ? $v4Allocation->ip_string : $vm->ipv4_address;
         $macAddress = ($v4Allocation !== null ? $v4Allocation->mac_address : null)
             ?? ($v6Allocation !== null ? $v6Allocation->mac_address : null);
+        $observedV4 = $this->resolveObservedAddresses($vm, 4);
+        $observedV6 = $this->resolveObservedAddresses($vm, 6);
 
-        /** @var list<array{family: int, address: string, status: string|null, prefix: int|null, gateway: string|null}> $addresses */
+        /** @var list<array{family: int, address: string, observed_address: string|null, observed_addresses: list<string>, status: string|null, prefix: int|null, gateway: string|null}> $addresses */
         $addresses = [];
         /** @var array<int|string, array{prefix: int|null, gateway: string|null, dns: list<string>, mode: string|null}> $settingsByFamily */
         $settingsByFamily = [];
@@ -104,6 +106,8 @@ final class VirtualMachineResource extends JsonResource
             $addresses[] = [
                 'family' => 4,
                 'address' => $address,
+                'observed_address' => $observedV4[0] ?? null,
+                'observed_addresses' => $observedV4,
                 'status' => $v4Status,
                 'prefix' => $v4AddressPrefix,
                 'gateway' => $v4Gateway,
@@ -126,6 +130,8 @@ final class VirtualMachineResource extends JsonResource
             $addresses[] = [
                 'family' => 6,
                 'address' => $v6Address,
+                'observed_address' => $observedV6[0] ?? null,
+                'observed_addresses' => $observedV6,
                 'status' => $v6Status,
                 'prefix' => $v6Prefix,
                 'gateway' => $v6Gateway,
@@ -238,12 +244,15 @@ final class VirtualMachineResource extends JsonResource
             'capabilities' => $this->computeCapabilities($vm, $profile, $accessMethod),
             'ipv4_address' => $vm->ipv4_address,
             'ipv6_address' => $vm->ipv6_address,
+            'observed_ipv4_address' => $observedV4[0] ?? null,
+            'observed_ipv6_address' => $observedV6[0] ?? null,
             'mac_address' => $macAddress,
             'network_status' => $vm->network_status?->value,
             'ipv6_network_status' => $vm->ipv6_network_status?->value,
             'network' => [
                 'primary' => [
                     'address' => $address,
+                    'observed_address' => $observedV4[0] ?? null,
                     'family' => $v4Allocation !== null ? $v4Allocation->ip_version : 4,
                     'status' => $vm->network_status?->value,
                     'mac_address' => $macAddress,
@@ -356,6 +365,33 @@ final class VirtualMachineResource extends JsonResource
         }
 
         return $pool->gateway;
+    }
+
+    /**
+     * Extract normalized observed global IP addresses for a family from VM metadata.
+     *
+     * @param  4|6  $family
+     * @return list<string>
+     */
+    private function resolveObservedAddresses(VirtualMachine $vm, int $family): array
+    {
+        if (! is_array($vm->metadata) || ! isset($vm->metadata['observed_ips']) || ! is_array($vm->metadata['observed_ips'])) {
+            return [];
+        }
+
+        $raw = $vm->metadata['observed_ips'][(string) $family] ?? $vm->metadata['observed_ips'][$family] ?? null;
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $addresses = [];
+        foreach ($raw as $entry) {
+            if (is_string($entry) && trim($entry) !== '') {
+                $addresses[] = trim($entry);
+            }
+        }
+
+        return array_values(array_unique($addresses));
     }
 
     /**

@@ -59,6 +59,8 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
             $failureReason = is_array($virtualMachine->metadata) && isset($virtualMachine->metadata['failure_reason']) && is_string($virtualMachine->metadata['failure_reason'])
                 ? $virtualMachine->metadata['failure_reason']
                 : null;
+            $observedV4 = $this->extractObservedAddresses($virtualMachine, 4);
+            $observedV6 = $this->extractObservedAddresses($virtualMachine, 6);
 
             $deltaHost = null;
             if ($virtualMachine->host instanceof Host) {
@@ -80,8 +82,12 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
                 'network_status' => $virtualMachine->network_status?->value,
                 'ipv4' => $virtualMachine->ipv4_address,
                 'ipv4_address' => $virtualMachine->ipv4_address,
+                'observed_ipv4_address' => $observedV4[0] ?? null,
+                'observed_ipv4_addresses' => $observedV4,
                 'ipv6' => $virtualMachine->ipv6_address,
                 'ipv6_address' => $virtualMachine->ipv6_address,
+                'observed_ipv6_address' => $observedV6[0] ?? null,
+                'observed_ipv6_addresses' => $observedV6,
                 'ipv6_network_status' => $virtualMachine->ipv6_network_status?->value,
                 'host' => $deltaHost !== null ? new HostNodeResource($deltaHost)->resolve() : null,
                 'updated_at' => $virtualMachine->updated_at?->toISOString() ?? now()->toISOString(),
@@ -127,5 +133,32 @@ final class AdminVirtualMachineStatusUpdated implements ShouldBroadcast
     public function broadcastAs(): string
     {
         return 'VirtualMachineStatusUpdated';
+    }
+
+    /**
+     * Extract normalized observed global IP addresses for a family from VM metadata.
+     *
+     * @param  4|6  $family
+     * @return list<string>
+     */
+    private function extractObservedAddresses(VirtualMachine $virtualMachine, int $family): array
+    {
+        if (! is_array($virtualMachine->metadata) || ! isset($virtualMachine->metadata['observed_ips']) || ! is_array($virtualMachine->metadata['observed_ips'])) {
+            return [];
+        }
+
+        $raw = $virtualMachine->metadata['observed_ips'][(string) $family] ?? $virtualMachine->metadata['observed_ips'][$family] ?? null;
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $addresses = [];
+        foreach ($raw as $entry) {
+            if (is_string($entry) && trim($entry) !== '') {
+                $addresses[] = trim($entry);
+            }
+        }
+
+        return array_values(array_unique($addresses));
     }
 }

@@ -29,19 +29,7 @@ final readonly class EmergencyReleaseAction
     public function handle(IpAllocation $allocation, bool $forceDelete = false): void
     {
         DB::transaction(function () use ($allocation, $forceDelete): void {
-            if ($allocation->virtual_machine_id !== null) {
-                $vmUpdates = $allocation->ip_version === 6
-                    ? [
-                        'ipv6_address' => null,
-                        'ipv6_network_status' => NetworkStatus::Unassigned->value,
-                    ]
-                    : [
-                        'ipv4_address' => null,
-                        'network_status' => NetworkStatus::Unassigned->value,
-                    ];
-
-                VirtualMachine::where('id', $allocation->virtual_machine_id)->update($vmUpdates);
-            }
+            $this->detachFromVm($allocation);
 
             ($this->auditLogger ?? app(AuditLogger::class))->record(new AuditEntry(
                 action: AuditAction::IpReleased,
@@ -67,5 +55,44 @@ final readonly class EmergencyReleaseAction
                 'released_at' => now(),
             ]);
         });
+    }
+
+    private function detachFromVm(IpAllocation $allocation): void
+    {
+        if ($allocation->virtual_machine_id === null) {
+            return;
+        }
+
+        $vm = VirtualMachine::query()->find($allocation->virtual_machine_id);
+        if ($vm === null) {
+            return;
+        }
+
+        if ($allocation->ip_version === 6) {
+            $vm->ipv6_address = null;
+            $vm->ipv6_network_status = NetworkStatus::Unassigned;
+        }
+
+        if ($allocation->ip_version !== 6) {
+            $vm->ipv4_address = null;
+            $vm->network_status = NetworkStatus::Unassigned;
+        }
+
+        $this->clearObservedIpForFamily($vm, (string) $allocation->ip_version);
+        $vm->save();
+    }
+
+    private function clearObservedIpForFamily(VirtualMachine $vm, string $familyKey): void
+    {
+        if (! is_array($vm->metadata) || ! isset($vm->metadata['observed_ips']) || ! is_array($vm->metadata['observed_ips'])) {
+            return;
+        }
+
+        $metadata = $vm->metadata;
+        unset($metadata['observed_ips'][$familyKey]);
+        if ($metadata['observed_ips'] === []) {
+            unset($metadata['observed_ips']);
+        }
+        $vm->metadata = $metadata;
     }
 }

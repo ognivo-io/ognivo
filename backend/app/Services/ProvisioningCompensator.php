@@ -145,6 +145,9 @@ final class ProvisioningCompensator
             $vm->resources_held = ! $deleteConfirmed;
             /** @var array<string, mixed> $existingMeta */
             $existingMeta = is_array($vm->metadata) ? $vm->metadata : [];
+            if ($deleteConfirmed) {
+                unset($existingMeta['observed_ips']);
+            }
             $vm->metadata = array_merge($existingMeta, [
                 'raw_failure_reason' => $reason,
                 'failure_reason' => self::sanitizeFailureReason($reason),
