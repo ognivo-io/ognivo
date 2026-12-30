@@ -1183,6 +1183,84 @@ final class IncusEventSyncAndReconcileTest extends TestCase
         }
     }
 
+    public function test_websocket_deletes_temp_cert_and_key_files_right_after_tls_handshake_on_success(): void
+    {
+        $certData = $this->generateTlsCertAndKey('127.0.0.1');
+        $server = $this->startLocalTlsServer($certData['certPem'], $certData['keyPem'], function ($conn): void {
+            @fread($conn, 4096);
+            @fwrite($conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+            usleep(100000);
+            @fclose($conn);
+        });
+
+        $existingCerts = glob(sys_get_temp_dir().'/incus_ws_cert_*') ?: [];
+        $existingKeys = glob(sys_get_temp_dir().'/incus_ws_key_*') ?: [];
+
+        try {
+            $host = Host::create([
+                'name' => 'tls-host-temp-cleanup-ok',
+                'endpoint_url' => 'https://'.$server['address'],
+                'driver' => 'incus',
+                'server_public_key_pin' => $certData['pin'],
+                'is_active' => true,
+                'status' => 'ok',
+            ]);
+            ensureDefaultPoolId($host);
+
+            app(PanelCertificateService::class)->generate(365);
+            $transport = app(WebSocketIncusEventTransport::class);
+
+            $certsDuringStream = null;
+            $keysDuringStream = null;
+
+            $transport->connectAndStream(
+                $host,
+                function (): void {},
+                function () use (&$certsDuringStream, &$keysDuringStream, $existingCerts, $existingKeys): bool {
+                    $certsDuringStream = array_values(array_diff(glob(sys_get_temp_dir().'/incus_ws_cert_*') ?: [], $existingCerts));
+                    $keysDuringStream = array_values(array_diff(glob(sys_get_temp_dir().'/incus_ws_key_*') ?: [], $existingKeys));
+
+                    return true;
+                }
+            );
+
+            $this->assertSame([], $certsDuringStream, 'Temp cert file must be deleted right after TLS handshake.');
+            $this->assertSame([], $keysDuringStream, 'Temp key file must be deleted right after TLS handshake.');
+        } finally {
+            $this->stopLocalTlsServer($server);
+        }
+    }
+
+    public function test_websocket_deletes_temp_cert_and_key_files_on_connection_failure(): void
+    {
+        $existingCerts = glob(sys_get_temp_dir().'/incus_ws_cert_*') ?: [];
+        $existingKeys = glob(sys_get_temp_dir().'/incus_ws_key_*') ?: [];
+
+        $host = Host::create([
+            'name' => 'tls-host-temp-cleanup-fail',
+            'endpoint_url' => 'https://127.0.0.1:1',
+            'driver' => 'incus',
+            'server_public_key_pin' => 'sha256//'.base64_encode('UNUSED_PIN'),
+            'is_active' => true,
+            'status' => 'ok',
+        ]);
+        ensureDefaultPoolId($host);
+
+        app(PanelCertificateService::class)->generate(365);
+        $transport = app(WebSocketIncusEventTransport::class);
+
+        $threw = false;
+        try {
+            $transport->connectAndStream($host, function (): void {});
+        } catch (RuntimeException) {
+            $threw = true;
+        }
+
+        $this->assertTrue($threw, 'Expected RuntimeException when connecting to closed port.');
+        $this->assertSame([], array_values(array_diff(glob(sys_get_temp_dir().'/incus_ws_cert_*') ?: [], $existingCerts)));
+        $this->assertSame([], array_values(array_diff(glob(sys_get_temp_dir().'/incus_ws_key_*') ?: [], $existingKeys)));
+    }
+
     /**
      * @return array{certPem: string, keyPem: string, pin: string, fingerprint: string}
      */
