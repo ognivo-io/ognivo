@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Vps;
 
+use App\Enums\Snapshot\AutoSnapshotFrequency;
 use App\Support\Vps\ResourceBounds;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -32,6 +33,19 @@ final class UpsertVpsPlanDraftVersionRequest extends FormRequest
             'instance_type' => ['required', 'string', Rule::in(ResourceBounds::INSTANCE_TYPES)],
             'net_download_mbps' => ['nullable', 'integer', 'min:'.ResourceBounds::NET_MBPS_MIN, 'max:'.ResourceBounds::NET_MBPS_MAX],
             'net_upload_mbps' => ['nullable', 'integer', 'min:'.ResourceBounds::NET_MBPS_MIN, 'max:'.ResourceBounds::NET_MBPS_MAX],
+            'auto_snapshot_frequency' => [
+                'nullable',
+                'required_with:auto_snapshot_retention',
+                'string',
+                Rule::in(AutoSnapshotFrequency::values()),
+            ],
+            'auto_snapshot_retention' => [
+                'nullable',
+                'required_with:auto_snapshot_frequency',
+                'integer',
+                'min:'.ResourceBounds::AUTO_SNAPSHOT_RETENTION_MIN,
+                'max:'.ResourceBounds::AUTO_SNAPSHOT_RETENTION_MAX,
+            ],
             'change_summary' => ['nullable', 'string', 'max:2000'],
         ];
     }

@@ -39,6 +39,7 @@ use Spatie\ModelStates\HasStates;
  * @property int|null $host_id
  * @property int|null $host_storage_pool_id
  * @property int|null $vps_plan_version_id
+ * @property Carbon|null $last_auto_snapshot_at
  * @property string $name
  * @property string $incus_project
  * @property InstanceType $instance_type
@@ -133,6 +134,7 @@ final class VirtualMachine extends Model
             'host_id' => 'integer',
             'host_storage_pool_id' => 'integer',
             'vps_plan_version_id' => 'integer',
+            'last_auto_snapshot_at' => 'datetime',
             'instance_type' => InstanceType::class,
             'cpu_cores' => 'integer',
             'ram_mb' => 'integer',
