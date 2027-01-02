@@ -19,6 +19,17 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 
+beforeEach(function (): void {
+    WebhookUrlGuard::resolveUsing(static fn (string $host): array => match ($host) {
+        'hooks.example.test' => ['93.184.216.34'],
+        default => [],
+    });
+});
+
+afterEach(function (): void {
+    WebhookUrlGuard::resolveUsing(null);
+});
+
 it('dispatches DeliverWebhookJob for matching active endpoints when a domain event fires', function (): void {
     Queue::fake();
 
@@ -371,4 +382,146 @@ it('transitions retrying delivery to success on retry and marks failed in failed
 
     (new DeliverWebhookJob($retryingDelivery))->failed(new RuntimeException('exhausted'));
     expect($retryingDelivery->fresh()?->status)->toBeInstanceOf(Failed::class);
+});
+
+it('blocks webhook delivery when DNS rebinds to a private address between registration and delivery', function (): void {
+    config(['webhooks.allow_private_endpoints' => false]);
+
+    // Step 1: Host resolves to a public IP during registration
+    WebhookUrlGuard::resolveUsing(static fn (string $host): array => ['93.184.216.34']);
+    expect(WebhookUrlGuard::isAllowed('https://rebind.example.com/hook'))->toBeTrue();
+
+    $endpoint = WebhookEndpoint::query()->create([
+        'url' => 'https://rebind.example.com/hook',
+        'secret' => 'whsec_rebind_1234567890',
+        'subscribed_events' => ['instance.created'],
+    ]);
+
+    $delivery = WebhookDelivery::query()->create([
+        'webhook_endpoint_id' => $endpoint->id,
+        'event_name' => 'instance.created',
+        'payload' => ['instance_id' => 55],
+        'status' => Pending::class,
+    ]);
+
+    // Step 2: DNS rebinds to cloud metadata IP before delivery runs
+    WebhookUrlGuard::resolveUsing(static fn (string $host): array => ['169.254.169.254']);
+
+    Http::fake();
+
+    (new DeliverWebhookJob($delivery))->handle();
+
+    Http::assertNothingSent();
+
+    $delivery->refresh();
+    $endpoint->refresh();
+
+    expect($delivery->status)->toBeInstanceOf(Retrying::class)
+        ->and($delivery->response_status)->toBeNull()
+        ->and($delivery->response_body)->toContain('Blocked webhook delivery')
+        ->and($endpoint->failure_count)->toBe(1);
+});
+
+it('pins the validated IP via CURLOPT_RESOLVE during hostname webhook delivery', function (): void {
+    config(['webhooks.allow_private_endpoints' => false]);
+    WebhookUrlGuard::resolveUsing(static fn (string $host): array => ['93.184.216.34']);
+
+    $endpoint = WebhookEndpoint::query()->create([
+        'url' => 'https://pinned.example.com:8443/hook',
+        'secret' => 'whsec_pinned_1234567890',
+        'subscribed_events' => ['instance.created'],
+    ]);
+
+    $delivery = WebhookDelivery::query()->create([
+        'webhook_endpoint_id' => $endpoint->id,
+        'event_name' => 'instance.created',
+        'payload' => ['instance_id' => 60],
+        'status' => Pending::class,
+    ]);
+
+    $capturedOptions = [];
+
+    Http::fake([
+        'https://pinned.example.com:8443/hook' => static function (Request $request, array $options) use (&$capturedOptions) {
+            $capturedOptions = $options;
+
+            return Http::response('OK', 200);
+        },
+    ]);
+
+    (new DeliverWebhookJob($delivery))->handle();
+
+    expect($delivery->fresh()?->status)->toBeInstanceOf(Success::class)
+        ->and($capturedOptions['allow_redirects'] ?? null)->toBeFalse();
+
+    if (defined('CURLOPT_RESOLVE')) {
+        expect($capturedOptions['curl'][CURLOPT_RESOLVE] ?? null)
+            ->toBe(['pinned.example.com:8443:93.184.216.34']);
+    }
+});
+
+it('does not follow HTTP redirects to private or metadata endpoints', function (int $redirectStatus, string $location): void {
+    config(['webhooks.allow_private_endpoints' => false]);
+    WebhookUrlGuard::resolveUsing(static fn (string $host): array => ['93.184.216.34']);
+
+    $endpoint = WebhookEndpoint::query()->create([
+        'url' => 'https://hooks.example.test/redirect',
+        'secret' => 'whsec_redirect_1234567890',
+        'subscribed_events' => ['instance.created'],
+    ]);
+
+    $delivery = WebhookDelivery::query()->create([
+        'webhook_endpoint_id' => $endpoint->id,
+        'event_name' => 'instance.created',
+        'payload' => ['instance_id' => 77],
+        'status' => Pending::class,
+    ]);
+
+    Http::fake([
+        'https://hooks.example.test/redirect' => Http::response('', $redirectStatus, ['Location' => $location]),
+        '*' => Http::response('SHOULD_NOT_BE_REACHED', 200),
+    ]);
+
+    expect(fn () => (new DeliverWebhookJob($delivery))->handle())
+        ->toThrow(RuntimeException::class);
+
+    Http::assertSentCount(1);
+    Http::assertNotSent(static fn (Request $request): bool => $request->url() === $location);
+
+    $delivery->refresh();
+    expect($delivery->status)->toBeInstanceOf(Retrying::class)
+        ->and($delivery->response_status)->toBe($redirectStatus);
+})->with([
+    '301 to metadata' => [301, 'http://169.254.169.254/latest/meta-data/'],
+    '302 to loopback' => [302, 'http://127.0.0.1:8080/internal'],
+    '307 to IPv6 loopback' => [307, 'http://[::1]/admin'],
+]);
+
+it('allows delivery to a private billing host explicitly allowlisted via allowed_private_hosts', function (): void {
+    config([
+        'webhooks.allow_private_endpoints' => false,
+        'webhooks.allowed_private_hosts' => ['billing.lan'],
+    ]);
+    WebhookUrlGuard::resolveUsing(static fn (string $host): array => $host === 'billing.lan' ? ['10.20.0.5'] : []);
+
+    $endpoint = WebhookEndpoint::query()->create([
+        'url' => 'http://billing.lan/api/webhook',
+        'secret' => 'whsec_lan_1234567890',
+        'subscribed_events' => ['instance.created'],
+    ]);
+
+    $delivery = WebhookDelivery::query()->create([
+        'webhook_endpoint_id' => $endpoint->id,
+        'event_name' => 'instance.created',
+        'payload' => ['instance_id' => 88],
+        'status' => Pending::class,
+    ]);
+
+    Http::fake([
+        'http://billing.lan/api/webhook' => Http::response('{"ok":true}', 200),
+    ]);
+
+    (new DeliverWebhookJob($delivery))->handle();
+
+    expect($delivery->fresh()?->status)->toBeInstanceOf(Success::class);
 });

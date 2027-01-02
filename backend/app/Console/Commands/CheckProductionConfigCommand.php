@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Support\Cast;
+use App\Support\Security\WebhookUrlGuard;
 use Illuminate\Console\Command;
 use Illuminate\Support\Env;
 
@@ -254,6 +255,44 @@ final class CheckProductionConfigCommand extends Command
             }
         }
 
+        // 25. WEBHOOK_ALLOWED_PRIVATE_HOSTS check: entries must be valid hostnames, IPs, or CIDRs without wildcards
+        $rawAllowedWebhookHosts = config('webhooks.allowed_private_hosts');
+        if ($rawAllowedWebhookHosts === null || $rawAllowedWebhookHosts === []) {
+            $envAllowedWebhookHosts = trim(Cast::string(Env::get('WEBHOOK_ALLOWED_PRIVATE_HOSTS', '')));
+            $allowedWebhookHosts = $envAllowedWebhookHosts === ''
+                ? []
+                : array_values(array_filter(
+                    array_map('trim', explode(',', $envAllowedWebhookHosts)),
+                    static fn (string $entry): bool => $entry !== '',
+                ));
+        } elseif (is_string($rawAllowedWebhookHosts)) {
+            $allowedWebhookHosts = array_values(array_filter(
+                array_map('trim', explode(',', $rawAllowedWebhookHosts)),
+                static fn (string $entry): bool => $entry !== '',
+            ));
+        } elseif (is_array($rawAllowedWebhookHosts)) {
+            $allowedWebhookHosts = array_values(array_filter(
+                array_map(static fn (mixed $item): string => trim(Cast::string($item)), $rawAllowedWebhookHosts),
+                static fn (string $entry): bool => $entry !== '',
+            ));
+        } else {
+            $allowedWebhookHosts = [];
+        }
+
+        foreach ($allowedWebhookHosts as $entry) {
+            if (! WebhookUrlGuard::isValidAllowlistEntry($entry)) {
+                $violations[] = "WEBHOOK_ALLOWED_PRIVATE_HOSTS contains an invalid or wildcard entry ('$entry'). Use exact hostnames, IP addresses, or CIDR ranges.";
+            }
+        }
+
+        $warnings = [];
+        $envAllowPrivateWebhooks = Env::get('WEBHOOK_ALLOW_PRIVATE_ENDPOINTS');
+        $allowPrivateWebhooks = config('webhooks.allow_private_endpoints') === true
+            || filter_var($envAllowPrivateWebhooks ?? false, FILTER_VALIDATE_BOOLEAN) === true;
+        if ($allowPrivateWebhooks) {
+            $warnings[] = 'WEBHOOK_ALLOW_PRIVATE_ENDPOINTS is enabled in production. Prefer setting WEBHOOK_ALLOW_PRIVATE_ENDPOINTS=false and allowlisting specific receivers via WEBHOOK_ALLOWED_PRIVATE_HOSTS to minimize SSRF exposure.';
+        }
+
         if (! empty($violations)) {
             $this->error('================================================================');
             $this->error(' PRODUCTION CONFIGURATION CHECK FAILED: UNSAFE DEFAULTS DETECTED');
@@ -265,6 +304,10 @@ final class CheckProductionConfigCommand extends Command
             $this->error('Please update your .env.production file before starting the application.');
 
             return self::FAILURE;
+        }
+
+        foreach ($warnings as $warning) {
+            $this->warn('WARNING: '.$warning);
         }
 
         $this->info('Production configuration check passed: all security checks verified.');

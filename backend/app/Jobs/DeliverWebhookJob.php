@@ -68,10 +68,11 @@ final class DeliverWebhookJob implements ShouldQueue
         $body = json_encode($this->delivery->payload, JSON_THROW_ON_ERROR);
         $signature = 'sha256='.$endpoint->signPayload($body);
 
-        if (! WebhookUrlGuard::isAllowed($endpoint->url)) {
+        $resolution = WebhookUrlGuard::resolveForDelivery($endpoint->url);
+        if (! $resolution['ok']) {
             $this->recordFailure(
                 responseStatus: null,
-                responseBody: 'Blocked webhook delivery to disallowed or private endpoint URL.',
+                responseBody: 'Blocked webhook delivery: '.$resolution['error'],
                 attempt: $attempt,
                 durationMs: 0,
             );
@@ -84,8 +85,7 @@ final class DeliverWebhookJob implements ShouldQueue
         $timeoutSeconds = max(1, Cast::int(config('webhooks.timeout_seconds', 10), 10));
 
         try {
-            /** @var Response $response */
-            $response = Http::timeout($timeoutSeconds)
+            $request = Http::timeout($timeoutSeconds)
                 ->withoutRedirecting()
                 ->withHeaders([
                     'Content-Type' => 'application/json',
@@ -94,8 +94,24 @@ final class DeliverWebhookJob implements ShouldQueue
                     'X-Ognivo-Timestamp' => (string) time(),
                     'X-Ognivo-Delivery' => (string) $this->delivery->id,
                 ])
-                ->withBody($body, 'application/json')
-                ->post($endpoint->url);
+                ->withBody($body, 'application/json');
+
+            if (
+                defined('CURLOPT_RESOLVE')
+                && $resolution['ips'] !== []
+                && filter_var($resolution['host'], FILTER_VALIDATE_IP) === false
+            ) {
+                $request = $request->withOptions([
+                    'curl' => [
+                        CURLOPT_RESOLVE => [
+                            sprintf('%s:%d:%s', $resolution['host'], $resolution['port'], $resolution['ips'][0]),
+                        ],
+                    ],
+                ]);
+            }
+
+            /** @var Response $response */
+            $response = $request->post($endpoint->url);
         } catch (ConnectionException $e) {
             $this->recordFailure(
                 responseStatus: null,
