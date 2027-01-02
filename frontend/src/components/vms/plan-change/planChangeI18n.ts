@@ -92,6 +92,10 @@ export function translatePlanChangeWarning(code: string, t: TranslateFn): string
   switch (code.trim().toUpperCase()) {
     case "DISK_GUEST_RESIZE_MAY_BE_REQUIRED":
       return t("vpsPlanChangeWarningDiskGuestResize");
+    case "AUTO_SNAPSHOTS_DISABLED":
+      return t("snapshotAutoDowngradeNotice");
+    case "AUTO_SNAPSHOTS_RETENTION_REDUCED":
+      return `${t("vpsPlanAutoSnapshotsLabel")}: ${t("vpsPlanChangeDirDecrease")}`;
     default:
       return t("vpsPlanChangeWarningGeneric");
   }

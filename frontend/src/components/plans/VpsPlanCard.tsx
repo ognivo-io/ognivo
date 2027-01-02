@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Cpu, HardDrive, Layers, MemoryStick, Network, Server } from "lucide-react";
+import { Camera, Cpu, HardDrive, Layers, MemoryStick, Network, Server } from "lucide-react";
 import type { VpsPlanCatalogItem } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { getSlotComponents } from "@/lib/registry/slotRegistry";
@@ -214,6 +214,24 @@ export function VpsPlanCard({ plan, onSelect }: VpsPlanCardProps) {
                 </div>
               </dd>
             </div>
+
+            {version.auto_snapshot_frequency && version.auto_snapshot_retention && (
+              <div className="sm:col-span-2 p-3 rounded-2xl bg-gray-50 dark:bg-gray-950/60 border border-gray-100 dark:border-gray-800/80 flex items-center justify-between gap-2">
+                <dt className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                  <Camera className="w-3.5 h-3.5 text-blue-500" />
+                  <span>{t("vpsPlanAutoSnapshotsLabel")}</span>
+                </dt>
+                <dd className="text-xs font-bold text-gray-900 dark:text-white">
+                  {t("vpsPlanAutoSnapshotsSummary", {
+                    frequency:
+                      version.auto_snapshot_frequency === "weekly"
+                        ? t("vpsPlanAutoSnapshotsFrequencyWeekly")
+                        : t("vpsPlanAutoSnapshotsFrequencyDaily"),
+                    count: version.auto_snapshot_retention,
+                  })}
+                </dd>
+              </div>
+            )}
           </dl>
         ) : (
           <div className="p-3 rounded-2xl bg-gray-50 dark:bg-gray-950/60 text-xs text-gray-500 dark:text-gray-400">

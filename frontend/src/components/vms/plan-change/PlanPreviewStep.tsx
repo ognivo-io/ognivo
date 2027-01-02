@@ -24,6 +24,22 @@ interface PlanPreviewStepProps {
  */
 export function PlanPreviewStep({ vm, preview, t }: PlanPreviewStepProps) {
   const formatMbps = (value: number) => t("vpsPlanMbpsValue", { mbps: value });
+  const formatAutoSnapshots = (
+    frequency?: string | null,
+    retention?: number | null
+  ): string => {
+    if (!frequency || !retention) {
+      return t("vpsPlanAutoSnapshotsDisabled");
+    }
+    const freqLabel =
+      frequency === "weekly"
+        ? t("vpsPlanAutoSnapshotsFrequencyWeekly")
+        : t("vpsPlanAutoSnapshotsFrequencyDaily");
+    return t("vpsPlanAutoSnapshotsSummary", {
+      frequency: freqLabel,
+      count: retention,
+    });
+  };
   const previewSlots = getSlotComponents<{
     vm: VirtualMachine;
     preview: VpsPlanChangePreview;
@@ -141,6 +157,21 @@ export function PlanPreviewStep({ vm, preview, t }: PlanPreviewStepProps) {
                     )
                   : "—",
                 dir: preview.changes.net_upload,
+              },
+              {
+                key: "auto_snapshots",
+                label: t("vpsPlanAutoSnapshotsLabel"),
+                fromVal: formatAutoSnapshots(
+                  preview.from.auto_snapshot_frequency,
+                  preview.from.auto_snapshot_retention
+                ),
+                toVal: preview.to
+                  ? formatAutoSnapshots(
+                      preview.to.auto_snapshot_frequency,
+                      preview.to.auto_snapshot_retention
+                    )
+                  : "—",
+                dir: preview.changes.auto_snapshots,
               },
             ].map((row) => (
               <tr key={row.key} className="bg-white dark:bg-zinc-900">
