@@ -87,7 +87,7 @@ class VmSnapshotService
                     throw new DuplicateSnapshotNameException($snapshotName);
                 }
 
-                if (! $this->quotaService->canCreateSnapshot($lockedVm)) {
+                if ($source === VmSnapshot::SOURCE_MANUAL && ! $this->quotaService->canCreateSnapshot($lockedVm)) {
                     /** @var string $message */
                     $message = __('messages.quota.snapshots_exceeded');
                     throw new SnapshotQuotaExceededException($message);

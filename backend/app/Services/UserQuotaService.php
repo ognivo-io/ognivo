@@ -94,6 +94,7 @@ final class UserQuotaService
     public function countActiveSnapshots(User $user, ?VirtualMachine $vm = null): int
     {
         $query = VmSnapshot::query()
+            ->where('source', VmSnapshot::SOURCE_MANUAL)
             ->whereNotIn('status', [VmSnapshot::STATUS_FAILED, VmSnapshot::STATUS_DELETING]);
 
         if ($vm !== null) {
@@ -275,6 +276,7 @@ final class UserQuotaService
         $snapshotsUsed = $hasVmFilters
             ? (int) VmSnapshot::query()
                 ->where('user_id', $targetUser->id)
+                ->where('source', VmSnapshot::SOURCE_MANUAL)
                 ->whereNotIn('status', [VmSnapshot::STATUS_FAILED, VmSnapshot::STATUS_DELETING])
                 ->whereIn('virtual_machine_id', (clone $query)->select('id'))
                 ->count()
