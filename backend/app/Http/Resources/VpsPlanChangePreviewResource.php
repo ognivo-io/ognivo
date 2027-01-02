@@ -89,6 +89,8 @@ final class VpsPlanChangePreviewResource extends JsonResource
                 'instance_type' => $vm->instance_type->value,
                 'net_download_mbps' => $vm->net_download_mbps,
                 'net_upload_mbps' => $vm->net_upload_mbps,
+                'auto_snapshot_frequency' => $fromVersion?->auto_snapshot_frequency?->value,
+                'auto_snapshot_retention' => $fromVersion?->auto_snapshot_retention,
             ],
             'to' => $target !== null ? [
                 'vps_plan_id' => $targetVersion?->vps_plan_id,
@@ -102,6 +104,8 @@ final class VpsPlanChangePreviewResource extends JsonResource
                 'instance_type' => $target->instanceType->value,
                 'net_download_mbps' => $target->netDownloadMbps,
                 'net_upload_mbps' => $target->netUploadMbps,
+                'auto_snapshot_frequency' => $target->autoSnapshotFrequency?->value,
+                'auto_snapshot_retention' => $target->autoSnapshotRetention,
             ] : ($targetVersion !== null ? [
                 'vps_plan_id' => $targetVersion->vps_plan_id,
                 'vps_plan_version_id' => $targetVersion->id,
@@ -114,6 +118,8 @@ final class VpsPlanChangePreviewResource extends JsonResource
                 'instance_type' => $targetVersion->instance_type->value,
                 'net_download_mbps' => $targetVersion->net_download_mbps,
                 'net_upload_mbps' => $targetVersion->net_upload_mbps,
+                'auto_snapshot_frequency' => $targetVersion->auto_snapshot_frequency?->value,
+                'auto_snapshot_retention' => $targetVersion->auto_snapshot_retention,
             ] : null),
             'changes' => $validation['changes'] ?? [],
             'warnings' => $validation['warnings'] ?? [],

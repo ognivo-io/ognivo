@@ -55,6 +55,7 @@ final class VpsPlanChangeValidator
      *         disk: string,
      *         net_download: string,
      *         net_upload: string,
+     *         auto_snapshots: string,
      *     },
      *     blocking_reasons: list<array{code: string, message: string, kind?: string}>,
      *     warnings: list<string>,
@@ -78,16 +79,25 @@ final class VpsPlanChangeValidator
         $warnings = [];
         $requiresShutdown = false;
 
+        $fromVersion = $vm->vps_plan_version_id !== null
+            ? ($vm->relationLoaded('vpsPlanVersion') ? $vm->vpsPlanVersion : $vm->vpsPlanVersion()->first())
+            : null;
+        [$autoSnapshotsDiff, $autoWarning] = $this->evaluateAutoSnapshots($fromVersion, $resolvedTarget);
+
         $changes = [
             ResourceKind::Cpu->value => $this->compareInt((int) $vm->cpu_cores, $resolvedTarget->cpuCores),
             ResourceKind::Ram->value => $this->compareInt((int) $vm->ram_mb, $resolvedTarget->ramMb),
             ResourceKind::Disk->value => $this->compareInt((int) $vm->disk_gb, $resolvedTarget->diskGb),
             ResourceKind::NetDownload->value => $this->compareNullableInt($vm->net_download_mbps, $resolvedTarget->netDownloadMbps),
             ResourceKind::NetUpload->value => $this->compareNullableInt($vm->net_upload_mbps, $resolvedTarget->netUploadMbps),
+            'auto_snapshots' => $autoSnapshotsDiff,
         ];
 
         if ($resolvedTarget->diskGb > (int) $vm->disk_gb) {
             $warnings[] = 'DISK_GUEST_RESIZE_MAY_BE_REQUIRED';
+        }
+        if ($autoWarning !== null) {
+            $warnings[] = $autoWarning;
         }
 
         // 1. VM administrative suspension & lifecycle state check
@@ -346,15 +356,11 @@ final class VpsPlanChangeValidator
 
     private function compareInt(int $current, int $target): string
     {
-        if ($target > $current) {
-            return 'increase';
-        }
-
-        if ($target < $current) {
-            return 'decrease';
-        }
-
-        return 'unchanged';
+        return match (true) {
+            $target > $current => 'increase',
+            $target < $current => 'decrease',
+            default => 'unchanged',
+        };
     }
 
     private function compareNullableInt(?int $current, ?int $target): string
@@ -363,10 +369,30 @@ final class VpsPlanChangeValidator
             return $target === null ? 'unchanged' : 'set';
         }
 
-        if ($target === null) {
-            return 'remove';
-        }
+        return $target === null ? 'remove' : $this->compareInt($current, $target);
+    }
 
-        return $this->compareInt($current, $target);
+    /** @return array{0: string, 1: string|null} */
+    private function evaluateAutoSnapshots(?VpsPlanVersion $fromVersion, PlanChangeTargetDTO $target): array
+    {
+        $fromFreq = $fromVersion?->auto_snapshot_frequency?->value;
+        $fromRet = $fromVersion?->auto_snapshot_retention;
+        $toFreq = $target->autoSnapshotFrequency?->value;
+        $toRet = $target->autoSnapshotRetention;
+        $fromEnabled = $fromFreq !== null && $fromRet !== null;
+        $toEnabled = $toFreq !== null && $toRet !== null;
+
+        if (! $fromEnabled && ! $toEnabled) {
+            return ['unchanged', null];
+        }
+        if (! $fromEnabled) {
+            return ['added', null];
+        }
+        if (! $toEnabled) {
+            return ['removed', 'AUTO_SNAPSHOTS_DISABLED'];
+        }
+        $warning = $toRet < $fromRet ? 'AUTO_SNAPSHOTS_RETENTION_REDUCED' : null;
+
+        return [$fromFreq === $toFreq && $fromRet === $toRet ? 'unchanged' : 'changed', $warning];
     }
 }

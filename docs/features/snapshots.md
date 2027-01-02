@@ -10,7 +10,7 @@ The snapshot subsystem allows tenants and administrators to capture, restore, an
 
 - **Asynchronous Execution:** Creation, restoration, and deletion run as background Redis queue jobs (`CreateSnapshotJob`, `RestoreSnapshotJob`, `DeleteSnapshotJob`).
 - **Real-Time WebSocket Events:** Push notifications via `SnapshotStatusUpdated` update the UI immediately as states transition.
-- **Strict Quota Enforcement:** Governed by `max_snapshots` per Quota Group or user override, with `-1` representing unlimited (`∞`) headroom.
+- **Strict Quota Enforcement:** Manual snapshots (`source = 'manual'`) are governed by `max_snapshots` per Quota Group or user override, with `-1` representing unlimited (`∞`) headroom. Automatic snapshots (`source = 'scheduled'`) are governed separately by the VM's pinned `VpsPlanVersion` policy and never consume manual quota headroom.
 - **Extensible Storage Contract:** Built on `BackupTargetInterface` (`LocalSnapshotTarget`) to support future offsite backup targets (S3, Ceph, NFS).
 
 ---
@@ -39,7 +39,7 @@ stateDiagram-v2
 2. **Stable VM State Required:** Snapshots can only be created or restored when the VM is in `running`, `stopped`, or `suspended` status.
 2a. **Administrative Suspension Lock:** When an instance is administratively suspended (`is_suspended = true`), tenants are strictly read-only (`403 Forbidden` on create, restore, and delete). Administrators and external `service_token` integrations may still `create` and `delete` snapshots, while `restore` returns `409 Conflict` (`VM_ADMINISTRATIVELY_SUSPENDED`).
 3. **Single Active Operation per VM:** Concurrent mutations on the same VM (lifecycle, snapshots, reinstall, and VPS plan changes) are serialized in the queue worker via shared `WithoutOverlapping("vm:{$id}")->shared()->releaseAfter(15)->expireAfter(360)` and the owner-safe, renewable Redis lease `VmOperationLease` (`vm-op:{$id}`, default TTL `PROVISION_VM_OPERATION_LEASE_TTL_SECONDS=300`). HTTP snapshot creation guards concurrent duplicates with a short DB `lockForUpdate()` transaction.
-4. **Quota Calculation:** Active quota usage counts snapshots in `creating`, `ready`, `restoring`, and `deleting` states. Snapshots in `failed` status do not consume quota headroom.
+4. **Quota Calculation:** Active manual quota usage counts `source = 'manual'` snapshots in `creating`, `ready`, `restoring`, and `deleting` states. Snapshots in `failed` status and `source = 'scheduled'` snapshots do not consume manual quota headroom.
 5. **Compute Node Reachability Required:** Snapshots can only be created or restored when the VM's host compute node is reachable. If `host->status === 'unreachable'`, the API rejects the request immediately with HTTP `422 Unprocessable Entity` (`Host Unreachable`).
 6. **Storage Pool Safeguards:**
    - **Per-pool physical fill cutoff:** Snapshot creation evaluates `(used_gb / total_gb) * 100 < max_physical_usage_percent` strictly on the VM's backing storage pool and rejects creation with `409 Conflict` when the cutoff is tripped.
@@ -55,8 +55,8 @@ All endpoints require `auth:sanctum`. Mutating routes enforce `throttle:vm-actio
 
 | Method | Endpoint | Response | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/snapshots` | `200 OK` | Global paginated list of snapshots (filtered by tenant ownership, `vm_id`, `status`, `search`, or `user_id` for admins) |
-| `GET` | `/api/v1/vms/{vm}/snapshots` | `200 OK` | Lists snapshots for a specific VM alongside quota `meta` (`used`, `max_snapshots`, `remaining`) |
+| `GET` | `/api/v1/snapshots` | `200 OK` | Global paginated list of snapshots (filtered by tenant ownership, `vm_id`, `status`, `source`, `search`, or `user_id` for admins) |
+| `GET` | `/api/v1/vms/{vm}/snapshots` | `200 OK` | Lists snapshots for a specific VM alongside manual quota `meta` (`used`, `max_snapshots`, `remaining`) and `meta.auto_snapshots` policy summary |
 | `POST` | `/api/v1/vms/{vm}/snapshots` | `202 Accepted` | Queues a manual snapshot (`name`) |
 | `POST` | `/api/v1/vms/{vm}/snapshots/{snapshot}/restore` | `202 Accepted` | Queues restoration of a `ready` snapshot (by ID or slug name) |
 | `DELETE` | `/api/v1/vms/{vm}/snapshots/{snapshot}` | `202 Accepted` | Queues deletion of a snapshot (by ID or slug name) |
@@ -78,7 +78,7 @@ Content-Type: application/json
 
 1. **`BackupTargetInterface` (`app/Contracts/BackupTargetInterface.php`):** Decouples snapshot storage operations (`create`, `restore`, `delete`, `list`) from hypervisor drivers.
 2. **Lifecycle Events (`app/Events/`):** `SnapshotStatusUpdated` broadcasts WebSocket notifications to tenant and administrator channels and serves as the single event hook across snapshot state transitions (`creating`, `ready`, `restoring`, `deleting`, `deleted`, `failed`).
-3. **Provenance Discriminator (`source`):** Distinguishes `manual` snapshots from future `scheduled` policy snapshots.
+3. **Provenance Discriminator (`source`):** Distinguishes `manual` snapshots from `scheduled` policy snapshots.
 4. **Frontend UI Registry (`frontend/src/lib/registry/vmRegistry.ts`):** Allows dynamically registering tabs (`registerVmTab`) and actions (`registerVmAction`) inside the VM details modal.
 
 ---
@@ -93,3 +93,15 @@ docker exec -it ognivo-backend php artisan snapshots:sync [host]
 
 - **Scheduler:** Triggered hourly (`Schedule::command('snapshots:sync')->hourly()->withoutOverlapping(15)->runInBackground()`).
 - **Decoupled Architecture:** Decoupled from the 5-minute `vm:reconcile` loop to eliminate N+1 hypervisor HTTP calls and ensure state reconciliation remains lightweight.
+
+---
+
+## 6. Automatic (Scheduled) Snapshots
+
+Automatic snapshots are configured as an immutable policy on `VpsPlanVersion` (`auto_snapshot_frequency` in `['daily', 'weekly']` and `auto_snapshot_retention` in `1..14`, or both `NULL` when disabled).
+
+- **Pinned Plan Versioning & Custom VMs:** Instances use the policy of their pinned `vm.vps_plan_version_id` until they undergo a plan change. Custom-resource instances (`vps_plan_version_id = NULL`) have no automatic snapshots.
+- **Eligible States:** The hourly `snapshots:run-scheduled` command (`RunScheduledSnapshotsAction`) dispatches due scheduled snapshots for non-locked (`!isSuspended()`) instances in `running` or `stopped` state (skipping `suspended` instances and instances with an active snapshot operation).
+- **Storage & Reachability Safeguards:** Scheduled snapshots bypass manual `max_snapshots` quota, but still enforce compute node reachability and all `SnapshotStorageGuard` checks (`allow_snapshots`, `max_physical_usage_percent`, and `dir` pool free space). Per-VM errors are logged and skipped without aborting the rest of the batch.
+- **Post-`Ready` Pruning:** `PruneScheduledSnapshotsAction` runs only after `CreateSnapshotJob` transitions a `scheduled` snapshot to `ready`. It keeps the newest `auto_snapshot_retention` ready scheduled snapshots and deletes excess older scheduled snapshots (plus stale failed scheduled snapshots). Failed scheduled creations never prune existing ready snapshots, and `manual` snapshots are never pruned.
+- **Safe Downgrade Behavior:** Switching to a plan with lower retention prunes excess scheduled snapshots on the next scheduled run. Switching to a plan without automatic snapshots never deletes existing scheduled snapshots automatically; they remain available for manual deletion.

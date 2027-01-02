@@ -332,6 +332,7 @@ it('lists evaluated plan-change targets for the VM owner', function (): void {
             'disk' => 'increase',
             'net_download' => 'increase',
             'net_upload' => 'increase',
+            'auto_snapshots' => 'unchanged',
         ])
         ->and($items->get('pro')['blocking_reasons'])->toBe([])
         ->and($items->get('kvm-pro')['selectable'])->toBeFalse()

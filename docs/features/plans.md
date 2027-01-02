@@ -54,7 +54,7 @@ stateDiagram-v2
 
 - **At most one draft:** A plan can hold at most one `draft` version (`version = NULL`). Updating the draft via `PUT /api/v1/admin/vps/plans/{plan}/versions/draft` edits or creates that single draft without modifying any already-published version.
 - **Monotonic `MAX+1` numbering:** When a draft version is published (`POST /api/v1/admin/vps/plans/{plan}/versions/draft/publish`), `VpsPlanVersionService::publishDraft()` locks the plan, assigns `version = MAX(version) + 1` (starting at `1`), transitions any previously `published` version to `superseded`, sets `vps_plans.current_version_id`, and transitions the draft to `published`.
-- **Published & superseded immutability:** Once published, a version's resource profile (`cpu_cores`, `ram_mb`, `disk_gb`, `instance_type`, `net_download_mbps`, `net_upload_mbps`) is never mutated in place. Existing instances pinned to a `superseded` version retain their exact resource snapshot and `vps_plan_version_id` until they undergo a plan change.
+- **Published & superseded immutability:** Once published, a version's resource profile (`cpu_cores`, `ram_mb`, `disk_gb`, `instance_type`, `net_download_mbps`, `net_upload_mbps`, `auto_snapshot_frequency`, `auto_snapshot_retention`) is never mutated in place. Existing instances pinned to a `superseded` version retain their exact resource snapshot and `vps_plan_version_id` until they undergo a plan change.
 - **Publish eligibility (`assertPublishableProfile`):** Publishing a plan or draft version requires at least one active, healthy (`status = ok`) compute host with known physical capacity (`capacity_source != 'unknown'`) whose single-instance physical limit covers `cpu_cores`, `ram_mb`, and `disk_gb`. If `net_download_mbps` or `net_upload_mbps` is non-null, that covering host must also have at least one active bandwidth-limit-capable IP pool (`network_mode` not in `['manual', 'macvlan']`; *`macvlan` NIC limits rejection is unverified on live Incus 6.0 LTS hardware*).
 
 ### 2.3 Resource Bounds (`App\Support\Vps\ResourceBounds`)
@@ -67,6 +67,8 @@ stateDiagram-v2
 | `instance_type` | enum | `virtual-machine` | `container` | Immutable across plan changes for a given instance |
 | `net_download_mbps` | Mbps | `1` | `100000` | Nullable; `NULL` means unlimited |
 | `net_upload_mbps` | Mbps | `1` | `100000` | Nullable; `NULL` means unlimited |
+| `auto_snapshot_frequency` | enum | `daily` | `weekly` | Nullable; must be paired with `auto_snapshot_retention` |
+| `auto_snapshot_retention` | snapshots | `1` | `14` | Nullable; must be paired with `auto_snapshot_frequency` |
 
 ---
 
@@ -90,9 +92,10 @@ Before entering the provisioning database transaction and locks, `ProvisionInsta
 2. **Preflight preview (`POST /api/v1/vms/{vm}/plan-change/preview`):** Evaluates either a target plan (`vps_plan_id`, or `vps_plan_version_id` for admins) on plan-based VMs, or `custom_resources: { cpu_cores, ram_mb, disk_gb }` on custom-resource VMs without mutating state. Returns:
    - `can_submit` (`bool`) and `requires_shutdown` (`bool`)
    - `from` and `to` resource snapshots
-   - `changes` (`cpu`, `ram`, `disk`, `net_download`, `net_upload`: `increase`, `decrease`, `unchanged`, `limit_added`, `limit_removed`, etc.)
-   - `warnings` (for example `DISK_GUEST_RESIZE_MAY_BE_REQUIRED`)
+   - `changes` (`cpu`, `ram`, `disk`, `net_download`, `net_upload`: `increase`, `decrease`, `unchanged`, `set`, `remove`; `auto_snapshots`: `unchanged`, `added`, `removed`, `changed`)
+   - `warnings` (for example `DISK_GUEST_RESIZE_MAY_BE_REQUIRED`, `AUTO_SNAPSHOTS_RETENTION_REDUCED`, `AUTO_SNAPSHOTS_DISABLED`)
    - `blocking_reasons` (`code`, `message`, optional `kind`)
+   - Transitioning between `v1` and `v2` where only automatic snapshot policy fields differ is permitted (`can_submit = true`), and downgrading to a lower retention or disabled policy never deletes existing scheduled snapshots immediately.
 3. **Submit plan change (`POST /api/v1/vms/{vm}/plan-change`):**
    - Protected by `throttle:vm-actions` and `idempotency` middleware (`Idempotency-Key` scoped per `(user_id, key)`).
    - Runs preflight validation (including hypervisor `assessResourceUpdate()`), invokes `VpsPlanChangeAuthorizerInterface::authorize()` **outside** any database lock or transaction, then acquires `Cache::lock("user_quota_lock:{$userId}", 10)` and `DB::transaction` (`UserQuota` -> `Host` -> `VirtualMachine` row locks) to re-validate without repeating the driver call and insert the `VpsPlanChange` row.

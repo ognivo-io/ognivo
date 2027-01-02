@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Actions\Snapshot\PruneScheduledSnapshotsAction;
 use App\Contracts\BackupTargetInterface;
 use App\Enums\QueueName;
 use App\Models\VirtualMachine;
@@ -108,6 +109,10 @@ final class CreateSnapshotJob implements ShouldQueue
             $this->snapshot->status->transitionTo(Ready::class);
 
             Log::info(sprintf('Snapshot "%s" created successfully on VM #%d (%s)', $this->snapshot->name, $vm->id, $vm->name));
+
+            if ($this->snapshot->source === VmSnapshot::SOURCE_SCHEDULED) {
+                $this->pruneScheduledSnapshots($vm);
+            }
         } catch (Throwable $e) {
             Log::error(sprintf('Failed to create snapshot "%s" on VM #%d: %s', $this->snapshot->name, $vmId, $e->getMessage()), [
                 'exception' => $e,
@@ -133,6 +138,20 @@ final class CreateSnapshotJob implements ShouldQueue
         ]);
 
         $this->markFailed($reason);
+    }
+
+    /**
+     * Prune excess scheduled snapshots after a scheduled snapshot becomes ready.
+     */
+    private function pruneScheduledSnapshots(VirtualMachine $vm): void
+    {
+        try {
+            app(PruneScheduledSnapshotsAction::class)->handle($vm);
+        } catch (Throwable $e) {
+            Log::warning(sprintf('Failed to prune scheduled snapshots for VM #%d (%s): %s', $vm->id, $vm->name, $e->getMessage()), [
+                'exception' => $e,
+            ]);
+        }
     }
 
     /**

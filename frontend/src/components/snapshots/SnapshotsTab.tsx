@@ -50,6 +50,7 @@ export function SnapshotsTab({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedVmId, setSelectedVmId] = useState<string>("");
   const [selectedStatus, setSelectedStatus] = useState<string>("");
+  const [selectedSource, setSelectedSource] = useState<string>("");
 
   // Pagination state
   const [page, setPage] = useState<number>(1);
@@ -121,6 +122,7 @@ export function SnapshotsTab({
         const params: {
           vm_id?: number;
           status?: string;
+          source?: string;
           search?: string;
           user_id?: number;
           page?: number;
@@ -136,6 +138,9 @@ export function SnapshotsTab({
         }
         if (selectedStatus) {
           params.status = selectedStatus;
+        }
+        if (selectedSource) {
+          params.source = selectedSource;
         }
         if (searchQuery.trim()) {
           params.search = searchQuery.trim();
@@ -161,7 +166,7 @@ export function SnapshotsTab({
         setRefreshing(false);
       }
     },
-    [selectedVmId, selectedStatus, searchQuery, resolvedUserId, page, perPage]
+    [selectedVmId, selectedStatus, selectedSource, searchQuery, resolvedUserId, page, perPage]
   );
 
   useEffect(() => {
@@ -474,6 +479,22 @@ export function SnapshotsTab({
             <option value="failed">{t("snapshotStatusFailed")}</option>
           </select>
         </div>
+
+        {/* Filter by Source */}
+        <div className="w-full sm:w-36">
+          <select
+            value={selectedSource}
+            onChange={(e) => {
+              setSelectedSource(e.target.value);
+              setPage(1);
+            }}
+            className="w-full px-3 py-2 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+          >
+            <option value="">{t("snapshotFilterAll")}</option>
+            <option value="manual">{t("snapshotSourceManual")}</option>
+            <option value="scheduled">{t("snapshotAutoBadge")}</option>
+          </select>
+        </div>
       </div>
 
       {/* Snapshots Table */}
@@ -599,10 +620,16 @@ export function SnapshotsTab({
                       )}
 
                       {/* Source */}
-                      <td className="px-4 sm:px-6 py-3.5 text-gray-500 dark:text-gray-400 capitalize whitespace-nowrap">
-                        {snap.source === "scheduled"
-                          ? t("snapshotSourceScheduled")
-                          : t("snapshotSourceManual")}
+                      <td className="px-4 sm:px-6 py-3.5 whitespace-nowrap">
+                        {snap.source === "scheduled" ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                            {t("snapshotAutoBadge")}
+                          </span>
+                        ) : (
+                          <span className="text-gray-500 dark:text-gray-400 capitalize">
+                            {t("snapshotSourceManual")}
+                          </span>
+                        )}
                       </td>
 
                       {/* Size */}

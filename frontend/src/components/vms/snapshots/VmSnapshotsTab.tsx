@@ -307,6 +307,19 @@ export function VmSnapshotsTab({ vm, user, isAdmin }: VmSnapshotsTabProps) {
   const hostUnavailableTooltip =
     vm.host?.status === "unreachable" ? t("hostUnreachableTooltip") : t("hostUnavailableTooltip");
 
+  const autoSnapshots = meta.auto_snapshots;
+  const hasAutoSnapshotsEnabled = Boolean(autoSnapshots?.enabled && autoSnapshots.frequency && autoSnapshots.retention);
+  const hasLeftoverScheduled =
+    !hasAutoSnapshotsEnabled &&
+    ((autoSnapshots?.scheduled_count ?? 0) > 0 || snapshots.some((s) => s.source === "scheduled"));
+  const autoFrequencyLabel =
+    autoSnapshots?.frequency === "weekly"
+      ? t("vpsPlanAutoSnapshotsFrequencyWeekly")
+      : t("vpsPlanAutoSnapshotsFrequencyDaily");
+  const autoNextRunText = autoSnapshots?.next_run_at
+    ? new Date(autoSnapshots.next_run_at).toLocaleString()
+    : null;
+
   return (
     <div className="space-y-4">
       {/* Action Bar & Quota Status */}
@@ -329,7 +342,9 @@ export function VmSnapshotsTab({ vm, user, isAdmin }: VmSnapshotsTabProps) {
                 : "bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800"
             }`}
           >
-            <span className="text-zinc-400 font-sans text-[11px]">{t("snapshotQuota")}:</span>
+            <span className="text-zinc-400 font-sans text-[11px]">
+              {t("snapshotQuota")} ({t("snapshotQuotaManualLabel")}):
+            </span>
             <span className="font-semibold">{meta.used}</span>
             <span className="text-zinc-400">/</span>
             <span>{isUnlimited ? t("snapshotQuotaUnlimited") : meta.max_snapshots}</span>
@@ -367,6 +382,35 @@ export function VmSnapshotsTab({ vm, user, isAdmin }: VmSnapshotsTabProps) {
           </button>
         </div>
       </div>
+
+      {/* Compact Automatic Snapshots Status Bar (only when enabled or downgraded with leftover scheduled snapshots) */}
+      {hasAutoSnapshotsEnabled && autoSnapshots && (
+        <div
+          data-testid="vm-auto-snapshots-status"
+          className="px-4 py-2.5 rounded-xl bg-blue-500/5 border border-blue-500/20 text-xs text-blue-700 dark:text-blue-300 flex flex-wrap items-center justify-between gap-2"
+        >
+          <span className="font-medium">
+            {t("snapshotAutoStatusBar", {
+              frequency: autoFrequencyLabel,
+              retention: autoSnapshots.retention ?? 0,
+            })}
+          </span>
+          {autoNextRunText && (
+            <span className="text-[11px] text-blue-600/80 dark:text-blue-300/80">
+              {t("snapshotAutoNextRun", { time: autoNextRunText })}
+            </span>
+          )}
+        </div>
+      )}
+
+      {hasLeftoverScheduled && (
+        <div
+          data-testid="vm-auto-snapshots-downgrade-notice"
+          className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300"
+        >
+          {t("snapshotAutoDowngradeNotice")}
+        </div>
+      )}
 
       {/* Snapshots Table */}
       <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden bg-white dark:bg-zinc-900">
@@ -465,11 +509,15 @@ export function VmSnapshotsTab({ vm, user, isAdmin }: VmSnapshotsTabProps) {
 
                       {/* Source */}
                       <td className="px-4 py-3.5 whitespace-nowrap">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700/50">
-                          {snapshot.source === "scheduled"
-                            ? t("snapshotSourceScheduled")
-                            : t("snapshotSourceManual")}
-                        </span>
+                        {snapshot.source === "scheduled" ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                            {t("snapshotAutoBadge")}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700/50">
+                            {t("snapshotSourceManual")}
+                          </span>
+                        )}
                       </td>
 
                       {/* Created At */}

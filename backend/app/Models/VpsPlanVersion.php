@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\Snapshot\AutoSnapshotFrequency;
 use App\Enums\Vm\InstanceType;
 use App\States\VpsPlanVersion\Draft;
 use App\States\VpsPlanVersion\Published;
@@ -32,6 +33,8 @@ use Spatie\ModelStates\HasStates;
  * @property InstanceType $instance_type
  * @property int|null $net_download_mbps
  * @property int|null $net_upload_mbps
+ * @property AutoSnapshotFrequency|null $auto_snapshot_frequency
+ * @property int|null $auto_snapshot_retention
  * @property string|null $change_summary
  * @property int|null $created_by
  * @property int|null $published_by
@@ -62,6 +65,8 @@ final class VpsPlanVersion extends Model
         'instance_type',
         'net_download_mbps',
         'net_upload_mbps',
+        'auto_snapshot_frequency',
+        'auto_snapshot_retention',
         'change_summary',
         'created_by',
         'published_by',
@@ -87,6 +92,8 @@ final class VpsPlanVersion extends Model
             'disk_gb' => 'integer',
             'net_download_mbps' => 'integer',
             'net_upload_mbps' => 'integer',
+            'auto_snapshot_frequency' => AutoSnapshotFrequency::class,
+            'auto_snapshot_retention' => 'integer',
             'created_by' => 'integer',
             'published_by' => 'integer',
             'created_at' => 'datetime',

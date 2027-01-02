@@ -10,6 +10,7 @@ use App\Audit\AuditLogger;
 use App\Audit\AuditOutcome;
 use App\Enums\Hypervisor\CapacitySource;
 use App\Enums\Network\NetworkMode;
+use App\Enums\Snapshot\AutoSnapshotFrequency;
 use App\Enums\Storage\StoragePoolStatus;
 use App\Enums\Storage\StoragePoolUsage;
 use App\Events\Vps\VpsPlanVersionCreated;
@@ -86,6 +87,8 @@ final class VpsPlanVersionService
                     'instance_type' => $validated['instance_type'],
                     'net_download_mbps' => $validated['net_download_mbps'],
                     'net_upload_mbps' => $validated['net_upload_mbps'],
+                    'auto_snapshot_frequency' => $validated['auto_snapshot_frequency'],
+                    'auto_snapshot_retention' => $validated['auto_snapshot_retention'],
                     'change_summary' => $validated['change_summary'],
                 ]);
 
@@ -102,6 +105,8 @@ final class VpsPlanVersionService
                     'instance_type' => $validated['instance_type'],
                     'net_download_mbps' => $validated['net_download_mbps'],
                     'net_upload_mbps' => $validated['net_upload_mbps'],
+                    'auto_snapshot_frequency' => $validated['auto_snapshot_frequency'],
+                    'auto_snapshot_retention' => $validated['auto_snapshot_retention'],
                     'change_summary' => $validated['change_summary'],
                     'created_by' => $actor->id,
                     'created_at' => Carbon::now(),
@@ -385,6 +390,8 @@ final class VpsPlanVersionService
      *     instance_type: string,
      *     net_download_mbps: int|null,
      *     net_upload_mbps: int|null,
+     *     auto_snapshot_frequency: string|null,
+     *     auto_snapshot_retention: int|null,
      *     change_summary: string|null,
      * }
      *
@@ -400,6 +407,19 @@ final class VpsPlanVersionService
             'instance_type' => ['required', 'string', Rule::in(ResourceBounds::INSTANCE_TYPES)],
             'net_download_mbps' => ['nullable', 'integer', 'min:'.ResourceBounds::NET_MBPS_MIN, 'max:'.ResourceBounds::NET_MBPS_MAX],
             'net_upload_mbps' => ['nullable', 'integer', 'min:'.ResourceBounds::NET_MBPS_MIN, 'max:'.ResourceBounds::NET_MBPS_MAX],
+            'auto_snapshot_frequency' => [
+                'nullable',
+                'required_with:auto_snapshot_retention',
+                'string',
+                Rule::in(AutoSnapshotFrequency::values()),
+            ],
+            'auto_snapshot_retention' => [
+                'nullable',
+                'required_with:auto_snapshot_frequency',
+                'integer',
+                'min:'.ResourceBounds::AUTO_SNAPSHOT_RETENTION_MIN,
+                'max:'.ResourceBounds::AUTO_SNAPSHOT_RETENTION_MAX,
+            ],
             'change_summary' => ['nullable', 'string', 'max:2000'],
         ])->validate();
 
@@ -410,6 +430,12 @@ final class VpsPlanVersionService
             'instance_type' => Cast::string($validated['instance_type']),
             'net_download_mbps' => isset($validated['net_download_mbps']) ? Cast::int($validated['net_download_mbps']) : null,
             'net_upload_mbps' => isset($validated['net_upload_mbps']) ? Cast::int($validated['net_upload_mbps']) : null,
+            'auto_snapshot_frequency' => array_key_exists('auto_snapshot_frequency', $validated)
+                ? Cast::stringOrNull($validated['auto_snapshot_frequency'])
+                : null,
+            'auto_snapshot_retention' => isset($validated['auto_snapshot_retention'])
+                ? Cast::int($validated['auto_snapshot_retention'])
+                : null,
             'change_summary' => array_key_exists('change_summary', $validated)
                 ? Cast::stringOrNull($validated['change_summary'])
                 : null,

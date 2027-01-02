@@ -35,6 +35,8 @@ class VpsPlanVersionFactory extends Factory
             'instance_type' => 'virtual-machine',
             'net_download_mbps' => 1000,
             'net_upload_mbps' => 1000,
+            'auto_snapshot_frequency' => null,
+            'auto_snapshot_retention' => null,
             'change_summary' => null,
             'created_by' => null,
             'published_by' => null,
