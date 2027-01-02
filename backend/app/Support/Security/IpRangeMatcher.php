@@ -80,7 +80,7 @@ final class IpRangeMatcher
     /**
      * Determine whether a CIDR string is syntactically valid.
      */
-    public static function isValidCidr(string $cidr): bool
+    private static function isValidCidr(string $cidr): bool
     {
         return self::parseCidr($cidr) !== null;
     }
@@ -195,7 +195,7 @@ final class IpRangeMatcher
     /**
      * Check whether a packed binary IP address falls within the given CIDR range.
      */
-    public static function matchesCidr(string $packedIp, string $cidr): bool
+    private static function matchesCidr(string $packedIp, string $cidr): bool
     {
         $parsed = self::parseCidr($cidr);
         if ($parsed === null) {

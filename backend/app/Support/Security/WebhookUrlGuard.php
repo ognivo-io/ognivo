@@ -90,21 +90,6 @@ final class WebhookUrlGuard
     }
 
     /**
-     * Check whether a hostname or IP literal resolves to a private, loopback, link-local, or reserved address.
-     */
-    public static function isPrivateOrLoopback(string $host): bool
-    {
-        $normalized = self::normalizeHost($host);
-        if ($normalized === '') {
-            return true;
-        }
-
-        $resolvedIps = self::resolveHostIps($normalized);
-
-        return self::targetsPrivateNetwork($normalized, $resolvedIps);
-    }
-
-    /**
      * Check whether a single IPv4 or IPv6 literal belongs to a disallowed special-use or private range.
      */
     public static function isDisallowedIp(string $ip): bool
