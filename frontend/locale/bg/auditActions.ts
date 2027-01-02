@@ -94,6 +94,8 @@ export default {
   "audit.webhook.test_dispatched": "Изпратена тестова webhook доставка",
   "audit.drift.resolved": "Докладът за разминаване е ръчно отхвърлен",
   "audit.drift.state_synced": "Състоянието на инстанцията е синхронизирано от хипервайзора",
+  "audit.setup.completed": "Началният помощник за настройка е завършен",
+  "audit.setup.dismissed": "Началният помощник за настройка е пропуснат",
   "audit.host.storage_pool.discovered": "Открит е нов пул за съхранение на хост",
   "audit.host.storage_pool.updated": "Обновена политика на пул за съхранение",
   "audit.host.storage_pool.default_changed": "Сменен пул за съхранение по подразбиране",

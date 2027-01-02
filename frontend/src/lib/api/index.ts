@@ -20,6 +20,7 @@ import { integrationsApi } from "./integrations";
 import { driftApi } from "./drift";
 import { storagePoolsApi } from "./storagePools";
 import { volumesApi } from "./volumes";
+import { setupApi } from "./setup";
 
 export * from "./types";
 export * from "./client";
@@ -38,6 +39,7 @@ export * from "./integrations";
 export * from "./drift";
 export * from "./storagePools";
 export * from "./volumes";
+export * from "./setup";
 
 /**
  * Global API Client object maintaining complete backward compatibility.
@@ -58,4 +60,5 @@ export const api = {
   ...driftApi,
   ...storagePoolsApi,
   ...volumesApi,
+  ...setupApi,
 };

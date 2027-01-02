@@ -5,17 +5,23 @@ import {
   getDefaultPortForEncryption,
   canToggleVirtualizationMode,
   isVirtualizationConfigValid,
+  isMetricsIntervalValid,
+  buildGeneralSettingsPayload,
+  buildSmtpSettingsPayload,
   buildAdminSettingsPayload,
   type AdminSettingsFormValues,
 } from "../src/components/settings/settingsSchema.ts";
 
 const baseFormValues: AdminSettingsFormValues = {
   registrationEnabled: true,
+  registrationVerificationEnabled: true,
   allowVm: true,
   allowContainers: true,
   allowTenantCloudInit: false,
   allowTenantCustomResources: false,
   frontendUrl: "https://panel.example.com",
+  metricsEnabled: true,
+  metricsIntervalSeconds: 60,
   smtpEnabled: true,
   smtpHost: "smtp.example.com",
   smtpPort: 587,
@@ -71,11 +77,14 @@ describe("buildAdminSettingsPayload", () => {
 
     assert.deepEqual(payload, {
       registration_enabled: true,
+      registration_verification_enabled: true,
       allow_virtual_machines: true,
       allow_containers: true,
       allow_tenant_cloud_init: true,
       allow_tenant_custom_resources: true,
       frontend_url: "https://panel.example.com",
+      metrics_enabled: true,
+      metrics_interval_seconds: 60,
       smtp: {
         enabled: true,
         host: "smtp.example.com",
@@ -108,11 +117,14 @@ describe("buildAdminSettingsPayload", () => {
 
     assert.deepEqual(payload, {
       registration_enabled: false,
+      registration_verification_enabled: true,
       allow_virtual_machines: false,
       allow_containers: true,
       allow_tenant_cloud_init: false,
       allow_tenant_custom_resources: false,
       frontend_url: undefined,
+      metrics_enabled: true,
+      metrics_interval_seconds: 60,
       smtp: {
         enabled: false,
         host: null,
@@ -147,5 +159,34 @@ describe("buildAdminSettingsPayload", () => {
       buildAdminSettingsPayload({ ...baseFormValues, smtpPort: Number.NaN }).smtp.port,
       587
     );
+  });
+});
+
+describe("isMetricsIntervalValid and split payload builders", () => {
+  it("accepts integer intervals from 30 to 300 seconds only", () => {
+    assert.equal(isMetricsIntervalValid(30), true);
+    assert.equal(isMetricsIntervalValid(60), true);
+    assert.equal(isMetricsIntervalValid("300"), true);
+    assert.equal(isMetricsIntervalValid(29), false);
+    assert.equal(isMetricsIntervalValid(301), false);
+    assert.equal(isMetricsIntervalValid("45.5"), false);
+    assert.equal(isMetricsIntervalValid(""), false);
+  });
+
+  it("buildGeneralSettingsPayload omits smtp key and buildSmtpSettingsPayload contains only smtp fields", () => {
+    const general = buildGeneralSettingsPayload({
+      ...baseFormValues,
+      registrationVerificationEnabled: false,
+      metricsEnabled: false,
+      metricsIntervalSeconds: "120",
+    });
+    assert.equal("smtp" in general, false);
+    assert.equal(general.registration_verification_enabled, false);
+    assert.equal(general.metrics_enabled, false);
+    assert.equal(general.metrics_interval_seconds, 120);
+
+    const smtp = buildSmtpSettingsPayload(baseFormValues);
+    assert.equal(smtp.host, "smtp.example.com");
+    assert.equal("registration_enabled" in smtp, false);
   });
 });

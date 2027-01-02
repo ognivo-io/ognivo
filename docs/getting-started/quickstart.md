@@ -95,56 +95,11 @@ Wait ~20–30 seconds on the very first run for MySQL initialization and migrati
 
 ### Option B: Production Environment (First-Time Setup)
 
-Hardened, self-contained deployment with HTTPS on port `443`, strict MySQL privilege separation, and zero internal port exposure.
+Production installations use the one-command [`install.sh`](installation.md#5-production-install) bootstrapper or the manual `.env.production` workflow, followed by the guided [First-Run Setup Wizard](setup-wizard.md) (`/admin/setup`).
 
-#### Step 1: Configure Domain (Optional — Defaults to `localhost`)
-If deploying on a real domain (e.g., `panel.example.com`), update `.env.production`:
-```ini
-APP_URL=https://panel.example.com
-REVERB_ALLOWED_ORIGINS=https://panel.example.com
-SANCTUM_STATEFUL_DOMAINS=panel.example.com
-CONSOLE_ALLOWED_ORIGINS=https://panel.example.com
-```
-
-#### Step 2: Build & Start the Production Stack
-```bash
-make build-prod
-make up-prod
-```
-
-#### What happens automatically under the hood on first boot:
-1. **TLS Bootstrap (`cert-init`):** Checks `./docker/certs/` on the host. If `server.crt` and `server.key` are not present, it automatically generates a self-signed X.509 TLS certificate so Nginx can start immediately over HTTPS.
-2. **Production Safety Check:** `ognivo-backend` executes `php artisan app:check-production-config` and refuses to boot if any unsafe default passwords, debug flags, wildcard origins, or invalid session/origin settings (`SESSION_SECURE_COOKIE`, `SESSION_SAME_SITE`, `SESSION_DOMAIN`, `SESSION_COOKIE`, `SANCTUM_STATEFUL_DOMAINS`, `CONSOLE_ALLOWED_ORIGINS`) exist.
-3. **Automated Migrations & Strict Audit Grants:** Runs `php artisan migrate --force` and `php artisan audit:grants --force` (enforcing `INSERT`/`SELECT`-only privileges on audit tables). Database seeders are strictly disabled (`RUN_SEEDERS=false`).
-4. **HTTPS Ingress:** `ognivo-nginx` starts on ports `80` (redirects to HTTPS) and `443` (TLS 1.2/1.3).
-
-#### Step 3: Create the Initial Administrator Account
-Because demo seeders are disabled in production, create your first admin user via Artisan:
-```bash
-docker exec -it ognivo-backend php artisan admin:create admin@yourdomain.com --name="Super Admin"
-```
-*(Omit `--password=...` to have a strong 16-character password generated and printed to your terminal, or pass `--password="YourStrongPassword"`.)*
-
-- **Web Panel URL:** `https://localhost` *(or your configured `APP_URL`)*
-- **Health Check:** `https://localhost/up`
-
-#### Step 4: Configure the OS Image Catalog & Capability Profiles (Production)
-Because demo seeders are disabled in production, sign in as your administrator and open **OS Images** to add approved images (for example `ubuntu/24.04` or `debian/12`). Use **Fill from remote** to discover **Container** and **Virtual Machine** capability profiles (`has_cloud_init`, `cloud_init_alias_override`, `has_agent`, `default_user`) and choose the appropriate `ssh_server` mode (`present` for prepared golden images, or `install` for upstream `images.linuxcontainers.org` images). Without at least one usable capability profile, an image cannot be provisioned.
-
-#### Step 5: Replace the Self-Signed Nginx TLS Certificate (Optional)
-By default, browsers will show a self-signed certificate warning on `https://localhost`. To install a real certificate (e.g., Let's Encrypt or Custom CA), copy your certificate and private key into `./docker/certs/` and reload Nginx without downtime:
-
-```bash
-cp /path/to/fullchain.pem docker/certs/server.crt
-cp /path/to/privkey.pem docker/certs/server.key
-chmod 600 docker/certs/server.key
-chmod 644 docker/certs/server.crt
-
-# Reload Nginx configuration and certificates with zero downtime
-docker exec ognivo-nginx nginx -s reload
-```
-
-👉 *For full production details, Let's Encrypt volume mounts, and Day-2 operations, see [Production Deployment](../operations/production.md).*
+- **One-command installer, unattended env vars & manual steps:** [Installation Guide](installation.md#5-production-install)
+- **Guided first-run configuration (Platform, SMTP, Images, Compute Node, Quotas):** [First-Run Setup Wizard](setup-wizard.md)
+- **Real TLS certificates & day-2 operations:** [Production Deployment](../operations/production.md)
 
 ---
 

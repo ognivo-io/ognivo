@@ -9,6 +9,7 @@ return [
         'current_password_invalid' => 'The provided current password is incorrect.',
         'profile_updated' => 'Profile updated successfully.',
         'registration_disabled' => 'Public user registration is currently disabled by the platform administrator.',
+        'registration_success' => 'Registration successful! Your account is now active.',
         'reset_link_sent' => 'If an account with this email exists, a password reset link has been sent.',
         'reset_throttled' => 'Please wait before requesting another password reset link.',
         'reset_invalid_token' => 'This password reset link is invalid or has expired.',

@@ -18,6 +18,8 @@ export interface MeResponse {
   roles: string[];
   impersonation: ImpersonationStatus | null;
   session_expires_at: string | null;
+  setup_required?: boolean;
+  show_setup_wizard_nav?: boolean;
 }
 
 /**

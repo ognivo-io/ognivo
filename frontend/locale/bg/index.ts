@@ -33,6 +33,7 @@ import twoFactor from './twoFactor.ts'
 import drift from './drift.ts'
 import storage from './storage.ts'
 import suspension from './suspension.ts'
+import setupWizard from './setupWizard.ts'
 
 // missing or extra key vs en = build error
 const messages: Messages = {
@@ -70,6 +71,7 @@ const messages: Messages = {
   ...drift,
   ...storage,
   ...suspension,
+  ...setupWizard,
 }
 
 export default messages

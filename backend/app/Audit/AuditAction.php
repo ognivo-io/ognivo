@@ -95,6 +95,8 @@ enum AuditAction: string
 
     // Settings & Quota
     case SettingsUpdated = 'settings.updated';
+    case SetupCompleted = 'setup.completed';
+    case SetupDismissed = 'setup.dismissed';
     case QuotaGroupCreated = 'quota.group.created';
     case QuotaGroupUpdated = 'quota.group.updated';
     case QuotaDefaultUpdated = 'quota.default.updated';

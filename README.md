@@ -57,31 +57,32 @@ Scope limits are listed under [Known limitations](#known-limitations).
 
 Ognivo runs entirely inside Docker Compose containers — you do **not** need PHP, Node.js, MySQL, Redis, or VictoriaMetrics installed on your host machine.
 
-**Host requirements:** Docker 24+, Docker Compose v2 (`2.20+`), GNU Make, Bash, OpenSSL, and Git (minimum 2 CPU cores and 4 GB RAM for dev).
+**Host requirements:** Root access (`sudo`), Docker 24+, Docker Compose v2 (`2.20+`), GNU Make, Bash, OpenSSL, `curl`, Git, and free TCP ports `80` and `443`.
 
 ```bash
-git clone https://github.com/ognivo-io/ognivo.git
-cd ognivo
-make up-dev    # builds images, generates .env.development, migrates & seeds demo data
+curl -fsSL https://raw.githubusercontent.com/ognivo-io/ognivo/1.0.0-alpha.3/install.sh | sudo bash
 ```
 
-Wait until `make ps` reports containers as `healthy` (use `make logs-dev` to follow progress), then open:
+The installer validates prerequisites, collects your public hostname/IP and administrator email via `/dev/tty`, generates isolated production secrets in `/opt/ognivo/.env.production` (mode `0600`), creates a SAN-matching self-signed TLS certificate, starts the hardened production stack, verifies health and audit integrity, and prints the initial administrator password once. Sign in to launch the guided **First-Run Setup Wizard** (`/admin/setup`).
 
-| What                        | URL                         |
-|:--------------------------- |:--------------------------- |
-| Web panel                   | `http://localhost`          |
-| API documentation (OpenAPI) | `http://localhost/docs/api` |
-| Health check                | `http://localhost/up`       |
+> [!NOTE]
+> **Replace the self-signed TLS certificate** before exposing the panel to users. Copy your trusted certificate chain and private key (e.g., Let's Encrypt or a custom CA) into `/opt/ognivo/docker/certs/` and reload Nginx without downtime:
+> ```bash
+> sudo cp /path/to/fullchain.pem /opt/ognivo/docker/certs/server.crt
+> sudo cp /path/to/privkey.pem   /opt/ognivo/docker/certs/server.key
+> sudo chmod 644 /opt/ognivo/docker/certs/server.crt
+> sudo chmod 600 /opt/ognivo/docker/certs/server.key
+> sudo docker exec ognivo-nginx nginx -s reload
+> ```
+> See [Installing Real TLS Certificates](docs/operations/production.md#4-installing-real-tls-certificates-lets-encrypt--custom-ca) for Certbot hooks and bind-mount options.
 
-Demo accounts: `admin@ognivo.local` / `password` (Admin) and `customer@ognivo.local` / `password` (Customer).
-
-> [!CAUTION]
-> **Local development only.** The dev stack uses debug tooling and well-known demo credentials. Never expose it to the internet.
+*Contributing or testing locally?* See the [Development Environment](docs/getting-started/development.md) guide.
 
 ### Next steps & full guides
 
-- **Full installation, requirements & uninstall:** [Installation Guide](docs/getting-started/installation.md)
-- **Production deployment (HTTPS, TLS, hardening):** [Production Deployment Guide](docs/operations/production.md)
+- **Unattended mode, inspect-before-run & manual production install:** [Installation Guide](docs/getting-started/installation.md)
+- **Guided first-run configuration:** [First-Run Setup Wizard](docs/getting-started/setup-wizard.md)
+- **Production deployment (TLS replacement & day-2 operations):** [Production Deployment Guide](docs/operations/production.md)
 - **Connecting an Incus hypervisor:** [Compute Node Setup](docs/getting-started/compute-node-setup.md)
 - **Day-to-day commands & troubleshooting:** [Commands Reference](docs/operations/commands.md) and [Troubleshooting](docs/operations/troubleshooting.md)
 
@@ -94,7 +95,7 @@ Demo accounts: `admin@ognivo.local` / `password` (Admin) and `customer@ognivo.lo
 
 | Section                   | Guides                                                                                                                                                                                                                                                                                                                                                                                                                   |
 |:------------------------- |:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Getting started           | [Installation](docs/getting-started/installation.md), [Quickstart](docs/getting-started/quickstart.md), [Development environment](docs/getting-started/development.md), [Compute node setup](docs/getting-started/compute-node-setup.md)                                                                                                                                                                                                                         |
+| Getting started           | [Installation](docs/getting-started/installation.md), [Setup wizard](docs/getting-started/setup-wizard.md), [Quickstart](docs/getting-started/quickstart.md), [Development environment](docs/getting-started/development.md), [Compute node setup](docs/getting-started/compute-node-setup.md) |
 | Architecture and security | [System architecture](docs/architecture/overview.md), [Security and audit log](docs/architecture/security-and-audit.md)                                                                                                                                                                                                                                                                                                  |
 | Operations                | [Production deployment](docs/operations/production.md), [Configuration reference](docs/operations/configuration.md), [Commands](docs/operations/commands.md), [Scheduled tasks](docs/operations/commands.md#34-scheduled-tasks), [IPv6 host setup](docs/operations/ipv6-host-setup.md), [Plan reconciliation runbook](docs/operations/vps-plan-reconciliation.md), [Drift reconciliation runbook](docs/operations/drift-reconciliation.md), [Troubleshooting](docs/operations/troubleshooting.md) |
 | Reference                 | [Interactive OpenAPI & Manual QA](docs/testing/manual-qa.md#25-interactive-openapi-documentation) (`/docs/api` and `/docs/external-api` on a running panel)                                                                                                                                                                                                                                                             |

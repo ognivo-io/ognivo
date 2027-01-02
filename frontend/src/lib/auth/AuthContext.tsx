@@ -47,6 +47,10 @@ export interface AuthContextValue {
   setAllowTenantCustomResources: (allowed: boolean) => void;
   systemSettings: SystemSettings;
   setSystemSettings: (settings: SystemSettings) => void;
+  setupRequired: boolean;
+  setSetupRequired: (required: boolean) => void;
+  showSetupWizardNav: boolean;
+  setShowSetupWizardNav: (show: boolean) => void;
   impersonating: boolean;
   setImpersonating: (impersonating: boolean) => void;
   impersonatedUser: ImpersonatedUserInfo | null;
@@ -89,6 +93,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const [impersonatedUserState, setImpersonatedUserState] =
     useState<ImpersonatedUserInfo | null>(null);
+  const [setupRequiredState, setSetupRequiredState] = useState<boolean>(false);
+  const [showSetupWizardNavState, setShowSetupWizardNavState] = useState<boolean>(false);
   const [impersonatingState, setImpersonatingState] = useState<boolean>(false);
   const [isStoppingImpersonation, setIsStoppingImpersonation] = useState<boolean>(false);
 
@@ -111,6 +117,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearAllCachedFetchEntries();
     setUser(null);
     setRoles([]);
+    setSetupRequiredState(false);
+    setShowSetupWizardNavState(false);
     setImpersonatedUserState(null);
     setImpersonatingState(false);
   }, [clearSessionExpiryTimer]);
@@ -166,6 +174,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setImpersonatedUserState(impersonatedInfo);
       setImpersonatingState(Boolean(impersonatedInfo));
+      setSetupRequiredState(Boolean(!impersonatedInfo && res.setup_required));
+      setShowSetupWizardNavState(Boolean(!impersonatedInfo && res.show_setup_wizard_nav));
 
       enableEcho();
       scheduleEchoDisconnectAt(res.session_expires_at);
@@ -391,6 +401,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAllowTenantCustomResources,
       systemSettings: systemSettingsState,
       setSystemSettings,
+      setupRequired: setupRequiredState,
+      setSetupRequired: setSetupRequiredState,
+      showSetupWizardNav: showSetupWizardNavState,
+      setShowSetupWizardNav: setShowSetupWizardNavState,
       impersonating: impersonatingState,
       setImpersonating,
       impersonatedUser: impersonatedUserState,
@@ -420,6 +434,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAllowTenantCustomResources,
       systemSettingsState,
       setSystemSettings,
+      setupRequiredState,
+      showSetupWizardNavState,
       impersonatingState,
       setImpersonating,
       impersonatedUserState,

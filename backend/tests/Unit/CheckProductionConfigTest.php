@@ -159,13 +159,13 @@ final class CheckProductionConfigTest extends TestCase
         config([
             'app.key' => $validKey,
             'app.debug' => false,
-            'app.url' => 'https://panel.example.com',
+            'app.url' => 'https://panel.ognivo-cloud.io',
             'app.allow_fake_driver' => false,
             'app.run_seeders' => false,
             'database.connections.mysql.password' => 'super_secure_random_db_pass_1234',
             'database.connections.mysql.root_password' => 'super_secure_random_root_pass_5678',
             'reverb.apps.apps.0.secret' => 'super_secure_reverb_secret_9999',
-            'reverb.apps.apps.0.allowed_origins' => ['https://panel.example.com'],
+            'reverb.apps.apps.0.allowed_origins' => ['https://panel.ognivo-cloud.io'],
             'database.redis.default.password' => 'super_secure_redis_password_9876',
             'reverb.apps.apps.0.key' => 'valid_reverb_app_key_1234',
             'database.connections.audit.password' => 'super_secure_audit_pass_1234',
@@ -181,7 +181,7 @@ final class CheckProductionConfigTest extends TestCase
             'session.same_site' => 'strict',
             'session.domain' => null,
             'session.cookie' => '__Host-ognivo_session',
-            'sanctum.stateful' => ['panel.example.com'],
+            'sanctum.stateful' => ['panel.ognivo-cloud.io'],
             'metrics.enabled' => true,
             'metrics.victoriametrics.url' => 'http://victoriametrics:8428',
             'metrics.victoriametrics.http_password' => 'super_secure_vm_password_1234',
@@ -189,13 +189,13 @@ final class CheckProductionConfigTest extends TestCase
 
         $this->setEnv('APP_KEY', $validKey);
         $this->setEnv('APP_DEBUG', 'false');
-        $this->setEnv('APP_URL', 'https://panel.example.com');
+        $this->setEnv('APP_URL', 'https://panel.ognivo-cloud.io');
         $this->setEnv('ALLOW_FAKE_DRIVER', 'false');
         $this->setEnv('RUN_SEEDERS', 'false');
         $this->setEnv('DB_PASSWORD', 'super_secure_random_db_pass_1234');
         $this->setEnv('DB_ROOT_PASSWORD', 'super_secure_random_root_pass_5678');
         $this->setEnv('REVERB_APP_SECRET', 'super_secure_reverb_secret_9999');
-        $this->setEnv('REVERB_ALLOWED_ORIGINS', 'https://panel.example.com');
+        $this->setEnv('REVERB_ALLOWED_ORIGINS', 'https://panel.ognivo-cloud.io');
         $this->setEnv('REDIS_PASSWORD', 'super_secure_redis_password_9876');
         $this->setEnv('REVERB_APP_KEY', 'valid_reverb_app_key_1234');
         $this->setEnv('AUDIT_DB_PASSWORD', 'super_secure_audit_pass_1234');
@@ -209,7 +209,7 @@ final class CheckProductionConfigTest extends TestCase
         $this->setEnv('SESSION_SAME_SITE', 'strict');
         $this->setEnv('SESSION_DOMAIN', '');
         $this->setEnv('SESSION_COOKIE', '__Host-ognivo_session');
-        $this->setEnv('CONSOLE_ALLOWED_ORIGINS', 'https://panel.example.com');
+        $this->setEnv('CONSOLE_ALLOWED_ORIGINS', 'https://panel.ognivo-cloud.io');
         $this->setEnv('METRICS_ENABLED', 'true');
         $this->setEnv('VICTORIAMETRICS_URL', 'http://victoriametrics:8428');
         $this->setEnv('VICTORIAMETRICS_HTTP_PASSWORD', 'super_secure_vm_password_1234');
@@ -637,6 +637,28 @@ final class CheckProductionConfigTest extends TestCase
 
         $this->artisan('app:check-production-config')
             ->expectsOutputToContain('APP_URL points to a local/loopback address')
+            ->assertExitCode(1);
+    }
+
+    public function test_rejects_app_url_with_panel_example_com(): void
+    {
+        $this->setValidProductionConfig();
+        config(['app.url' => 'https://panel.example.com']);
+        $this->setEnv('APP_URL', 'https://panel.example.com');
+
+        $this->artisan('app:check-production-config')
+            ->expectsOutputToContain('example.com')
+            ->assertExitCode(1);
+    }
+
+    public function test_rejects_app_url_with_example_com(): void
+    {
+        $this->setValidProductionConfig();
+        config(['app.url' => 'https://example.com']);
+        $this->setEnv('APP_URL', 'https://example.com');
+
+        $this->artisan('app:check-production-config')
+            ->expectsOutputToContain('example.com')
             ->assertExitCode(1);
     }
 

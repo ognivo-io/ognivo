@@ -128,6 +128,9 @@ $actions = [
     'drift.resolved' => 'Drift report manually dismissed',
     'drift.state_synced' => 'VM state synchronized from hypervisor drift',
 
+    'setup.completed' => 'Initial setup wizard completed',
+    'setup.dismissed' => 'Initial setup wizard dismissed',
+
     'storage.volume.created' => 'Custom storage volume created',
     'storage.volume.attached' => 'Custom storage volume attached to instance',
     'storage.volume.detached' => 'Custom storage volume detached from instance',

@@ -165,30 +165,66 @@ After editing `.env.development`, run `make up-dev` again so containers are recr
 
 A hardened deployment: HTTPS on `443`, separate MySQL users for the application, migrations and the audit log, no internal ports exposed, and a startup check that refuses unsafe configuration.
 
-### Step 1: Generate secrets
+### Step 1: Automated One-Command Installer (Recommended)
+
+Run the production installer directly on the server (or download and inspect it first):
 
 ```bash
-make secrets
+# One-command interactive install
+curl -fsSL https://raw.githubusercontent.com/ognivo-io/ognivo/1.0.0-alpha.3/install.sh | sudo bash
+
+# Or download, inspect, and run
+curl -fsSL https://raw.githubusercontent.com/ognivo-io/ognivo/1.0.0-alpha.3/install.sh -o install.sh
+less install.sh
+sudo bash install.sh
 ```
 
-This creates `.env.production` (and `.env.development`) and fills in random values for `APP_KEY`, the Reverb keys, the MySQL passwords, the Redis password and the audit keys. Running it again never overwrites existing values.
+#### Interactive prompts & unattended environment variables
 
-### Step 2: Configure `.env.production`
+When no controlling terminal (`/dev/tty`) is available or `UNATTENDED=1` is set, the installer runs unattended and requires `PANEL_HOST` and `ADMIN_EMAIL`.
+
+| Env Var | Default | Required Unattended? | Purpose |
+| :--- | :--- | :--- | :--- |
+| `PANEL_HOST` | Primary host IP | **Yes** | Public hostname or IPv4/IPv6 literal (`localhost`, loopback, and `*.example.com` are rejected) |
+| `HYPERVISOR_ALLOW_PRIVATE_ENDPOINTS` | `false` | No | Allow connecting Incus nodes on private/LAN networks |
+| `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS` | `false` | No | Allow outbound webhooks to private/LAN addresses |
+| `APP_LOCALE` | `en` | No | Default locale (`en` or `bg`) for queued emails and background jobs |
+| `ADMIN_EMAIL` | *(none)* | **Yes** | Initial administrator email address |
+| `ADMIN_NAME` | `Administrator` | No | Initial administrator display name |
+| `INSTALL_DIR` | `/opt/ognivo` | No | Target installation directory |
+| `VERSION` | `1.0.0-alpha.3` | No | Target release tag (`main` only when explicitly set) |
+| `UNATTENDED` | `0` | No | Set to `1` to skip interactive prompts and confirmation |
+
+After completion, sign in with the printed administrator credentials to launch the [First-Run Setup Wizard](setup-wizard.md) (`/admin/setup`).
+
+### Manual Installation
+
+If you prefer to bootstrap manually instead of using `install.sh`:
+
+#### Manual Step 1: Generate production secrets
+
+```bash
+bash scripts/gen-secrets.sh --env production
+```
+
+This creates `.env.production` only (mode `0600`) without creating `.env.development` or `backend/.env`, and fills in random values for `APP_KEY`, Reverb keys, MySQL passwords, Redis password, audit keys, and VictoriaMetrics credentials.
+
+#### Manual Step 2: Configure `.env.production`
 
 Frontend configuration is runtime-driven: Node.js reads container environment variables upon request and feeds `<ConfigProvider>` and `GET /api/v1/config`. Changing variables in `.env.production` later only requires recreating or restarting the container (`make up-prod` or `docker compose restart frontend`), without running `make build-prod`.
 
 | Setting | What to put |
 | :--- | :--- |
-| `APP_URL` | The public URL, for example `https://panel.example.com` |
-| `REVERB_ALLOWED_ORIGINS` | The same origin, `https://panel.example.com`. A wildcard is rejected in production |
-| `SANCTUM_STATEFUL_DOMAINS` | The panel's hostname without scheme, `panel.example.com`. Required in production |
-| `CONSOLE_ALLOWED_ORIGINS` | The same exact origin, `https://panel.example.com` (no wildcard `*`). Required in production for `console-proxy` WebSocket `Origin` checks |
-| `SESSION_COOKIE` / `SESSION_SAME_SITE` / `SESSION_ABSOLUTE_LIFETIME` | Keep the production defaults (`__Host-ognivo_session`, `strict`, `1440`) and leave `SESSION_DOMAIN` unset (`__Host-` requires HTTPS, `Path=/`, and no `Domain`) |
-| `SCRAMBLE_ALLOW_PUBLIC` / `SCRAMBLE_TRY_IT_ENABLED` | Defaults to `false` in production so `/docs/api` is admin-only and interactive "Try it out" is disabled |
-| `HYPERVISOR_ALLOW_PRIVATE_ENDPOINTS` | `true` if any Incus node is on a private (RFC 1918) or loopback address. Production rejects those by default |
-| `MAIL_*` | Optional. Mail falls back to the log until SMTP is configured; see [Configuration](../operations/configuration.md) |
-
-For a local test of the production stack you can leave everything at the defaults (`localhost`).
+| `APP_URL` | Your real public HTTPS URL, for example `https://panel.acme.io` (do **not** use `localhost` or `panel.example.com`; `app:check-production-config` rejects both) |
+| `REVERB_ALLOWED_ORIGINS` | The same exact origin, `https://panel.acme.io`. Wildcards are rejected in production |
+| `SANCTUM_STATEFUL_DOMAINS` | The panel's hostname without scheme, `panel.acme.io` (`[ipv6],ipv6` for IPv6). Required in production |
+| `CONSOLE_ALLOWED_ORIGINS` | The same exact origin, `https://panel.acme.io` (no wildcard `*`). Required for `console-proxy` WebSocket checks |
+| `APP_LOCALE` | `en` or `bg` (default locale for queued emails and background jobs) |
+| `SESSION_COOKIE` / `SESSION_SAME_SITE` / `SESSION_ABSOLUTE_LIFETIME` | Keep defaults (`__Host-ognivo_session`, `strict`, `1440`) and leave `SESSION_DOMAIN` unset |
+| `SCRAMBLE_ALLOW_PUBLIC` / `SCRAMBLE_TRY_IT_ENABLED` | Defaults to `false` in production so `/docs/api` is admin-only and "Try it out" is disabled |
+| `HYPERVISOR_ALLOW_PRIVATE_ENDPOINTS` | `true` if any Incus node is on a private (RFC 1918) or loopback address |
+| `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS` | Set to `false` unless outbound webhooks must target private/LAN endpoints |
+| `MAIL_*` | Optional fallback. Runtime SMTP is configured in the [First-Run Setup Wizard](setup-wizard.md) or **System Settings** |
 
 The complete list is in the [Configuration Reference](../operations/configuration.md).
 
@@ -221,7 +257,7 @@ Without `--password`, a strong 16-character password is generated and printed on
 
 ### Step 5: Open the panel
 
-Open your `APP_URL` (for a local test: `https://localhost`) and sign in. The health check is `/up`.
+Open your configured `APP_URL` (for example `https://panel.acme.io`) and sign in to launch the [First-Run Setup Wizard](setup-wizard.md). The health check is `/up`.
 
 ### TLS certificates
 

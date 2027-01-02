@@ -91,6 +91,9 @@ final class SystemOverviewController extends Controller
         if ($dto->registrationEnabled !== null) {
             $this->overviewService->setRegistrationEnabled($dto->registrationEnabled);
         }
+        if ($dto->registrationVerificationEnabled !== null) {
+            $this->overviewService->setRegistrationVerificationEnabled($dto->registrationVerificationEnabled);
+        }
         if ($dto->allowVirtualMachines !== null) {
             $this->overviewService->setVmEnabled($dto->allowVirtualMachines);
         }
@@ -139,6 +142,7 @@ final class SystemOverviewController extends Controller
      *
      * @return array{
      *     registration_enabled: bool,
+     *     registration_verification_enabled: bool,
      *     allow_virtual_machines: bool,
      *     allow_containers: bool,
      *     allow_tenant_cloud_init: bool,
@@ -165,6 +169,7 @@ final class SystemOverviewController extends Controller
     {
         return [
             'registration_enabled' => $this->overviewService->isRegistrationEnabled(),
+            'registration_verification_enabled' => $this->overviewService->isRegistrationVerificationEnabled(),
             'allow_virtual_machines' => $this->overviewService->isVmEnabled(),
             'allow_containers' => $this->overviewService->isContainerEnabled(),
             'allow_tenant_cloud_init' => $this->overviewService->isTenantCloudInitAllowed(),

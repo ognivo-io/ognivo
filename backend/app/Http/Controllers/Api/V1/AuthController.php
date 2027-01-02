@@ -136,13 +136,21 @@ final class AuthController extends Controller
         /** @var User $user */
         $user = $request->user();
         $user->load(['quota', 'roles', 'quotaGroup']);
+        $impersonation = $this->resolveImpersonationPayload($request);
 
-        return response()->json([
+        $payload = [
             'user' => new UserResource($user),
             'roles' => $user->getRoleNames(),
-            'impersonation' => $this->resolveImpersonationPayload($request),
+            'impersonation' => $impersonation,
             'session_expires_at' => $this->resolveSessionExpiresAt($request),
-        ]);
+        ];
+
+        if ($user->hasRole('admin') && $impersonation === null) {
+            $payload['setup_required'] = ! SystemSetting::isSetupFinished();
+            $payload['show_setup_wizard_nav'] = SystemSetting::getSetupCompletedAt() === null;
+        }
+
+        return response()->json($payload);
     }
 
     /**
@@ -170,7 +178,8 @@ final class AuthController extends Controller
         $metricsConfig = app(VmMetricsConfigService::class);
 
         return response()->json([
-            'registration_enabled' => SystemSetting::isRegistrationEnabled(),
+            'registration_enabled' => SystemSetting::isPublicRegistrationOpen(),
+            'registration_verification_enabled' => SystemSetting::isRegistrationVerificationEnabled(),
             'allow_virtual_machines' => SystemSetting::isVmEnabled(),
             'allow_containers' => SystemSetting::isContainerEnabled(),
             'allow_tenant_cloud_init' => SystemSetting::isTenantCloudInitAllowed(),

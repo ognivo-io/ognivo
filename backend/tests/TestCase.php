@@ -145,5 +145,12 @@ abstract class TestCase extends BaseTestCase
         if ($profiles !== []) {
             DB::table('image_type_profiles')->insertOrIgnore($profiles);
         }
+
+        DB::table('system_settings')->insertOrIgnore([
+            'key' => 'setup.completed_at',
+            'value' => json_encode($now->toISOString()),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
     }
 }

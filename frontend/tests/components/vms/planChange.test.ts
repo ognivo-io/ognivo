@@ -239,6 +239,9 @@ function loadChangePlanModalModule(): ChangePlanModalModule {
       if (specifier === "@/lib/toast/ToastContext") return toastStub;
       if (specifier === "@/lib/hooks/useModalEscape") return { useModalEscape: () => {} };
       if (specifier === "@/lib/registry/slotRegistry") return { getSlotComponents };
+      if (specifier === "@/components/ui/Stepper") {
+        return loadRelative("../../../src/components/ui/Stepper.tsx");
+      }
       if (specifier === "@/components/plans/VpsPlanCard") {
         return {
           formatPlanRam: formatPlanRamStub,

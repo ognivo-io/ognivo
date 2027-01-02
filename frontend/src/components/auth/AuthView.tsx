@@ -107,6 +107,11 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
     try {
       if (isRegister) {
         const res = await api.register(name, email, password, passwordConfirmation);
+        if (res.user.status === "active") {
+          const me = await api.getMe();
+          onAuthSuccess(me.user, me.roles, me.session_expires_at);
+          return;
+        }
         setVerificationSentMessage(res.message || t("verifyEmailPendingNotice"));
         setIsRegister(false);
         setPassword("");

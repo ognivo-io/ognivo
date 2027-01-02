@@ -20,6 +20,7 @@ import {
   KeyRound,
   Plug,
   ShieldAlert,
+  Sparkles,
 } from "lucide-react";
 import { User } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -36,6 +37,7 @@ interface SidebarProps {
   activeTab: TabType;
   onTabChange: (tab: TabType) => void;
   showStorage?: boolean;
+  showSetupWizard?: boolean;
   counts: {
     vms: number;
     volumes?: number;
@@ -65,6 +67,7 @@ export function Sidebar({
   activeTab,
   onTabChange,
   showStorage = true,
+  showSetupWizard = false,
   counts,
   isOpen,
   onClose,
@@ -517,6 +520,19 @@ export function Sidebar({
                       <span>{t("menuAuditLog")}</span>
                     </div>
                   </Link>
+
+                  {showSetupWizard && (
+                    <Link
+                      href="/admin/setup"
+                      onClick={() => handleNavClick("adminSetup")}
+                      className={primaryItemClass(activeTab === "adminSetup")}
+                    >
+                      <div className="flex items-center space-x-3">
+                        <Sparkles className={iconClass(activeTab === "adminSetup")} />
+                        <span>{t("setupWizardMenuLabel")}</span>
+                      </div>
+                    </Link>
+                  )}
 
                   {onOpenSettings && (
                     <button

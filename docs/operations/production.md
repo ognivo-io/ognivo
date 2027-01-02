@@ -16,20 +16,7 @@ Step-by-step guide to configure, build, deploy, and operate the **Ognivo** produ
 
 ## 2. Configure, Build & Launch
 
-### Step 1: Generate Secrets & Set Your Domain
-```bash
-# 1. Generate production secrets (.env.production) if not already initialized
-make secrets
-```
-
-If deploying on a custom domain (e.g., `panel.example.com`), edit `.env.production`:
-```ini
-APP_URL=https://panel.example.com
-REVERB_ALLOWED_ORIGINS=https://panel.example.com
-SANCTUM_STATEFUL_DOMAINS=panel.example.com
-CONSOLE_ALLOWED_ORIGINS=https://panel.example.com
-```
-*(Note: Frontend configuration is runtime-driven — Node.js reads container environment variables upon request and feeds `<ConfigProvider>` and `GET /api/v1/config`. Changing variables in `.env.production` only requires recreating or restarting the container with `make up-prod` or `docker compose restart frontend`, without `make build-prod`.)*
+For initial production bootstrapping (either via the one-command `install.sh` script or manual `.env.production` setup), follow the [Installation Guide](../getting-started/installation.md#5-production-install) and then complete the guided [First-Run Setup Wizard](../getting-started/setup-wizard.md) (`/admin/setup`).
 
 > [!IMPORTANT]
 > **First-Party Web Interface & Upgrade Deployment Order:**
@@ -41,26 +28,7 @@ CONSOLE_ALLOWED_ORIGINS=https://panel.example.com
 >   docker exec -it ognivo-backend php artisan auth:purge-legacy-tokens --force
 >   ```
 
-### Step 2: Build & Start the Production Stack
-```bash
-# 2. Build self-contained production Docker images
-make build-prod
-
-# 3. Start the production stack in detached mode
-make up-prod
-```
-
-> [!TIP]
-> If the `ognivo-*:prod` images have never been built on the host, `make up-prod` will build them automatically. Running `make build-prod` explicitly is only needed when deploying code or dependency updates, not when changing environment variables in `.env.production`.
-
-Verify that all containers report `Up ... (healthy)`:
-
-```bash
-make ps
-```
-
-- **Web Panel & API:** `https://localhost` *(or your configured `APP_URL`)*
-- **Health Endpoint:** `https://localhost/up` (`200 OK`)
+Verify that all containers report `Up ... (healthy)` with `make ps`. Your panel is served at your configured `APP_URL` (for example `https://panel.acme.io`) and its health probe responds at `/up` (`200 OK`).
 
 ---
 
