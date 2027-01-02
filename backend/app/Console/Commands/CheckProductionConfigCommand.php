@@ -198,6 +198,10 @@ final class CheckProductionConfigCommand extends Command
             if (in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
                 $violations[] = "APP_URL points to a local/loopback address ('$appUrl'). A public production hostname is required.";
             }
+
+            if ($host === 'example.com' || str_ends_with($host, '.example.com')) {
+                $violations[] = "APP_URL uses a placeholder example.com domain ('$appUrl'). Set APP_URL to your real production hostname or IP.";
+            }
         }
 
         // 19. SESSION_SAME_SITE check: must be 'strict' in production

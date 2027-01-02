@@ -25,6 +25,7 @@ final readonly class UpdateSettingsDTO
      */
     public function __construct(
         public ?bool $registrationEnabled = null,
+        public ?bool $registrationVerificationEnabled = null,
         public ?bool $allowVirtualMachines = null,
         public ?bool $allowContainers = null,
         public ?bool $allowTenantCloudInit = null,
@@ -56,6 +57,7 @@ final readonly class UpdateSettingsDTO
 
         return new self(
             registrationEnabled: isset($data['registration_enabled']) ? Cast::bool($data['registration_enabled']) : null,
+            registrationVerificationEnabled: isset($data['registration_verification_enabled']) ? Cast::bool($data['registration_verification_enabled']) : null,
             allowVirtualMachines: isset($data['allow_virtual_machines']) ? Cast::bool($data['allow_virtual_machines']) : null,
             allowContainers: isset($data['allow_containers']) ? Cast::bool($data['allow_containers']) : null,
             allowTenantCloudInit: isset($data['allow_tenant_cloud_init']) ? Cast::bool($data['allow_tenant_cloud_init']) : null,

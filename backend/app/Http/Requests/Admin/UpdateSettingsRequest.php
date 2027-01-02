@@ -26,6 +26,7 @@ final class UpdateSettingsRequest extends FormRequest
     {
         return [
             'registration_enabled' => ['sometimes', 'boolean'],
+            'registration_verification_enabled' => ['sometimes', 'boolean'],
             'allow_virtual_machines' => ['sometimes', 'boolean'],
             'allow_containers' => ['sometimes', 'boolean'],
             'allow_tenant_cloud_init' => ['sometimes', 'boolean'],

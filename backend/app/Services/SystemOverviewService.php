@@ -225,6 +225,25 @@ final class SystemOverviewService
     }
 
     /**
+     * Check if email verification is required for newly registered users.
+     */
+    public function isRegistrationVerificationEnabled(): bool
+    {
+        return SystemSetting::isRegistrationVerificationEnabled();
+    }
+
+    /**
+     * Update email verification requirement toggle.
+     */
+    public function setRegistrationVerificationEnabled(bool $enabled): void
+    {
+        SystemSetting::updateOrCreate(
+            ['key' => 'registration_verification_enabled'],
+            ['value' => $enabled]
+        );
+    }
+
+    /**
      * Check if full virtual machines are enabled.
      */
     public function isVmEnabled(): bool
