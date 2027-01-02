@@ -23,6 +23,7 @@ import {
   type SystemSettings,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { Alert } from "@/components/ui/Alert";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
 import { Stepper } from "@/components/ui/Stepper";
@@ -445,12 +446,7 @@ export function SetupWizardView() {
 
       {/* Step Body */}
       <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 shadow-sm space-y-5">
-        {error && (
-          <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 flex items-center space-x-2">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
+        <Alert variant="error" size="md">{error}</Alert>
 
         {currentStepId === "platform" && (
           <div className="space-y-4">
@@ -483,13 +479,9 @@ export function SetupWizardView() {
           <div className="space-y-4">
             <p className="text-xs text-gray-500 dark:text-gray-400">{t("setupWizardStep2Desc")}</p>
             {missingSmtpWarning && (
-              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 flex items-start space-x-2.5">
-                <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-500" />
-                <div>
-                  <div className="font-bold">{t("setupWizardStep2SmtpWarningTitle")}</div>
-                  <p className="mt-0.5 opacity-90">{t("setupWizardStep2SmtpWarningDesc")}</p>
-                </div>
-              </div>
+              <Alert variant="warning" size="md" title={t("setupWizardStep2SmtpWarningTitle")}>
+                {t("setupWizardStep2SmtpWarningDesc")}
+              </Alert>
             )}
             <SmtpSettingsTab
               smtpEnabled={form.smtpEnabled}

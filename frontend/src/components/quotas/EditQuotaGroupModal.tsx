@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { X, Layers, CheckCircle2, Loader2, Sparkles, AlertCircle } from "lucide-react";
+import { X, Layers, CheckCircle2, Loader2, Sparkles } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { api, QuotaGroup } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
@@ -113,16 +114,9 @@ export function EditQuotaGroupModal({ quotaGroup, onClose, onSuccess }: EditQuot
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-7 py-5">
           {/* Sync notification banner */}
-          <div className="mb-4 p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-blue-600 dark:text-blue-400 flex items-center space-x-2">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            <span>{t("syncNotice")}</span>
-          </div>
+          <Alert variant="info" className="mb-4">{t("syncNotice")}</Alert>
 
-          {error && (
-            <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-              {error}
-            </div>
-          )}
+          <Alert variant="error" className="mb-4">{error}</Alert>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-3">

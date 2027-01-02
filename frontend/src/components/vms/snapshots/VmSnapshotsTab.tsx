@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Alert } from "@/components/ui/Alert";
 import {
   Camera,
   RotateCcw,
@@ -404,11 +405,8 @@ export function VmSnapshotsTab({ vm, user, isAdmin }: VmSnapshotsTabProps) {
       )}
 
       {hasLeftoverScheduled && (
-        <div
-          data-testid="vm-auto-snapshots-downgrade-notice"
-          className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300"
-        >
-          {t("snapshotAutoDowngradeNotice")}
+        <div data-testid="vm-auto-snapshots-downgrade-notice">
+          <Alert variant="warning">{t("snapshotAutoDowngradeNotice")}</Alert>
         </div>
       )}
 

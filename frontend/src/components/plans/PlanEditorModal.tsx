@@ -1,13 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert } from "@/components/ui/Alert";
 import {
-  AlertCircle,
   Archive,
   ArchiveRestore,
   CheckCircle2,
   EyeOff,
-  Info,
   Loader2,
   Rocket,
   Save,
@@ -629,10 +628,7 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
         </div>
       </div>
 
-      <div className="p-3 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-start gap-2.5 text-xs text-blue-700 dark:text-blue-300">
-        <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
-        <span>{t("vpsPlanNetworkPoolNote")}</span>
-      </div>
+      <Alert variant="info">{t("vpsPlanNetworkPoolNote")}</Alert>
 
       <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-950/60 border border-gray-200 dark:border-gray-800 space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -831,12 +827,7 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 pb-6 sm:pb-8 pt-6 space-y-6">
-        {error && (
-          <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            <span>{error}</span>
-          </div>
-        )}
+        <Alert variant="error" size="md">{error}</Alert>
 
         {!isEditMode ? (
           <form onSubmit={(e) => void handleCreateSubmit(e)} className="space-y-6">

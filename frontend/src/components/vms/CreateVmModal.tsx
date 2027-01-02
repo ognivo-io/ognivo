@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { X, Server, AlertCircle, Loader2 } from "lucide-react";
+import { X, Server, Loader2 } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import {
   ApiError,
   HostNode,
@@ -934,12 +935,7 @@ export function CreateVmModal({
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           <div className="p-5 space-y-4 overflow-y-auto flex-1">
-            {error && (
-              <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-600 dark:text-red-400 text-xs flex items-center space-x-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
+            <Alert variant="error">{error}</Alert>
 
             {/* 1. Basics (full-width 2-column row) */}
             <BasicsSection

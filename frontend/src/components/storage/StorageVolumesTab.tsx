@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { Alert } from "@/components/ui/Alert";
 import {
   AlertCircle,
   AlertTriangle,
@@ -129,11 +130,7 @@ function ConfirmAbsenceModal({
           )}
         </p>
 
-        {error && (
-          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-            {error}
-          </div>
-        )}
+        <Alert variant="error">{error}</Alert>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

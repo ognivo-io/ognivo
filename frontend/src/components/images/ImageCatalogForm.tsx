@@ -9,8 +9,8 @@ import {
   ChevronRight,
   Box,
   Cpu,
-  AlertCircle,
 } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import {
   api,
   ApiError,
@@ -603,12 +603,7 @@ export function ImageCatalogForm({
 
             {draft.enabled && (
               <div className="space-y-3 pt-1">
-                {activeError && (
-                  <div className="flex items-start space-x-2 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-[11px]">
-                    <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                    <span>{activeError}</span>
-                  </div>
-                )}
+                <Alert variant="error">{activeError}</Alert>
 
                 <div className="space-y-2">
                   <label className="flex items-center space-x-2 cursor-pointer text-xs text-gray-700 dark:text-gray-300">
@@ -723,11 +718,7 @@ export function ImageCatalogForm({
       onSubmit={handleSubmit}
       className={embedded ? "space-y-4" : "p-6 space-y-4 max-h-[80vh] overflow-y-auto"}
     >
-      {error && (
-        <div className="p-3 bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs rounded-xl">
-          {error}
-        </div>
-      )}
+      <Alert variant="error">{error}</Alert>
 
       <div>
         <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">

@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
+import { Alert } from "@/components/ui/Alert";
 import {
-  AlertCircle,
   Check,
   Cpu,
   HardDrive,
@@ -143,12 +143,8 @@ export function SizeSection({
           </label>
 
           {isSelectedHostManualOnly && (
-            <div
-              data-testid="create-vm-manual-pool-notice"
-              className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-700 dark:text-amber-300 text-xs flex items-start space-x-2"
-            >
-              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <span>{t("vpsPlanManualPoolNotice")}</span>
+            <div data-testid="create-vm-manual-pool-notice">
+              <Alert variant="warning">{t("vpsPlanManualPoolNotice")}</Alert>
             </div>
           )}
 

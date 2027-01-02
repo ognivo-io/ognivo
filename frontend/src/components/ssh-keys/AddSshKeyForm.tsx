@@ -3,6 +3,7 @@
 import React, { useId, useState } from "react";
 import { AlertCircle, KeyRound, Loader2 } from "lucide-react";
 import { api, ApiError, type SshKeyItem } from "@/lib/api";
+import { Alert } from "@/components/ui/Alert";
 import { useI18n } from "@/lib/i18n/I18nContext";
 
 export interface UseAddSshKeyFormOptions {
@@ -155,12 +156,7 @@ export function AddSshKeyFormFields({
 
   return (
     <>
-      {form.serverError && (
-        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs flex items-start space-x-2">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{form.serverError}</span>
-        </div>
-      )}
+      <Alert variant="error">{form.serverError}</Alert>
 
       {/* Key Name */}
       <div>

@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Layers, Loader2, AlertCircle } from "lucide-react";
+import { Layers, Loader2 } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import type { ImageCatalogCounts } from "@/lib/api";
 import {
   SelectionFlow,
@@ -111,12 +112,7 @@ export function HostImagesSection({
       </div>
 
       {/* Inline Validation Notice */}
-      {validationError && (
-        <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 flex items-center space-x-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{validationError}</span>
-        </div>
-      )}
+      <Alert variant="error">{validationError}</Alert>
 
       {/* Image Selection Drawer */}
       <ImageSelectionDrawer

@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { Alert } from "@/components/ui/Alert";
 import {
-  AlertCircle,
   AlertTriangle,
   KeyRound,
   Loader2,
@@ -418,12 +418,7 @@ export function ReinstallVmModal({
               <span>{t("reinstallModalWarning")}</span>
             </div>
 
-            {error && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs flex items-center space-x-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
+            <Alert variant="error">{error}</Alert>
 
             {/* OS Image Selector */}
             <div className="space-y-1.5">

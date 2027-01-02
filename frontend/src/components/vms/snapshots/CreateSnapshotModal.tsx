@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { X, Camera, AlertCircle, Loader2, Info } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { VirtualMachine, VmSnapshot, api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useToast } from "@/lib/toast/ToastContext";
@@ -179,17 +180,12 @@ export function CreateSnapshotModal({
 
           {/* Unavailable Host Notice */}
           {isHostUnavailable && (
-            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-600 dark:text-amber-400">
-              {hostUnavailableTooltip}
-            </div>
+            <Alert variant="warning">{hostUnavailableTooltip}</Alert>
           )}
 
           {/* Quota Error / General Error */}
           {(isQuotaExceeded || serverError) && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs flex items-start space-x-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{serverError || t("snapshotQuotaExceeded")}</span>
-            </div>
+            <Alert variant="error">{serverError || t("snapshotQuotaExceeded")}</Alert>
           )}
 
           {/* Snapshot Name Input */}

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { X, Layers, CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import { api, QuotaGroup } from "@/lib/api";
+import { Alert } from "@/components/ui/Alert";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 import {
@@ -100,11 +101,7 @@ export function CreateQuotaGroupModal({ onClose, onSuccess }: CreateQuotaGroupMo
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-7 py-5">
-          {error && (
-            <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-              {error}
-            </div>
-          )}
+          <Alert variant="error" className="mb-4">{error}</Alert>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-3">

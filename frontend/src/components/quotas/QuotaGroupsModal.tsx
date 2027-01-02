@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { X, Layers, Plus, Edit2, Trash2, Sparkles, Users, RefreshCw, AlertCircle } from "lucide-react";
+import { X, Layers, Plus, Edit2, Trash2, Sparkles, Users, RefreshCw } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { QuotaGroup, api } from "@/lib/api";
 import { extractPaginationMeta } from "@/lib/api/client";
 import { PaginationBar } from "@/components/ui/PaginationBar";
@@ -144,12 +145,7 @@ export function QuotaGroupsModal({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 pb-6 sm:pb-8 pt-6">
-          {error && (
-            <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 flex items-center space-x-2">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+          <Alert variant="error" size="md" className="mb-5">{error}</Alert>
 
           {/* Groups Grid / Cards */}
           {loading && groups.length === 0 ? (

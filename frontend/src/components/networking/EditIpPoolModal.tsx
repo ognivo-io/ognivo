@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { X, Network, Server, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
+import { X, Network, Server, Loader2, CheckCircle2 } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { api, ApiError, IpPool } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
@@ -243,19 +244,12 @@ export function EditIpPoolModal({ pool, onClose, onSuccess }: EditIpPoolModalPro
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 pb-6 sm:pb-8 pt-6">
-        {error && (
-          <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-            {error}
-          </div>
-        )}
+        <Alert variant="error" size="md" className="mb-5">{error}</Alert>
 
         {hasAllocations && (
-          <div className="mb-5 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-300 flex items-start space-x-2">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            <span>
-              {t("poolHasAllocationsWarning")}
-            </span>
-          </div>
+          <Alert variant="warning" size="md" className="mb-5">
+            {t("poolHasAllocationsWarning")}
+          </Alert>
         )}
 
         <form method="post" onSubmit={handleSubmit} className="space-y-4">

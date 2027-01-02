@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { Alert } from "@/components/ui/Alert";
 import {
   AlertTriangle,
   Eye,
@@ -385,9 +386,7 @@ export function AccessCredentialsControl({
                 <span>{t("accessSshKeysLoading")}</span>
               </div>
             ) : sshKeysLoadError && sshKeys.length === 0 ? (
-              <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-                {sshKeysLoadError}
-              </div>
+              <Alert variant="error">{sshKeysLoadError}</Alert>
             ) : sshKeys.length === 0 ? (
               !isInlineAddKeyOpen && (
                 <div className="p-2.5 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] text-gray-500 dark:text-gray-400 flex items-start space-x-2">

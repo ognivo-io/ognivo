@@ -1,9 +1,10 @@
 "use client";
 
 import React from "react";
-import { AlertTriangle, Check, Copy, KeyRound, X } from "lucide-react";
+import { Check, Copy, KeyRound, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useCopyFeedback } from "@/lib/hooks/useCopyFeedback";
+import { Alert } from "@/components/ui/Alert";
 
 interface OneTimeSecretRevealModalProps {
   secret: string | null;
@@ -54,10 +55,7 @@ export function OneTimeSecretRevealModal({
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-300">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{t("integrations.secret.warning")}</span>
-          </div>
+          <Alert variant="warning">{t("integrations.secret.warning")}</Alert>
 
           <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-900/80 border border-gray-200 dark:border-gray-700 font-mono text-xs text-gray-900 dark:text-gray-100 break-all select-all">
             {secret}

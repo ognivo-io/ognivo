@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Alert } from "@/components/ui/Alert";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -118,10 +119,9 @@ export function PlanProgressStep({
       )}
 
       {activeChange.status === "completed" && (
-        <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-start gap-2.5 text-xs text-emerald-700 dark:text-emerald-300">
-          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-          <span>{t("vpsPlanChangeCompletedNotice")}</span>
-        </div>
+        <Alert variant="success" size="md">
+          {t("vpsPlanChangeCompletedNotice")}
+        </Alert>
       )}
 
       {activeChange.status === "cancelled" && (

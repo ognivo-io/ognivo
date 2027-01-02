@@ -11,6 +11,7 @@ import {
   X,
   Search,
 } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { api, HostNode, PanelCertificateInfo } from "@/lib/api";
 import { extractPaginationMeta } from "@/lib/api/client";
 import { useI18n } from "@/lib/i18n/I18nContext";
@@ -338,17 +339,19 @@ export function NodesTab({
 
       {/* Action message alert */}
       {actionMessage && (
-        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-3">
-          <span>{actionMessage}</span>
-          <button
-            type="button"
-            onClick={() => setActionMessage(null)}
-            aria-label="Dismiss message"
-            className="p-1 rounded-lg hover:bg-emerald-500/20 transition shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        <Alert variant="success">
+          <div className="flex items-center justify-between gap-3">
+            <span>{actionMessage}</span>
+            <button
+              type="button"
+              onClick={() => setActionMessage(null)}
+              aria-label="Dismiss message"
+              className="p-1 rounded-lg hover:bg-emerald-500/20 transition shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </Alert>
       )}
 
       {/* Panel Client Certificate (mTLS) Card */}
