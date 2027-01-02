@@ -56,6 +56,8 @@ final class CheckProductionConfigTest extends TestCase
         'METRICS_ENABLED',
         'VICTORIAMETRICS_URL',
         'VICTORIAMETRICS_HTTP_PASSWORD',
+        'WEBHOOK_ALLOW_PRIVATE_ENDPOINTS',
+        'WEBHOOK_ALLOWED_PRIVATE_HOSTS',
     ];
 
     private const array TRACKED_CONFIGS = [
@@ -87,6 +89,8 @@ final class CheckProductionConfigTest extends TestCase
         'metrics.enabled',
         'metrics.victoriametrics.url',
         'metrics.victoriametrics.http_password',
+        'webhooks.allow_private_endpoints',
+        'webhooks.allowed_private_hosts',
     ];
 
     protected function setUp(): void
@@ -185,6 +189,8 @@ final class CheckProductionConfigTest extends TestCase
             'metrics.enabled' => true,
             'metrics.victoriametrics.url' => 'http://victoriametrics:8428',
             'metrics.victoriametrics.http_password' => 'super_secure_vm_password_1234',
+            'webhooks.allow_private_endpoints' => false,
+            'webhooks.allowed_private_hosts' => [],
         ]);
 
         $this->setEnv('APP_KEY', $validKey);
@@ -213,6 +219,8 @@ final class CheckProductionConfigTest extends TestCase
         $this->setEnv('METRICS_ENABLED', 'true');
         $this->setEnv('VICTORIAMETRICS_URL', 'http://victoriametrics:8428');
         $this->setEnv('VICTORIAMETRICS_HTTP_PASSWORD', 'super_secure_vm_password_1234');
+        $this->setEnv('WEBHOOK_ALLOW_PRIVATE_ENDPOINTS', 'false');
+        $this->setEnv('WEBHOOK_ALLOWED_PRIVATE_HOSTS', '');
     }
 
     public function test_valid_configuration_passes(): void
@@ -685,5 +693,37 @@ final class CheckProductionConfigTest extends TestCase
 
         $this->artisan('app:check-production-config')
             ->assertExitCode(0);
+    }
+
+    public function test_warns_when_webhook_allow_private_endpoints_is_enabled(): void
+    {
+        $this->setValidProductionConfig();
+        config(['webhooks.allow_private_endpoints' => true]);
+        $this->setEnv('WEBHOOK_ALLOW_PRIVATE_ENDPOINTS', 'true');
+
+        $this->artisan('app:check-production-config')
+            ->expectsOutputToContain('WARNING: WEBHOOK_ALLOW_PRIVATE_ENDPOINTS is enabled in production')
+            ->assertExitCode(0);
+    }
+
+    public function test_accepts_valid_webhook_allowed_private_hosts(): void
+    {
+        $this->setValidProductionConfig();
+        config(['webhooks.allowed_private_hosts' => ['billing.lan', '10.20.0.5', '172.18.0.0/16']]);
+        $this->setEnv('WEBHOOK_ALLOWED_PRIVATE_HOSTS', 'billing.lan,10.20.0.5,172.18.0.0/16');
+
+        $this->artisan('app:check-production-config')
+            ->assertExitCode(0);
+    }
+
+    public function test_rejects_wildcard_or_invalid_webhook_allowed_private_hosts(): void
+    {
+        $this->setValidProductionConfig();
+        config(['webhooks.allowed_private_hosts' => ['*.lan']]);
+        $this->setEnv('WEBHOOK_ALLOWED_PRIVATE_HOSTS', '*.lan');
+
+        $this->artisan('app:check-production-config')
+            ->expectsOutputToContain('WEBHOOK_ALLOWED_PRIVATE_HOSTS contains an invalid or wildcard entry')
+            ->assertExitCode(1);
     }
 }

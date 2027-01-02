@@ -63,7 +63,8 @@ The development example (`.env.development.example`) differs from the production
 | `APP_ENV` | `production` | `production` | Runtime environment (`local` or `production`). `production` enables `app:check-production-config` on container start |
 | `APP_KEY` | *(none)* | generated | Primary AES-256-CBC key encrypting mTLS keys, host tokens, webhook signing secrets, ephemeral access provisions, and the stored SMTP password |
 | `APP_PREVIOUS_KEYS` | *(none)* | commented out | Comma-separated previous `APP_KEY` values (full value including the `base64:` prefix) used during key rotation. Must stay set until `php artisan app:reencrypt-secrets --status` reports `0` secrets on a previous key and exits `0` |
-| `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS` | `true` | `true` | Enabled by default (`true`) for effortless setup with self-hosted, same-host, Docker, or LAN billing receivers (FOSSBilling, WHMCS). Set to `false` in hardened production environments to enforce `https://` and block SSRF to loopback, link-local, or private network addresses |
+| `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS` | `false` | `false` | Disabled by default (`false`) to enforce `https://` in production and block SSRF to loopback, link-local, metadata, and private/reserved networks (`WebhookUrlGuard`). Prefer `WEBHOOK_ALLOWED_PRIVATE_HOSTS` for specific LAN/Docker billing receivers; enabling this global flag in production emits a startup warning |
+| `WEBHOOK_ALLOWED_PRIVATE_HOSTS` | *(empty)* | commented out | Comma-separated allowlist of exact hostnames, IP literals, or IPv4/IPv6 CIDR ranges (no wildcards) permitted for private/LAN webhook deliveries while `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS=false` |
 | `WEBHOOK_TIMEOUT_SECONDS` | `10` | `10` | HTTP request timeout (seconds) for outbound webhook deliveries |
 | `APP_DEBUG` | `false` | `false` | Must be `false` in production (enforced on boot) |
 | `APP_URL` | `http://localhost` | `https://panel.example.com` | Canonical public URL of the panel. Also the default for `REVERB_ALLOWED_ORIGINS` |
@@ -305,6 +306,7 @@ These variables are **development and QA-only** (defined in `.env.development.ex
 | `SCRAMBLE_ALLOW_PUBLIC` | `true` | `false` |
 | `SCRAMBLE_TRY_IT_ENABLED` | `false` | `false` |
 | `HYPERVISOR_ALLOW_PRIVATE_ENDPOINTS` | `true` | `false` |
+| `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS` | `true` | `false` |
 | `ALLOW_FAKE_DRIVER` | `true` (enables backend emulation and `features.fake_driver` via `/api/v1/config`) | `false` |
 | `PROVISION_HOST_*_RESERVE_*` | `0` / `0` / `0` | `1` core / `2048` MB / `20` GB |
 | `AUDIT_STRICT_GRANTS` | `false` | `true` |
@@ -359,6 +361,8 @@ When `APP_ENV=production`, `backend/docker-entrypoint.sh` runs `php artisan app:
 21. `SESSION_COOKIE` not starting with `__Host-`.
 22. `SANCTUM_STATEFUL_DOMAINS` empty.
 23. `CONSOLE_ALLOWED_ORIGINS` empty or containing wildcard `*`.
+24. `VICTORIAMETRICS_URL` empty or `VICTORIAMETRICS_HTTP_PASSWORD` empty/unsafe when `METRICS_ENABLED=true`.
+25. `WEBHOOK_ALLOWED_PRIVATE_HOSTS` containing invalid host/IP/CIDR syntax or a wildcard `*`. (Setting `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS=true` emits a startup warning recommending `WEBHOOK_ALLOWED_PRIVATE_HOSTS`.)
 
 Run `make secrets` to generate valid values for all secret entries above.
 

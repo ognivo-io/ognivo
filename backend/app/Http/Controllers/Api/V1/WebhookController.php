@@ -16,6 +16,7 @@ use App\Jobs\DeliverWebhookJob;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Support\Cast;
+use App\Support\Security\WebhookUrlGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -102,16 +103,24 @@ final class WebhookController extends Controller
                 'subscribed_events' => $subscribedEvents,
             ]);
 
+            $context = [
+                'name' => $created->name,
+                'url' => $created->url,
+                'subscribed_events' => $created->subscribed_events,
+            ];
+
+            $privateAccessVia = WebhookUrlGuard::classifyPrivateAccess($created->url);
+            if ($privateAccessVia !== null) {
+                $context['targets_private_network'] = true;
+                $context['private_access_via'] = $privateAccessVia;
+            }
+
             $this->auditLogger->record(new AuditEntry(
                 action: AuditAction::WebhookCreated,
                 outcome: AuditOutcome::Success,
                 subject: $created,
                 visibility: 'admin',
-                context: [
-                    'name' => $created->name,
-                    'url' => $created->url,
-                    'subscribed_events' => $created->subscribed_events,
-                ],
+                context: $context,
             ));
 
             return $created;
@@ -176,15 +185,23 @@ final class WebhookController extends Controller
                 'is_active' => $endpoint->is_active,
             ];
 
+            $context = [
+                'url' => $endpoint->url,
+                'changes' => AuditRedactor::diff($before, $after),
+            ];
+
+            $privateAccessVia = WebhookUrlGuard::classifyPrivateAccess($endpoint->url);
+            if ($privateAccessVia !== null) {
+                $context['targets_private_network'] = true;
+                $context['private_access_via'] = $privateAccessVia;
+            }
+
             $this->auditLogger->record(new AuditEntry(
                 action: AuditAction::WebhookUpdated,
                 outcome: AuditOutcome::Success,
                 subject: $endpoint,
                 visibility: 'admin',
-                context: [
-                    'url' => $endpoint->url,
-                    'changes' => AuditRedactor::diff($before, $after),
-                ],
+                context: $context,
             ));
         });
 

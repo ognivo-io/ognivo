@@ -70,8 +70,6 @@ return [
         'restore_initiated' => 'Snapshot restoration initiated successfully.',
         'deletion_initiated' => 'Snapshot deletion initiated successfully.',
         'not_found_or_unauthorized' => 'Snapshot not found or unauthorized.',
-        'auto_snapshots_retention_reduced' => 'The new plan keeps fewer automatic snapshots. Excess scheduled snapshots will be pruned on the next scheduled run.',
-        'auto_snapshots_disabled' => 'The new plan does not include automatic snapshots. Existing scheduled snapshots will remain until you delete them manually.',
     ],
     'host' => [
         'no_active_host' => 'No active hypervisor host is available for provisioning.',

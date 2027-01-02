@@ -337,3 +337,40 @@ test('operations on a non-existent webhook endpoint return 404', function (): vo
     $this->getJson('/api/v1/webhooks/999999/deliveries')->assertNotFound();
     $this->postJson('/api/v1/webhooks/999999/test')->assertNotFound();
 });
+
+test('creating a private webhook endpoint is rejected by default and audited with private context when allowlisted', function (): void {
+    Sanctum::actingAs($this->admin);
+
+    config([
+        'webhooks.allow_private_endpoints' => false,
+        'webhooks.allowed_private_hosts' => [],
+    ]);
+
+    $this->postJson('/api/v1/webhooks', [
+        'url' => 'http://10.20.0.5/webhook',
+        'subscribed_events' => ['instance.created'],
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors(['url']);
+
+    config([
+        'webhooks.allowed_private_hosts' => ['10.20.0.5'],
+    ]);
+
+    $this->postJson('/api/v1/webhooks', [
+        'url' => 'http://10.20.0.5/webhook',
+        'subscribed_events' => ['instance.created'],
+    ])->assertCreated();
+
+    $auditRow = $this->assertAuditRow(
+        action: 'webhook.created',
+        outcome: AuditOutcome::Success->value,
+        tenantUserId: null,
+        visibility: 'admin',
+    );
+
+    /** @var array<string, mixed> $decodedContext */
+    $decodedContext = json_decode((string) $auditRow->context, true, 512, JSON_THROW_ON_ERROR);
+
+    expect($decodedContext['targets_private_network'] ?? null)->toBeTrue()
+        ->and($decodedContext['private_access_via'] ?? null)->toBe('private_allowlist');
+});

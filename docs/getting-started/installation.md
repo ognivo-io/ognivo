@@ -223,7 +223,7 @@ Frontend configuration is runtime-driven: Node.js reads container environment va
 | `SESSION_COOKIE` / `SESSION_SAME_SITE` / `SESSION_ABSOLUTE_LIFETIME` | Keep defaults (`__Host-ognivo_session`, `strict`, `1440`) and leave `SESSION_DOMAIN` unset |
 | `SCRAMBLE_ALLOW_PUBLIC` / `SCRAMBLE_TRY_IT_ENABLED` | Defaults to `false` in production so `/docs/api` is admin-only and "Try it out" is disabled |
 | `HYPERVISOR_ALLOW_PRIVATE_ENDPOINTS` | `true` if any Incus node is on a private (RFC 1918) or loopback address |
-| `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS` | Set to `false` unless outbound webhooks must target private/LAN endpoints |
+| `WEBHOOK_ALLOW_PRIVATE_ENDPOINTS` | Keep `false` (default); for specific LAN/Docker billing receivers, prefer `WEBHOOK_ALLOWED_PRIVATE_HOSTS` |
 | `MAIL_*` | Optional fallback. Runtime SMTP is configured in the [First-Run Setup Wizard](setup-wizard.md) or **System Settings** |
 
 The complete list is in the [Configuration Reference](../operations/configuration.md).
