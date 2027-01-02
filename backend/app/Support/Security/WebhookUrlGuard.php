@@ -12,50 +12,6 @@ use Closure;
 final class WebhookUrlGuard
 {
     /**
-     * IPv4 special-use, loopback, link-local, metadata, CGNAT, multicast, and private CIDR ranges.
-     *
-     * @var list<string>
-     */
-    private const array DISALLOWED_IPV4_CIDRS = [
-        '0.0.0.0/8',        // RFC 1122 "this network"
-        '10.0.0.0/8',       // RFC 1918 private
-        '100.64.0.0/10',    // RFC 6598 CGNAT / shared address space
-        '127.0.0.0/8',      // RFC 1122 loopback
-        '169.254.0.0/16',   // RFC 3927 link-local & cloud metadata (169.254.169.254)
-        '172.16.0.0/12',    // RFC 1918 private
-        '192.0.0.0/24',     // RFC 6890 IETF protocol assignments
-        '192.0.2.0/24',     // RFC 5737 TEST-NET-1
-        '192.168.0.0/16',   // RFC 1918 private
-        '198.18.0.0/15',    // RFC 2544 benchmarking
-        '198.51.100.0/24',  // RFC 5737 TEST-NET-2
-        '203.0.113.0/24',   // RFC 5737 TEST-NET-3
-        '224.0.0.0/4',      // RFC 5771 multicast
-        '240.0.0.0/4',      // RFC 1112 reserved & broadcast (255.255.255.255)
-    ];
-
-    /**
-     * IPv6 special-use, loopback, ULA, link-local, multicast, NAT64, 6to4, and IPv4-mapped CIDR ranges.
-     *
-     * @var list<string>
-     */
-    private const array DISALLOWED_IPV6_CIDRS = [
-        '::/128',           // Unspecified
-        '::1/128',          // Loopback
-        '::ffff:0:0/96',    // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1, ::ffff:169.254.169.254)
-        '::/96',            // Deprecated IPv4-compatible IPv6
-        '64:ff9b::/96',     // RFC 6052 NAT64 well-known prefix
-        '64:ff9b:1::/48',   // RFC 8215 NAT64 local-use
-        '100::/64',         // RFC 6666 discard-only
-        '2001::/23',        // RFC 2928 IETF protocol assignments (Teredo, benchmarking, ORCHID)
-        '2001:db8::/32',    // RFC 3849 documentation
-        '2002::/16',        // RFC 3056 6to4 (can embed arbitrary IPv4 addresses)
-        'fc00::/7',         // RFC 4193 Unique Local Addresses (ULA)
-        'fe80::/10',        // RFC 4291 link-local
-        'fec0::/10',        // Deprecated site-local
-        'ff00::/8',         // RFC 4291 multicast
-    ];
-
-    /**
      * Optional DNS resolver override for deterministic testing.
      *
      * @var (Closure(string): list<string>)|null
@@ -93,7 +49,7 @@ final class WebhookUrlGuard
     /**
      * Validate a webhook URL at delivery time and return the pinned IP addresses for connection.
      *
-     * @return array{ok: true, host: string, port: int, ips: list<string>}|array{ok: false, error: string}
+     * @return array{ok: bool, host: string, port: int, ips: list<string>, error: string}
      */
     public static function resolveForDelivery(string $url): array
     {
@@ -153,23 +109,7 @@ final class WebhookUrlGuard
      */
     public static function isDisallowedIp(string $ip): bool
     {
-        $trimmed = trim($ip, '[]');
-        $packed = @inet_pton($trimmed);
-        if ($packed === false) {
-            return true;
-        }
-
-        $cidrs = strlen($packed) === 4
-            ? self::DISALLOWED_IPV4_CIDRS
-            : self::DISALLOWED_IPV6_CIDRS;
-
-        foreach ($cidrs as $cidr) {
-            if (self::ipMatchesCidr($packed, $cidr)) {
-                return true;
-            }
-        }
-
-        return false;
+        return IpRangeMatcher::isDisallowedIp($ip);
     }
 
     /**
@@ -177,67 +117,46 @@ final class WebhookUrlGuard
      */
     public static function isValidAllowlistEntry(string $entry): bool
     {
-        $trimmed = trim($entry);
-        if ($trimmed === '' || str_contains($trimmed, '*') || preg_match('/\s/', $trimmed) === 1) {
-            return false;
-        }
-
-        if (str_contains($trimmed, '/')) {
-            return self::parseCidr($trimmed) !== null;
-        }
-
-        $unbracketed = trim($trimmed, '[]');
-        if (filter_var($unbracketed, FILTER_VALIDATE_IP) !== false) {
-            return true;
-        }
-
-        $normalized = self::normalizeHost($trimmed);
-
-        return $normalized !== ''
-            && filter_var($normalized, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+        return IpRangeMatcher::isValidAllowlistEntry($entry);
     }
 
     /**
      * Perform URL validation and optional strict DNS resolution.
      *
-     * @return array{ok: true, host: string, port: int, ips: list<string>}|array{ok: false, error: string}
+     * @return array{ok: bool, host: string, port: int, ips: list<string>, error: string}
      */
     private static function inspect(string $url, bool $requireResolved): array
     {
         $parts = parse_url($url);
         if (! is_array($parts)) {
-            return ['ok' => false, 'error' => 'The webhook URL is malformed.'];
+            return self::failure('The webhook URL is malformed.');
         }
 
         if (isset($parts['user']) || isset($parts['pass'])) {
-            return ['ok' => false, 'error' => 'Webhook URLs must not contain embedded credentials.'];
+            return self::failure('Webhook URLs must not contain embedded credentials.');
         }
 
         $scheme = strtolower($parts['scheme'] ?? '');
         $host = self::normalizeHost($parts['host'] ?? '');
         if ($host === '') {
-            return ['ok' => false, 'error' => 'The webhook URL must include a valid host.'];
+            return self::failure('The webhook URL must include a valid host.');
         }
 
-        $port = isset($parts['port']) ? (int) $parts['port'] : ($scheme === 'https' ? 443 : 80);
+        $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
         $allowPrivate = self::allowPrivateEndpoints();
         $hasAllowlist = self::allowedPrivateHosts() !== [];
 
         if (! $allowPrivate && ! $hasAllowlist && self::isReservedHostname($host)) {
             $allowedSchemes = app()->isProduction() ? ['https'] : ['http', 'https'];
             if (! in_array($scheme, $allowedSchemes, true)) {
-                return [
-                    'ok' => false,
-                    'error' => app()->isProduction()
+                return self::failure(
+                    app()->isProduction()
                         ? 'Webhook endpoints must use HTTPS in production.'
                         : 'Webhook endpoints must use HTTP or HTTPS.',
-                ];
+                );
             }
 
-            return [
-                'ok' => false,
-                'error' => 'Webhook endpoints cannot target loopback, link-local, or private network addresses.',
-            ];
+            return self::failure('Webhook endpoints cannot target loopback, link-local, or private network addresses.');
         }
 
         $resolvedIps = self::resolveHostIps($host);
@@ -246,27 +165,20 @@ final class WebhookUrlGuard
 
         $allowedSchemes = (app()->isProduction() && ! $permitPrivate) ? ['https'] : ['http', 'https'];
         if (! in_array($scheme, $allowedSchemes, true)) {
-            return [
-                'ok' => false,
-                'error' => app()->isProduction() && ! $permitPrivate
+            return self::failure(
+                app()->isProduction() && ! $permitPrivate
                     ? 'Webhook endpoints must use HTTPS in production.'
                     : 'Webhook endpoints must use HTTP or HTTPS.',
-            ];
+            );
         }
 
         if (! $permitPrivate) {
             if (self::targetsPrivateNetwork($host, $resolvedIps)) {
-                return [
-                    'ok' => false,
-                    'error' => 'Webhook endpoints cannot target loopback, link-local, or private network addresses.',
-                ];
+                return self::failure('Webhook endpoints cannot target loopback, link-local, or private network addresses.');
             }
 
             if ($requireResolved && $resolvedIps === []) {
-                return [
-                    'ok' => false,
-                    'error' => 'Webhook endpoint hostname could not be resolved to a valid public IP address.',
-                ];
+                return self::failure('Webhook endpoint hostname could not be resolved to a valid public IP address.');
             }
         }
 
@@ -275,6 +187,23 @@ final class WebhookUrlGuard
             'host' => $host,
             'port' => $port,
             'ips' => $resolvedIps,
+            'error' => '',
+        ];
+    }
+
+    /**
+     * Build a consistent failure result for webhook URL inspection.
+     *
+     * @return array{ok: bool, host: string, port: int, ips: list<string>, error: string}
+     */
+    private static function failure(string $error): array
+    {
+        return [
+            'ok' => false,
+            'host' => '',
+            'port' => 0,
+            'ips' => [],
+            'error' => $error,
         ];
     }
 
@@ -309,79 +238,7 @@ final class WebhookUrlGuard
      */
     private static function isAllowlistedPrivateTarget(string $normalizedHost, array $resolvedIps): bool
     {
-        $entries = self::allowedPrivateHosts();
-        if ($entries === []) {
-            return false;
-        }
-
-        $ipOrCidrEntries = [];
-
-        foreach ($entries as $entry) {
-            if (! self::isValidAllowlistEntry($entry)) {
-                continue;
-            }
-
-            if (str_contains($entry, '/')) {
-                $ipOrCidrEntries[] = $entry;
-
-                continue;
-            }
-
-            $unbracketed = trim($entry, '[]');
-            if (filter_var($unbracketed, FILTER_VALIDATE_IP) !== false) {
-                $ipOrCidrEntries[] = $unbracketed;
-
-                continue;
-            }
-
-            if (self::normalizeHost($entry) === $normalizedHost) {
-                return true;
-            }
-        }
-
-        if ($ipOrCidrEntries === []) {
-            return false;
-        }
-
-        $ipsToCheck = $resolvedIps;
-        if ($ipsToCheck === [] && filter_var($normalizedHost, FILTER_VALIDATE_IP) !== false) {
-            $ipsToCheck = [$normalizedHost];
-        }
-
-        if ($ipsToCheck === []) {
-            return false;
-        }
-
-        foreach ($ipsToCheck as $ip) {
-            $packed = @inet_pton(trim($ip, '[]'));
-            if ($packed === false) {
-                return false;
-            }
-
-            $matched = false;
-            foreach ($ipOrCidrEntries as $rule) {
-                if (str_contains($rule, '/')) {
-                    if (self::ipMatchesCidr($packed, $rule)) {
-                        $matched = true;
-
-                        break;
-                    }
-                } else {
-                    $rulePacked = @inet_pton($rule);
-                    if ($rulePacked !== false && $rulePacked === $packed) {
-                        $matched = true;
-
-                        break;
-                    }
-                }
-            }
-
-            if (! $matched) {
-                return false;
-            }
-        }
-
-        return true;
+        return IpRangeMatcher::matchesAllowlist($normalizedHost, $resolvedIps, self::allowedPrivateHosts());
     }
 
     /**
@@ -494,71 +351,5 @@ final class WebhookUrlGuard
         }
 
         return $entries;
-    }
-
-    /**
-     * Parse a CIDR notation string into its packed network address and prefix length.
-     *
-     * @return array{network: string, prefix: int}|null
-     */
-    private static function parseCidr(string $cidr): ?array
-    {
-        $parts = explode('/', $cidr);
-        if (count($parts) !== 2) {
-            return null;
-        }
-
-        [$subnet, $prefixStr] = $parts;
-        if ($prefixStr === '' || ! ctype_digit($prefixStr)) {
-            return null;
-        }
-
-        $network = @inet_pton(trim($subnet, '[]'));
-        if ($network === false) {
-            return null;
-        }
-
-        $maxBits = strlen($network) * 8;
-        $prefix = (int) $prefixStr;
-        if ($prefix < 0 || $prefix > $maxBits) {
-            return null;
-        }
-
-        return [
-            'network' => $network,
-            'prefix' => $prefix,
-        ];
-    }
-
-    /**
-     * Check whether a packed binary IP address falls within the given CIDR range.
-     */
-    private static function ipMatchesCidr(string $packedIp, string $cidr): bool
-    {
-        $parsed = self::parseCidr($cidr);
-        if ($parsed === null) {
-            return false;
-        }
-
-        $network = $parsed['network'];
-        if (strlen($packedIp) !== strlen($network)) {
-            return false;
-        }
-
-        $prefix = $parsed['prefix'];
-        $fullBytes = intdiv($prefix, 8);
-        $remainingBits = $prefix % 8;
-
-        if ($fullBytes > 0 && substr($packedIp, 0, $fullBytes) !== substr($network, 0, $fullBytes)) {
-            return false;
-        }
-
-        if ($remainingBits === 0) {
-            return true;
-        }
-
-        $mask = (0xFF << (8 - $remainingBits)) & 0xFF;
-
-        return (ord($packedIp[$fullBytes]) & $mask) === (ord($network[$fullBytes]) & $mask);
     }
 }
