@@ -134,7 +134,6 @@ normalize_and_validate_host() {
         fi
         NORM_HOST="${lower}"
         NORM_IS_IP=1
-        NORM_IS_IPV6=1
         NORM_ORIGIN="https://[${lower}]"
         NORM_STATEFUL="[${lower}],${lower}"
         return 0
@@ -161,7 +160,6 @@ normalize_and_validate_host() {
         fi
         NORM_HOST="${lower}"
         NORM_IS_IP=1
-        NORM_IS_IPV6=0
         NORM_ORIGIN="https://${lower}"
         NORM_STATEFUL="${lower}"
         return 0
@@ -177,7 +175,6 @@ normalize_and_validate_host() {
 
     NORM_HOST="${lower}"
     NORM_IS_IP=0
-    NORM_IS_IPV6=0
     NORM_ORIGIN="https://${lower}"
     NORM_STATEFUL="${lower}"
     return 0
@@ -649,7 +646,6 @@ main() {
 
     NORM_HOST=""
     NORM_IS_IP=0
-    NORM_IS_IPV6=0
     NORM_ORIGIN=""
     NORM_STATEFUL=""
     CFG_HYP_PRIVATE="false"

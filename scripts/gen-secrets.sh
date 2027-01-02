@@ -83,11 +83,12 @@ generate_env() {
     fi
 
     # 1. Base Application Secrets
-    local app_key="base64:$(openssl rand -base64 32)"
-    local db_password="$(openssl rand -hex 16)"
-    local db_root_password="$(openssl rand -hex 16)"
-    local redis_password="$(openssl rand -hex 16)"
-    local reverb_app_secret="$(openssl rand -hex 16)"
+    local app_key db_password db_root_password redis_password reverb_app_secret
+    app_key="base64:$(openssl rand -base64 32)"
+    db_password="$(openssl rand -hex 16)"
+    db_root_password="$(openssl rand -hex 16)"
+    redis_password="$(openssl rand -hex 16)"
+    reverb_app_secret="$(openssl rand -hex 16)"
 
     set_or_append_var "${target}" "APP_KEY" "${app_key}" 1
     set_or_append_var "${target}" "DB_PASSWORD" "${db_password}" 1
