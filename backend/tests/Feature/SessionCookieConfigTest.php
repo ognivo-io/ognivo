@@ -109,13 +109,13 @@ function applyValidProductionConfig(): void
     config([
         'app.key' => $validKey,
         'app.debug' => false,
-        'app.url' => 'https://panel.example.com',
+        'app.url' => 'https://panel.ognivo-cloud.io',
         'app.allow_fake_driver' => false,
         'app.run_seeders' => false,
         'database.connections.mysql.password' => 'super_secure_random_db_pass_1234',
         'database.connections.mysql.root_password' => 'super_secure_random_root_pass_5678',
         'reverb.apps.apps.0.secret' => 'super_secure_reverb_secret_9999',
-        'reverb.apps.apps.0.allowed_origins' => ['https://panel.example.com'],
+        'reverb.apps.apps.0.allowed_origins' => ['https://panel.ognivo-cloud.io'],
         'database.redis.default.password' => 'super_secure_redis_password_9876',
         'reverb.apps.apps.0.key' => 'valid_reverb_app_key_1234',
         'database.connections.audit.password' => 'super_secure_audit_pass_1234',
@@ -131,7 +131,7 @@ function applyValidProductionConfig(): void
         'session.same_site' => 'strict',
         'session.domain' => null,
         'session.cookie' => '__Host-ognivo_session',
-        'sanctum.stateful' => ['panel.example.com'],
+        'sanctum.stateful' => ['panel.ognivo-cloud.io'],
         'metrics.enabled' => true,
         'metrics.victoriametrics.url' => 'http://victoriametrics:8428',
         'metrics.victoriametrics.http_password' => 'super_secure_vm_password_1234',
@@ -139,13 +139,13 @@ function applyValidProductionConfig(): void
 
     setProdCheckEnv('APP_KEY', $validKey);
     setProdCheckEnv('APP_DEBUG', 'false');
-    setProdCheckEnv('APP_URL', 'https://panel.example.com');
+    setProdCheckEnv('APP_URL', 'https://panel.ognivo-cloud.io');
     setProdCheckEnv('ALLOW_FAKE_DRIVER', 'false');
     setProdCheckEnv('RUN_SEEDERS', 'false');
     setProdCheckEnv('DB_PASSWORD', 'super_secure_random_db_pass_1234');
     setProdCheckEnv('DB_ROOT_PASSWORD', 'super_secure_random_root_pass_5678');
     setProdCheckEnv('REVERB_APP_SECRET', 'super_secure_reverb_secret_9999');
-    setProdCheckEnv('REVERB_ALLOWED_ORIGINS', 'https://panel.example.com');
+    setProdCheckEnv('REVERB_ALLOWED_ORIGINS', 'https://panel.ognivo-cloud.io');
     setProdCheckEnv('REDIS_PASSWORD', 'super_secure_redis_password_9876');
     setProdCheckEnv('REVERB_APP_KEY', 'valid_reverb_app_key_1234');
     setProdCheckEnv('AUDIT_DB_PASSWORD', 'super_secure_audit_pass_1234');
@@ -159,7 +159,7 @@ function applyValidProductionConfig(): void
     setProdCheckEnv('SESSION_SAME_SITE', 'strict');
     setProdCheckEnv('SESSION_DOMAIN', '');
     setProdCheckEnv('SESSION_COOKIE', '__Host-ognivo_session');
-    setProdCheckEnv('CONSOLE_ALLOWED_ORIGINS', 'https://panel.example.com');
+    setProdCheckEnv('CONSOLE_ALLOWED_ORIGINS', 'https://panel.ognivo-cloud.io');
 }
 
 beforeEach(function (): void {
