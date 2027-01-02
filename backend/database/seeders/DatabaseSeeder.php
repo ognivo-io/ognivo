@@ -16,6 +16,7 @@ use App\Models\Image;
 use App\Models\ImageTypeProfile;
 use App\Models\IpPool;
 use App\Models\QuotaGroup;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserQuota;
 use App\Models\VirtualMachine;
@@ -366,5 +367,11 @@ final class DatabaseSeeder extends Seeder
                 ]
             );
         }
+
+        // 9. Mark setup wizard completed for seeded development environments
+        SystemSetting::firstOrCreate(
+            ['key' => 'setup.completed_at'],
+            ['value' => now()->toISOString()]
+        );
     }
 }

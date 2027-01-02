@@ -91,6 +91,44 @@ final class SystemSetting extends Model
     }
 
     /**
+     * Retrieve the timestamp when the first-run setup wizard was completed.
+     */
+    public static function getSetupCompletedAt(): ?string
+    {
+        /** @var mixed $value */
+        $value = self::getSetting('setup.completed_at');
+
+        return is_string($value) && trim($value) !== '' ? $value : null;
+    }
+
+    /**
+     * Retrieve the timestamp when the first-run setup wizard was dismissed.
+     */
+    public static function getSetupDismissedAt(): ?string
+    {
+        /** @var mixed $value */
+        $value = self::getSetting('setup.dismissed_at');
+
+        return is_string($value) && trim($value) !== '' ? $value : null;
+    }
+
+    /**
+     * Check whether the first-run setup wizard has been completed or dismissed.
+     */
+    public static function isSetupFinished(): bool
+    {
+        return self::getSetupCompletedAt() !== null || self::getSetupDismissedAt() !== null;
+    }
+
+    /**
+     * Check whether public user registration is currently open to visitors.
+     */
+    public static function isPublicRegistrationOpen(): bool
+    {
+        return self::isSetupFinished() && self::isRegistrationEnabled();
+    }
+
+    /**
      * Check if full virtual machines are enabled on the platform.
      */
     public static function isVmEnabled(): bool

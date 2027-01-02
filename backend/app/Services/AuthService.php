@@ -175,18 +175,20 @@ final class AuthService
      */
     public function register(RegisterDTO $dto): array
     {
-        if (! SystemSetting::isRegistrationEnabled()) {
+        if (! SystemSetting::isPublicRegistrationOpen()) {
             $msg = __('messages.auth.registration_disabled');
             abort(403, is_string($msg) ? $msg : 'Public registration is disabled.');
         }
 
-        return DB::transaction(function () use ($dto): array {
+        $requiresVerification = SystemSetting::isRegistrationVerificationEnabled();
+
+        return DB::transaction(function () use ($dto, $requiresVerification): array {
             /** @var User $user */
             $user = User::create([
                 'name' => $dto->name,
                 'email' => $dto->email,
                 ...$this->generateCredentials($dto->password),
-                'status' => Pending::class,
+                'status' => $requiresVerification ? Pending::class : Active::class,
             ]);
 
             /** @var Role|null $customerRole */
@@ -221,12 +223,21 @@ final class AuthService
                 ],
             ));
 
-            // Queue asynchronous email verification notification
-            $user->sendEmailVerificationNotification();
+            if ($requiresVerification) {
+                // Queue asynchronous email verification notification
+                $user->sendEmailVerificationNotification();
+
+                return [
+                    'user' => $user,
+                    'message' => (string) __('messages.auth.verification_email_sent'),
+                ];
+            }
+
+            $successMessage = __('messages.auth.registration_success');
 
             return [
                 'user' => $user,
-                'message' => (string) __('messages.auth.verification_email_sent'),
+                'message' => is_string($successMessage) ? $successMessage : 'Registration successful! Your account is now active.',
             ];
         });
     }

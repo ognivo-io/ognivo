@@ -21,7 +21,8 @@ final class CreateAdminCommand extends Command
     protected $signature = 'admin:create
                             {email : The email address of the administrator}
                             {--name= : The display name of the administrator}
-                            {--password= : The account password (generated if omitted)}';
+                            {--password= : The account password (generated if omitted)}
+                            {--if-none-exists : Exit 0 without changes if an administrator already exists}';
 
     /**
      * The console command description.
@@ -32,6 +33,15 @@ final class CreateAdminCommand extends Command
 
     public function handle(): int
     {
+        if ($this->option('if-none-exists') === true) {
+            $hasAdminRole = Role::where('name', 'admin')->where('guard_name', 'web')->exists();
+            if ($hasAdminRole && User::role('admin')->exists()) {
+                $this->info('An administrator account already exists. No changes made.');
+
+                return self::SUCCESS;
+            }
+        }
+
         $email = trim((string) $this->argument('email'));
 
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
