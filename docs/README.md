@@ -5,6 +5,7 @@ Welcome to the **Ognivo** technical documentation. All guides are organized into
 
 ## 1. Getting Started (`docs/getting-started/`)
 - **[Installation Guide](getting-started/installation.md)** - Requirements, cloning the repository, development and production installs, TLS certificates, firewall, connecting the first Incus node, verification, updating, removal, and installation troubleshooting.
+- **[First-Run Setup Wizard](getting-started/setup-wizard.md)** - 6-step `/admin/setup` wizard for platform settings, SMTP, image catalog, compute nodes, default quota group, registration gating, and backup reminders.
 - **[Quickstart Guide](getting-started/quickstart.md)** - Prerequisites, generating `.env` secrets, and starting Development or Production in minutes.
 - **[Development Environment](getting-started/development.md)** - Docker service layout, hot reloading, seeded demo data (accounts, quota tiers, nodes, images, IP pool, instances), and local ports.
 - **[Compute Node Setup](getting-started/compute-node-setup.md)** - Prepare a dedicated Linux server as an Incus hypervisor host (KVM checks, genisoimage, sysctl, NAT/firewall rules, remote API).

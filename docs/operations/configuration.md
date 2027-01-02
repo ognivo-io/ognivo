@@ -193,7 +193,10 @@ SMTP is configured at runtime from the admin panel (system settings, `smtp_setti
 | `MAIL_FROM_ADDRESS` | `hello@example.com` | `noreply@example.com` | Fallback From address |
 | `MAIL_FROM_NAME` | `APP_NAME` | `${APP_NAME}` | Fallback From name |
 
-Mail is used for email verification, password reset, two-factor email codes (synchronous SMTP only; never falls back to `log`), the hourly `audit:verify` failure alert to active admins, and the SMTP test message in the admin panel.
+Mail is used for email verification (controlled at runtime via `registration_verification_enabled` in **System Settings** / the [First-Run Setup Wizard](../getting-started/setup-wizard.md)), password reset, two-factor email codes (synchronous SMTP only; never falls back to `log`), the hourly `audit:verify` failure alert to active admins, and the SMTP test message in the admin panel.
+
+> [!NOTE]
+> Use `bash scripts/gen-secrets.sh --env production` to create or top up `.env.production` only (mode `0600`) without creating `.env.development` or `backend/.env`.
 
 ### Two-Factor Authentication (2FA)
 | Variable | Code default | In `.env.production.example` | Description |

@@ -11,13 +11,15 @@ Solutions to common issues encountered when starting or operating **Ognivo**.
 Production configuration check failed! Refusing to start with unsafe defaults.
 ```
 
-**Cause:** `.env.production` contains a placeholder (`CHANGE_ME`), a default password (`secret_password`), `APP_DEBUG=true`, `RUN_SEEDERS=true`, or wildcard `*` in `REVERB_ALLOWED_ORIGINS`. See the full check list in [configuration.md](configuration.md#5-production-safety-enforcement-appcheck-production-config).
+**Cause:** `.env.production` contains a placeholder (`CHANGE_ME`), a default password (`secret_password`), `APP_DEBUG=true`, `RUN_SEEDERS=true`, a loopback or `example.com` `APP_URL`, or wildcard `*` in `REVERB_ALLOWED_ORIGINS`. See the full check list in [configuration.md](configuration.md#5-production-safety-enforcement-appcheck-production-config).
 
-**Fix:** Update the offending settings in `.env.production` directly (for example `APP_DEBUG=false`, `RUN_SEEDERS=false`, `REVERB_ALLOWED_ORIGINS`, `APP_URL`, or any default passwords), run `make secrets` to idempotently populate missing or `CHANGE_ME` secrets, and restart the production stack:
+**Fix:** Update the offending settings in `.env.production` directly (for example `APP_DEBUG=false`, `RUN_SEEDERS=false`, `REVERB_ALLOWED_ORIGINS`, `APP_URL`, or any default passwords), run `bash scripts/gen-secrets.sh --env production` to idempotently populate missing or `CHANGE_ME` secrets, and restart the production stack:
 ```bash
-make secrets
+bash scripts/gen-secrets.sh --env production
 make up-prod
 ```
+
+For `install.sh` preflight failures (running `ognivo-*-dev` containers, ports `80`/`443` busy, orphaned `ognivo_db_data` volume, or dirty checkout in `/opt/ognivo`), resolve every listed item and rerun `install.sh`. Completed installs exit `0` cleanly on rerun without making changes.
 
 > [!CAUTION]
 > Do not delete `.env.production` on an existing install, as this regenerates `APP_KEY` and renders existing encrypted data unrecoverable.

@@ -50,7 +50,7 @@ eyJjbGllbnRfbmFtZSI6InBhbmVsIiwiZmluZ2VycHJpbnQiOiI5YjkzNWY5...
 ```
 
 #### Step 2: Onboard Node via the 3-Step Wizard
-1. Open **Compute Nodes** in the Admin sidebar and click **Create Node**.
+1. Open **Compute Nodes** in the Admin sidebar and click **Create Node** (or use **Step 4 — Compute Node** in the [First-Run Setup Wizard](../getting-started/setup-wizard.md)).
 2. **Step 1 — Node Setup:** Select **Connect with token**, enter the Node Name, paste the generated token into **Trust Token**, and review optional CPU/RAM capacity, overcommit, and image settings. Click **Connect with token**.
 3. **Step 2 — IP Pools:** Add one or more IPv4/IPv6 pools locked to the newly connected node (with auto-discovered parent interfaces), or click **Skip for now** to configure networking later.
 4. **Step 3 — Storage Pools:** Review auto-discovered storage pools, activate/assign roles or keep pending pools inactive, adjust per-pool policies if needed, and click **Finish**. Closing the wizard on Step 2 or 3 keeps the node registered; remaining counts stay visible on `/nodes`.

@@ -81,8 +81,8 @@ docker exec -it ognivo-backend php artisan <command> [arguments] [options]
 
 | Command | Description |
 | :--- | :--- |
-| `admin:create {email} [--name=] [--password=]` | Create an administrator with the `admin` role and unlimited quotas. A 16-character password is generated and printed when `--password` is omitted. Required in production, because seeders are disabled |
-| `app:check-production-config` | Validate that no unsafe defaults or placeholder secrets are in use. Runs automatically on production container start and exits with code `1` on failure |
+| `admin:create {email} [--name=] [--password=] [--if-none-exists]` | Create an administrator with the `admin` role and unlimited quotas. A 16-character password is generated and printed when `--password` is omitted. With `--if-none-exists`, exits `0` without changes if any administrator already exists |
+| `app:check-production-config` | Validate that no unsafe defaults, placeholder secrets, loopback URLs, or `example.com` placeholder `APP_URL` hosts are in use. Runs automatically on production container start and exits with code `1` on failure |
 | `app:reencrypt-secrets [--dry-run] [--include-users] [--status]` | Re-encrypt all encrypted database attributes (including `WebhookEndpoint` signing secrets), user secrets, and the SMTP password with the current `APP_KEY`. Accepts `--dry-run` to simulate, `--include-users` to force immediate migration of user secrets, and `--status` to inspect key migration status. Used during [key rotation](configuration.md#6-app_key-rotation-procedure). Exits 0 on success, 1 on failure. |
 | `auth:purge-legacy-tokens [--dry-run] [--force]` | One-time upgrade command to delete legacy database-backed Sanctum personal access tokens after migrating to browser cookie authentication. `--dry-run` counts tokens without deleting; `--force` skips the confirmation prompt |
 | `auth:reset-2fa {email} [--force]` | Reset two-factor authentication and invalidate all active sessions for a user or locked-out administrator. Records `auth.two_factor.artisan_reset` as `actor_type = 'system'` |
@@ -96,6 +96,7 @@ docker exec -it ognivo-backend php artisan <command> [arguments] [options]
 
 ```bash
 docker exec -it ognivo-backend php artisan admin:create admin@yourdomain.com --name="Super Admin"
+docker exec -it ognivo-backend php artisan admin:create admin@yourdomain.com --name="Super Admin" --if-none-exists
 docker exec -it ognivo-backend php artisan admin:create admin@yourdomain.com --name="Super Admin" --password="YourStrongPasswordHere"
 docker exec -it ognivo-backend php artisan app:check-production-config
 docker exec -it ognivo-backend php artisan app:reencrypt-secrets --dry-run
