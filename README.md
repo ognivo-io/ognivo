@@ -65,6 +65,17 @@ curl -fsSL https://raw.githubusercontent.com/ognivo-io/ognivo/1.0.0-alpha.3/inst
 
 The installer validates prerequisites, collects your public hostname/IP and administrator email via `/dev/tty`, generates isolated production secrets in `/opt/ognivo/.env.production` (mode `0600`), creates a SAN-matching self-signed TLS certificate, starts the hardened production stack, verifies health and audit integrity, and prints the initial administrator password once. Sign in to launch the guided **First-Run Setup Wizard** (`/admin/setup`).
 
+> [!NOTE]
+> **Replace the self-signed TLS certificate** before exposing the panel to users. Copy your trusted certificate chain and private key (e.g., Let's Encrypt or a custom CA) into `/opt/ognivo/docker/certs/` and reload Nginx without downtime:
+> ```bash
+> sudo cp /path/to/fullchain.pem /opt/ognivo/docker/certs/server.crt
+> sudo cp /path/to/privkey.pem   /opt/ognivo/docker/certs/server.key
+> sudo chmod 644 /opt/ognivo/docker/certs/server.crt
+> sudo chmod 600 /opt/ognivo/docker/certs/server.key
+> sudo docker exec ognivo-nginx nginx -s reload
+> ```
+> See [Installing Real TLS Certificates](docs/operations/production.md#4-installing-real-tls-certificates-lets-encrypt--custom-ca) for Certbot hooks and bind-mount options.
+
 *Contributing or testing locally?* See the [Development Environment](docs/getting-started/development.md) guide.
 
 ### Next steps & full guides
