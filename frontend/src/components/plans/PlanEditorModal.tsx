@@ -17,6 +17,7 @@ import {
 import {
   AdminVpsPlan,
   ApiError,
+  AutoSnapshotFrequency,
   VpsPlanInstanceType,
   vpsPlansApi,
 } from "@/lib/api";
@@ -50,7 +51,15 @@ export const PLAN_BOUNDS = {
   DISK_GB_MAX: 2000,
   NET_MBPS_MIN: 1,
   NET_MBPS_MAX: 100000,
+  AUTO_SNAPSHOT_RETENTION_MIN: 1,
+  AUTO_SNAPSHOT_RETENTION_MAX: 14,
 } as const;
+
+const DEFAULT_AUTO_SNAPSHOT_RETENTION = 3;
+
+function isAutoSnapshotFrequency(value: unknown): value is AutoSnapshotFrequency {
+  return value === "daily" || value === "weekly";
+}
 
 export function extractPlanErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
@@ -84,6 +93,9 @@ interface ProfileFormState {
   netDownloadMbps: string;
   netUploadUnlimited: boolean;
   netUploadMbps: string;
+  autoSnapshotsEnabled: boolean;
+  autoSnapshotFrequency: AutoSnapshotFrequency;
+  autoSnapshotRetention: string;
   changeSummary: string;
 }
 
@@ -102,9 +114,17 @@ function buildInitialProfileState(
       netDownloadMbps: "1000",
       netUploadUnlimited: true,
       netUploadMbps: "1000",
+      autoSnapshotsEnabled: false,
+      autoSnapshotFrequency: "daily",
+      autoSnapshotRetention: String(DEFAULT_AUTO_SNAPSHOT_RETENTION),
       changeSummary: "",
     };
   }
+  const hasAutoSnapshots =
+    isAutoSnapshotFrequency(source.auto_snapshot_frequency) &&
+    typeof source.auto_snapshot_retention === "number" &&
+    source.auto_snapshot_retention >= PLAN_BOUNDS.AUTO_SNAPSHOT_RETENTION_MIN;
+
   return {
     instanceType: source.instance_type,
     cpuCores: String(source.cpu_cores),
@@ -116,6 +136,14 @@ function buildInitialProfileState(
     netUploadUnlimited: source.net_upload_mbps === null,
     netUploadMbps:
       source.net_upload_mbps !== null ? String(source.net_upload_mbps) : "1000",
+    autoSnapshotsEnabled: hasAutoSnapshots,
+    autoSnapshotFrequency: isAutoSnapshotFrequency(source.auto_snapshot_frequency)
+      ? source.auto_snapshot_frequency
+      : "daily",
+    autoSnapshotRetention:
+      typeof source.auto_snapshot_retention === "number"
+        ? String(source.auto_snapshot_retention)
+        : String(DEFAULT_AUTO_SNAPSHOT_RETENTION),
     changeSummary: source.change_summary ?? "",
   };
 }
@@ -283,6 +311,24 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
       netUpload = ul;
     }
 
+    let autoSnapshotFrequency: AutoSnapshotFrequency | null = null;
+    let autoSnapshotRetention: number | null = null;
+    if (profile.autoSnapshotsEnabled) {
+      const parsedRetention = Number.parseInt(profile.autoSnapshotRetention, 10);
+      if (
+        !Number.isFinite(parsedRetention) ||
+        parsedRetention < PLAN_BOUNDS.AUTO_SNAPSHOT_RETENTION_MIN ||
+        parsedRetention > PLAN_BOUNDS.AUTO_SNAPSHOT_RETENTION_MAX
+      ) {
+        return {
+          valid: false as const,
+          message: t("vpsPlanValidationAutoSnapshotRetentionRange"),
+        };
+      }
+      autoSnapshotFrequency = profile.autoSnapshotFrequency;
+      autoSnapshotRetention = parsedRetention;
+    }
+
     return {
       valid: true as const,
       payload: {
@@ -292,6 +338,8 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
         instance_type: profile.instanceType,
         net_download_mbps: netDownload,
         net_upload_mbps: netUpload,
+        auto_snapshot_frequency: autoSnapshotFrequency,
+        auto_snapshot_retention: autoSnapshotRetention,
         change_summary: profile.changeSummary.trim() || null,
       },
     };
@@ -584,6 +632,76 @@ export function PlanEditorModal({ plan, onClose, onSaved }: PlanEditorModalProps
       <div className="p-3 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-start gap-2.5 text-xs text-blue-700 dark:text-blue-300">
         <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
         <span>{t("vpsPlanNetworkPoolNote")}</span>
+      </div>
+
+      <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-950/60 border border-gray-200 dark:border-gray-800 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+            {t("vpsPlanAutoSnapshotsSection")}
+          </span>
+          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={profile.autoSnapshotsEnabled}
+              onChange={(e) =>
+                setProfile((prev) => ({
+                  ...prev,
+                  autoSnapshotsEnabled: e.target.checked,
+                }))
+              }
+              disabled={busy}
+              className="rounded border-gray-300 dark:border-gray-700 text-blue-600 focus:ring-blue-500"
+            />
+            <span>{t("vpsPlanAutoSnapshotsEnable")}</span>
+          </label>
+        </div>
+
+        {profile.autoSnapshotsEnabled && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                {t("vpsPlanAutoSnapshotsFrequency")}
+              </label>
+              <select
+                value={profile.autoSnapshotFrequency}
+                onChange={(e) =>
+                  setProfile((prev) => ({
+                    ...prev,
+                    autoSnapshotFrequency: e.target.value as AutoSnapshotFrequency,
+                  }))
+                }
+                disabled={busy}
+                className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-xs text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
+              >
+                <option value="daily">{t("vpsPlanAutoSnapshotsFrequencyDaily")}</option>
+                <option value="weekly">{t("vpsPlanAutoSnapshotsFrequencyWeekly")}</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                {t("vpsPlanAutoSnapshotsRetention")}
+              </label>
+              <input
+                type="number"
+                min={PLAN_BOUNDS.AUTO_SNAPSHOT_RETENTION_MIN}
+                max={PLAN_BOUNDS.AUTO_SNAPSHOT_RETENTION_MAX}
+                value={profile.autoSnapshotRetention}
+                onChange={(e) =>
+                  setProfile((prev) => ({
+                    ...prev,
+                    autoSnapshotRetention: e.target.value,
+                  }))
+                }
+                disabled={busy}
+                className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-xs text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
+              />
+              <p className="mt-1 text-[11px] text-gray-400">
+                {t("vpsPlanAutoSnapshotsRetentionHint")}
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
       <div>

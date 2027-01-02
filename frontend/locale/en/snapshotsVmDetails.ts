@@ -73,4 +73,10 @@ export default {
   networkAddresses: "IP Addresses",
   networkPrefix: "Prefix",
   networkSummaryStatus: "Overall Network State",
+  snapshotAutoBadge: "Auto",
+  snapshotQuotaManualLabel: "Manual",
+  snapshotFilterAll: "All",
+  snapshotAutoStatusBar: "Auto snapshots: :frequency · Keeps last :retention",
+  snapshotAutoNextRun: "Next: :time",
+  snapshotAutoDowngradeNotice: "Automatic snapshots are not included in the current plan. Existing automatic snapshots will remain until you delete them manually.",
 }

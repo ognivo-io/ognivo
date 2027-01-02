@@ -73,4 +73,10 @@ export default {
   networkAddresses: "IP Адреси",
   networkPrefix: "Префикс",
   networkSummaryStatus: "Общ мрежов статус",
+  snapshotAutoBadge: "Авто",
+  snapshotQuotaManualLabel: "Ръчни",
+  snapshotFilterAll: "Всички",
+  snapshotAutoStatusBar: "Автоматични снимки: :frequency · Пази последните :retention",
+  snapshotAutoNextRun: "Следваща: :time",
+  snapshotAutoDowngradeNotice: "Текущият план не включва автоматични снимки. Съществуващите автоматични снимки ще останат, докато не ги изтриете ръчно.",
 }

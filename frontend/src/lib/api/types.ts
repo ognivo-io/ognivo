@@ -423,6 +423,8 @@ export interface VirtualMachine {
     version_id: number;
     version: number;
     is_current_version: boolean;
+    auto_snapshot_frequency?: AutoSnapshotFrequency | string | null;
+    auto_snapshot_retention?: number | null;
   } | null;
   network_limits?: {
     download_mbps: number | null;
@@ -493,6 +495,13 @@ export interface VmSnapshotMeta {
   used: number;
   max_snapshots: number;
   remaining: number;
+  auto_snapshots?: {
+    enabled: boolean;
+    frequency: AutoSnapshotFrequency | string | null;
+    retention: number | null;
+    scheduled_count: number;
+    next_run_at: string | null;
+  };
   current_page?: number;
   last_page?: number;
   per_page?: number;
@@ -1002,6 +1011,8 @@ export type VpsPlanVersionStatus = "draft" | "published" | "superseded" | "archi
 
 export type VpsPlanInstanceType = "virtual-machine" | "container";
 
+export type AutoSnapshotFrequency = "daily" | "weekly";
+
 export interface VpsPlanCatalogVersion {
   id: number;
   version: number;
@@ -1011,6 +1022,8 @@ export interface VpsPlanCatalogVersion {
   instance_type: VpsPlanInstanceType;
   net_download_mbps: number | null;
   net_upload_mbps: number | null;
+  auto_snapshot_frequency?: AutoSnapshotFrequency | string | null;
+  auto_snapshot_retention?: number | null;
 }
 
 export interface VpsPlanCatalogItem {
@@ -1033,6 +1046,8 @@ export interface VpsPlanVersion {
   instance_type: VpsPlanInstanceType;
   net_download_mbps: number | null;
   net_upload_mbps: number | null;
+  auto_snapshot_frequency?: AutoSnapshotFrequency | string | null;
+  auto_snapshot_retention?: number | null;
   change_summary: string | null;
   active_vms_count?: number;
   created_by: number | null;
@@ -1077,6 +1092,8 @@ export interface VpsPlanProfilePayload {
   instance_type: VpsPlanInstanceType;
   net_download_mbps?: number | null;
   net_upload_mbps?: number | null;
+  auto_snapshot_frequency?: AutoSnapshotFrequency | null;
+  auto_snapshot_retention?: number | null;
   change_summary?: string | null;
 }
 
@@ -1136,6 +1153,7 @@ export interface VpsPlanChangeChanges {
   disk: VpsPlanChangeDirection | string;
   net_download: VpsPlanChangeDirection | string;
   net_upload: VpsPlanChangeDirection | string;
+  auto_snapshots?: VpsPlanChangeDirection | string;
 }
 
 export interface VpsPlanChangeTarget {
@@ -1164,6 +1182,8 @@ export interface VpsPlanChangePreviewEndpoint {
   instance_type: VpsPlanInstanceType | string;
   net_download_mbps: number | null;
   net_upload_mbps: number | null;
+  auto_snapshot_frequency?: AutoSnapshotFrequency | string | null;
+  auto_snapshot_retention?: number | null;
 }
 
 export interface VpsPlanChangePreview {
