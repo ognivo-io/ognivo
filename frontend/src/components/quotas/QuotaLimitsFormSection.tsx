@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { AlertTriangle, Info } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import {
   type QuotaLimitsFormValue,
@@ -111,10 +111,7 @@ export function QuotaLimitsFormSection({
 
   return (
     <div className="space-y-3">
-      <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-blue-700 dark:text-blue-300 flex items-center space-x-2">
-        <Info className="w-4 h-4 flex-shrink-0" />
-        <span>{t("quotaGlobalScopeNotice")}</span>
-      </div>
+      <Alert variant="info">{t("quotaGlobalScopeNotice")}</Alert>
 
       <div className={gridClass}>
         {fields.map((field) => {
@@ -182,10 +179,7 @@ export function QuotaLimitsFormSection({
       </div>
 
       {showPartialVolumeWarning && (
-        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400 flex items-center space-x-2">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-          <span>{t("volumeQuotaPartialWarning")}</span>
-        </div>
+        <Alert variant="warning">{t("volumeQuotaPartialWarning")}</Alert>
       )}
     </div>
   );

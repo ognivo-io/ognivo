@@ -12,6 +12,7 @@ import {
 import { api, HostNode, PreviewImageDetachResponse } from "@/lib/api";
 import { toSelectionPayload } from "@/lib/images/imageSelection";
 import { HostImagesSection } from "./HostImagesSection";
+import { Alert } from "@/components/ui/Alert";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
@@ -222,19 +223,12 @@ export function EditHostModal({ host, onClose, onSuccess }: EditHostModalProps) 
         <form method="post" onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-3.5">
           {host.needs_retrust && (
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs flex items-start space-x-2.5">
-            <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <div>
+            <Alert variant="warning" icon={<ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />}>
               <span className="font-bold">Re-trust Required:</span> A new panel certificate was rotated. Please add the new public certificate on this host or provide a new trust token.
-            </div>
-          </div>
-        )}
+            </Alert>
+          )}
 
-        {error && (
-          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-            {error}
-          </div>
-        )}
+          <Alert variant="error">{error}</Alert>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="lg:col-span-7 space-y-3.5">

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Loader2, CheckCircle2, Key, FileCheck } from "lucide-react";
 import { api, HostNode, IpPool } from "@/lib/api";
 import { toSelectionPayload } from "@/lib/images/imageSelection";
+import { Alert } from "@/components/ui/Alert";
 import { Stepper } from "@/components/ui/Stepper";
 import { HostImagesSection } from "./HostImagesSection";
 import { HostCapacityFields, HostCapacityValues } from "./HostCapacityFields";
@@ -266,11 +267,7 @@ export function HostOnboardingFlow({
                   </button>
                 </div>
 
-                {error && (
-                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-                    {error}
-                  </div>
-                )}
+                <Alert variant="error">{error}</Alert>
 
                 <HostConnectionFields
                   name={name}

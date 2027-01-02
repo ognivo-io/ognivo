@@ -188,6 +188,17 @@ function loadCreateVmModalModule(options: {
           ) => (mbps === null || mbps === undefined ? unlimitedLabel : formatMbps(mbps)),
         };
       }
+      if (specifier === "@/components/ui/Alert") {
+        return {
+          Alert: ({ children, title, variant = "info" }: { children?: unknown; title?: unknown; variant?: string }) =>
+            React.createElement(
+              "div",
+              { role: variant === "error" ? "alert" : "status" },
+              title ? React.createElement("p", null, title as React.ReactNode) : null,
+              children as React.ReactNode
+            ),
+        };
+      }
       if (specifier.startsWith(".")) {
         const resolved = resolveTsFile(filePath, specifier);
         return loadModule(resolved);

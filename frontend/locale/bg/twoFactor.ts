@@ -2,7 +2,6 @@ const twoFactor = {
   twoFactorTitle: "Двуфакторна защита (2FA)",
   twoFactorSubtitle: "Добавете допълнителен слой сигурност към акаунта си с втора стъпка за потвърждение.",
   twoFactorRecommended: "Препоръчително",
-  twoFactorStatusEnabled: "Активна",
   twoFactorStatusDisabled: "Изключена",
   twoFactorMethodTotp: "Приложение за удостоверяване (TOTP)",
   twoFactorMethodTotpShort: "TOTP",
@@ -72,6 +71,11 @@ const twoFactor = {
   twoFactorProfileTabLabel: "Профил",
   twoFactorUnknownError: "Потвърждението не успя. Моля, опитайте отново.",
   twoFactorSecondsSuffix: "с",
+  twoFactorReminderAdminMessage: "Двуфакторната защита (2FA) е изключена за вашия администраторски акаунт. Препоръчваме да я активирате, за да защитите достъпа до панела.",
+  twoFactorReminderUserMessage: "Защитете акаунта си, като активирате двуфакторна защита (2FA).",
+  twoFactorReminderEnableAction: "Активирай 2FA",
+  twoFactorReminderDismissLabel: "Скрий напомнянето за 2FA",
+  twoFactorCopyKey: "Копирай",
 }
 
 export default twoFactor

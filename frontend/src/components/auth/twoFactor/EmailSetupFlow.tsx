@@ -1,10 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Loader2, AlertTriangle, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { computeCooldownSeconds, normalizeOtpCode } from "@/lib/auth/twoFactorHelpers";
+import { Alert } from "@/components/ui/Alert";
+import { PasswordInput } from "@/components/ui/PasswordInput";
+import { TwoFactorFormFooter } from "./TwoFactorFormFooter";
+import { TWO_FACTOR_BTN_TERTIARY } from "./twoFactorStyles";
 
 interface EmailSetupFlowProps {
   initialMeta?: {
@@ -97,47 +101,26 @@ export function EmailSetupFlow({
   if (!meta) {
     return (
       <form onSubmit={handleStart} className="space-y-4">
-        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-200 flex items-start space-x-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{t("twoFactorEmailWeakerWarning")}</span>
-        </div>
-
-        {error && (
-          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-            {error}
-          </div>
-        )}
+        <Alert variant="warning">{t("twoFactorEmailWeakerWarning")}</Alert>
+        <Alert variant="error">{error}</Alert>
 
         <div>
           <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
             {t("twoFactorCurrentPasswordLabel")}
           </label>
-          <input
-            type="password"
+          <PasswordInput
             required
             autoFocus
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
           />
         </div>
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-4 py-2 rounded-xl text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer"
-          >
-            {t("twoFactorCancelSetupButton")}
-          </button>
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-          >
-            {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{t("twoFactorContinueButton")}</span>
-          </button>
-        </div>
+        <TwoFactorFormFooter
+          cancelLabel={t("twoFactorCancelSetupButton")}
+          submitLabel={t("twoFactorContinueButton")}
+          onCancel={onCancel}
+          loading={loading}
+        />
       </form>
     );
   }
@@ -148,11 +131,7 @@ export function EmailSetupFlow({
         {`${t("twoFactorChallengeEmailHint")} ${meta.masked_email || ""}`.trim()}
       </p>
 
-      {error && (
-        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-          {error}
-        </div>
-      )}
+      <Alert variant="error">{error}</Alert>
 
       <div>
         <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
@@ -170,39 +149,27 @@ export function EmailSetupFlow({
         />
       </div>
 
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          disabled={resending || cooldown > 0}
-          onClick={handleResend}
-          className="inline-flex items-center space-x-1.5 text-xs text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${resending ? "animate-spin" : ""}`} />
-          <span>
-            {cooldown > 0
-              ? `${t("twoFactorResendIn")} ${cooldown}${t("twoFactorSecondsSuffix")}`
-              : t("twoFactorResendCode")}
-          </span>
-        </button>
-
-        <div className="flex gap-2">
+      <TwoFactorFormFooter
+        cancelLabel={t("twoFactorCancelSetupButton")}
+        submitLabel={t("twoFactorConfirmEnableButton")}
+        onCancel={onCancel}
+        loading={loading}
+        leftSlot={
           <button
             type="button"
-            onClick={onCancel}
-            className="px-4 py-2 rounded-xl text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer"
+            disabled={resending || cooldown > 0}
+            onClick={handleResend}
+            className={TWO_FACTOR_BTN_TERTIARY}
           >
-            {t("twoFactorCancelSetupButton")}
+            <RefreshCw className={`w-3.5 h-3.5 ${resending ? "animate-spin" : ""}`} />
+            <span>
+              {cooldown > 0
+                ? `${t("twoFactorResendIn")} ${cooldown}${t("twoFactorSecondsSuffix")}`
+                : t("twoFactorResendCode")}
+            </span>
           </button>
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-          >
-            {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{t("twoFactorConfirmEnableButton")}</span>
-          </button>
-        </div>
-      </div>
+        }
+      />
     </form>
   );
 }

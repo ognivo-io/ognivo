@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert } from "@/components/ui/Alert";
 import {
   AlertCircle,
   AlertTriangle,
@@ -1594,12 +1595,7 @@ export function PlanChangesModal({
                 />
               </div>
 
-              {resolveError && (
-                <div className="p-3 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-start gap-2 text-red-700 dark:text-red-300">
-                  <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                  <span>{resolveError}</span>
-                </div>
-              )}
+              <Alert variant="error">{resolveError}</Alert>
             </div>
 
             <div className="px-6 py-4 border-t border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900 flex items-center justify-end gap-3">

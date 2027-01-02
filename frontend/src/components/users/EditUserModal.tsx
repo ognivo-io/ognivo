@@ -5,6 +5,7 @@ import { X, UserCheck, Shield, User, Mail, Lock, Loader2, CheckCircle2, Layers, 
 import { api, AdminUserItem, QuotaGroup, type UserStatusReason } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
+import { Alert } from "@/components/ui/Alert";
 import {
   QuotaLimitsFormSection,
   QuotaLimitsFormValue,
@@ -164,11 +165,7 @@ export function EditUserModal({ user, quotaGroups = [], onClose, onSuccess }: Ed
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-7 py-5">
-          {error && (
-          <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-            {error}
-          </div>
-        )}
+          <Alert variant="error" className="mb-4">{error}</Alert>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -364,15 +361,13 @@ export function EditUserModal({ user, quotaGroups = [], onClose, onSuccess }: Ed
             </div>
 
             {selectedGroupId !== "custom" ? (
-              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400 flex items-center space-x-2">
-                <Lock className="w-4 h-4 flex-shrink-0" />
-                <span>{t("quotasLockedNotice")}</span>
-              </div>
+              <Alert variant="warning" icon={<Lock className="w-4 h-4 shrink-0 mt-0.5" />}>
+                {t("quotasLockedNotice")}
+              </Alert>
             ) : (
-              <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-blue-700 dark:text-blue-400 flex items-center space-x-2">
-                <Sparkles className="w-4 h-4 flex-shrink-0" />
-                <span>{t("customQuotaNotice")}</span>
-              </div>
+              <Alert variant="info" icon={<Sparkles className="w-4 h-4 shrink-0 mt-0.5" />}>
+                {t("customQuotaNotice")}
+              </Alert>
             )}
 
             <QuotaLimitsFormSection

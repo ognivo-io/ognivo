@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
+import { Alert } from "@/components/ui/Alert";
 import {
-  AlertTriangle,
   Check,
   Copy,
   Eye,
@@ -216,10 +216,9 @@ export function PasswordRevealModal({ data, onClose }: PasswordRevealModalProps)
               </div>
 
               {/* Permanent-Loss Warning */}
-              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 flex items-start space-x-2.5 leading-relaxed">
-                <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
-                <span>{t("passwordRevealPermanentWarning")}</span>
-              </div>
+              <Alert variant="warning" size="md">
+                {t("passwordRevealPermanentWarning")}
+              </Alert>
 
               {/* Pending Activation Notice */}
               {showPendingNotice && (

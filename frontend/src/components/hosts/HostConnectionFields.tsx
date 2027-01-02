@@ -10,6 +10,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import type { TestConnectionResponse } from "@/lib/api";
+import { Alert } from "@/components/ui/Alert";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useConfig } from "@/lib/config/ConfigContext";
 import { isHostNameValid, isValidHttpUrl } from "./hostFormSchema";
@@ -247,12 +248,7 @@ export function HostConnectionFields({
 
   const verifyBannerContent = (
     <>
-      {verifyError && (
-        <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 flex items-start space-x-2">
-          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-          <span>{verifyError}</span>
-        </div>
-      )}
+      <Alert variant="error">{verifyError}</Alert>
 
       {verifyResult && renderStateBadge(verifyResult)}
     </>

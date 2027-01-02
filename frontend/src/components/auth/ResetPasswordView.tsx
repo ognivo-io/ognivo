@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Server, AlertCircle, Loader2, CheckCircle2, ArrowLeft, KeyRound } from "lucide-react";
+import { Server, Loader2, ArrowLeft, KeyRound } from "lucide-react";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { Alert } from "@/components/ui/Alert";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { LanguageToggle } from "@/components/layout/LanguageToggle";
 import { PasswordFields } from "./PasswordFields";
@@ -90,10 +91,7 @@ export function ResetPasswordView() {
 
           {successMessage ? (
             <div className="space-y-5">
-              <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-700 dark:text-emerald-400 text-xs flex items-start space-x-2">
-                <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <span>{successMessage}</span>
-              </div>
+              <Alert variant="success">{successMessage}</Alert>
               <Link
                 href="/"
                 className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition flex items-center justify-center space-x-2 shadow-lg shadow-blue-600/25"
@@ -102,18 +100,10 @@ export function ResetPasswordView() {
               </Link>
             </div>
           ) : linkInvalid ? (
-            <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-600 dark:text-red-400 text-xs flex items-center space-x-2">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{t("resetLinkInvalid")}</span>
-            </div>
+            <Alert variant="error">{t("resetLinkInvalid")}</Alert>
           ) : (
             <>
-              {error && (
-                <div className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-600 dark:text-red-400 text-xs flex items-center space-x-2">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
+              <Alert variant="error" className="mb-4">{error}</Alert>
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 <PasswordFields

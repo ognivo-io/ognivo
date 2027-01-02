@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { X, ShieldCheck, CheckCircle2, XCircle, AlertTriangle, RefreshCw, Loader2 } from "lucide-react";
 import { api, IpPool, PreflightCheck } from "@/lib/api";
+import { Alert } from "@/components/ui/Alert";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 
@@ -73,11 +74,7 @@ export function PreflightModal({ pool, onClose }: PreflightModalProps) {
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 pb-6 sm:pb-8 pt-6">
-        {error && (
-          <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-            {error}
-          </div>
-        )}
+        <Alert variant="error" size="md" className="mb-5">{error}</Alert>
 
         {loading ? (
           <div className="py-12 text-center">

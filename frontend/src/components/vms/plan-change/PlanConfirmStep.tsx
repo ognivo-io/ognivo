@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { AlertCircle, AlertTriangle, Info } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import type { VpsPlanChangePreview } from "@/lib/api";
 import { formatPlanRam } from "@/components/plans/VpsPlanCard";
 import { translatePlanChangeWarning, type TranslateFn } from "./planChangeI18n";
@@ -18,10 +18,9 @@ interface PlanConfirmStepProps {
 export function PlanConfirmStep({ preview, submitError, t }: PlanConfirmStepProps) {
   return (
     <div className="space-y-4">
-      <div className="p-4 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-start gap-3 text-xs text-blue-800 dark:text-blue-300">
-        <Info className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
-        <span>{t("vpsPlanChangeConfirmSummary")}</span>
-      </div>
+      <Alert variant="info" size="md">
+        {t("vpsPlanChangeConfirmSummary")}
+      </Alert>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
         <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800 space-y-1">
@@ -65,23 +64,14 @@ export function PlanConfirmStep({ preview, submitError, t }: PlanConfirmStepProp
       {preview.warnings.length > 0 && (
         <div className="space-y-2">
           {preview.warnings.map((warning, idx) => (
-            <div
-              key={`confirm-warn-${idx}`}
-              className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300"
-            >
-              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-              <span>{translatePlanChangeWarning(warning, t)}</span>
-            </div>
+            <Alert key={`confirm-warn-${idx}`} variant="warning">
+              {translatePlanChangeWarning(warning, t)}
+            </Alert>
           ))}
         </div>
       )}
 
-      {submitError && (
-        <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-start gap-2.5 text-xs text-red-700 dark:text-red-300">
-          <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-          <span>{submitError}</span>
-        </div>
-      )}
+      <Alert variant="error" size="md">{submitError}</Alert>
     </div>
   );
 }

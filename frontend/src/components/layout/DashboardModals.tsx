@@ -133,6 +133,8 @@ export interface DashboardModalsProps {
   // Profile Modal State
   profileModalOpen?: boolean;
   setProfileModalOpen?: (open: boolean) => void;
+  profileModalInitialTab?: "profile" | "security";
+  setProfileModalInitialTab?: (tab: "profile" | "security") => void;
 
   // User Administration Modal States
   createUserModalOpen?: boolean;
@@ -208,6 +210,8 @@ export function DashboardModals(props: DashboardModalsProps) {
 
     profileModalOpen = storeModals.profileModalOpen,
     setProfileModalOpen = storeModals.setProfileModalOpen,
+    profileModalInitialTab = storeModals.profileModalInitialTab,
+    setProfileModalInitialTab = storeModals.setProfileModalInitialTab,
 
     createUserModalOpen = storeModals.createUserModalOpen,
     setCreateUserModalOpen = storeModals.setCreateUserModalOpen,
@@ -307,7 +311,11 @@ export function DashboardModals(props: DashboardModalsProps) {
         <ProfileModal
           user={user}
           impersonating={impersonating}
-          onClose={() => setProfileModalOpen(false)}
+          initialTab={profileModalInitialTab}
+          onClose={() => {
+            setProfileModalOpen(false);
+            setProfileModalInitialTab("profile");
+          }}
           onSuccess={(updatedUser) => {
             setUser(updatedUser);
             toast.success(t("profileSaved"));

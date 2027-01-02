@@ -238,6 +238,17 @@ function loadChangePlanModalModule(): ChangePlanModalModule {
       if (specifier === "@/lib/i18n/I18nContext") return i18nEnStub;
       if (specifier === "@/lib/toast/ToastContext") return toastStub;
       if (specifier === "@/lib/hooks/useModalEscape") return { useModalEscape: () => {} };
+      if (specifier === "@/components/ui/Alert") {
+        return {
+          Alert: ({ children, title, variant = "info" }: { children?: unknown; title?: unknown; variant?: string }) =>
+            React.createElement(
+              "div",
+              { role: variant === "error" ? "alert" : "status" },
+              title ? React.createElement("p", null, title as React.ReactNode) : null,
+              children as React.ReactNode
+            ),
+        };
+      }
       if (specifier === "@/lib/registry/slotRegistry") return { getSlotComponents };
       if (specifier === "@/components/ui/Stepper") {
         return loadRelative("../../../src/components/ui/Stepper.tsx");
@@ -395,6 +406,17 @@ function loadPlanChangesModalModule(): PlanChangesModalModule {
       if (specifier === "@/lib/i18n/I18nContext") return i18nEnStub;
       if (specifier === "@/lib/toast/ToastContext") return toastStub;
       if (specifier === "@/lib/hooks/useModalEscape") return { useModalEscape: () => {} };
+      if (specifier === "@/components/ui/Alert") {
+        return {
+          Alert: ({ children, title, variant = "info" }: { children?: unknown; title?: unknown; variant?: string }) =>
+            React.createElement(
+              "div",
+              { role: variant === "error" ? "alert" : "status" },
+              title ? React.createElement("p", null, title as React.ReactNode) : null,
+              children as React.ReactNode
+            ),
+        };
+      }
       if (specifier === "@/components/vms/ChangePlanModal") return changePlanModalMod;
       if (specifier === "./VpsPlanCard") {
         return {

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Loader2, Search } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import type { ImageItem } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { filterOsImages } from "./createVmHelpers";
@@ -58,11 +59,11 @@ export function ImageSection({
             <span>Loading compatible OS images...</span>
           </div>
         ) : linuxImages.length === 0 ? (
-          <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs text-amber-600 dark:text-amber-400">
+          <Alert variant="warning">
             {effectiveInstanceType === "container"
               ? "No Linux container images available on this compute node."
               : "No approved Linux images available on this compute node."}
-          </div>
+          </Alert>
         ) : filteredImages.length === 0 ? (
           <div className="p-3 bg-gray-50 dark:bg-gray-950/60 border border-gray-200 dark:border-gray-800 rounded-xl text-xs text-gray-500 dark:text-gray-400">
             {t("osImageSearchEmpty")}

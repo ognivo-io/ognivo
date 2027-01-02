@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { X, Settings, Check, AlertCircle, Loader2, Shield, Mail } from "lucide-react";
+import { X, Settings, Check, Loader2, Shield, Mail } from "lucide-react";
 import { api, ApiError, SystemSettings } from "@/lib/api";
 import { isSmtpDisableConfirmationRequired } from "@/lib/auth/twoFactorHelpers";
+import { Alert } from "@/components/ui/Alert";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
@@ -187,12 +188,7 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
 
         {/* Content Body */}
         <form method="post" onSubmit={handleSubmit} className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto">
-          {error && (
-            <div className="p-3.5 bg-red-500/10 border border-red-500/20 rounded-2xl flex items-center space-x-2 text-xs text-red-600 dark:text-red-400">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+          <Alert variant="error" size="md">{error}</Alert>
 
           {activeTab === "general" && (
             <GeneralSettingsTab

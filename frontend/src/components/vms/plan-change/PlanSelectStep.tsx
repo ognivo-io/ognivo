@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Alert } from "@/components/ui/Alert";
 import { AlertCircle, Cpu, HardDrive, Layers, Loader2, Network } from "lucide-react";
 import type { VirtualMachine, VpsPlanChangeTarget } from "@/lib/api";
 import { formatNetworkLimit, formatPlanRam } from "@/components/plans/VpsPlanCard";
@@ -182,12 +183,7 @@ export function PlanSelectStep({
         </div>
       )}
 
-      {previewError && (
-        <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-start gap-2.5 text-xs text-red-700 dark:text-red-300">
-          <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-          <span>{previewError}</span>
-        </div>
-      )}
+      <Alert variant="error" size="md">{previewError}</Alert>
     </div>
   );
 }

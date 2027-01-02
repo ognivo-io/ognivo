@@ -258,6 +258,17 @@ function loadPlanEditorModalModule(options: {
       return { useToast: () => ({ toast: { success: () => {}, error: () => {}, info: () => {} } }) };
     }
     if (specifier === "@/lib/hooks/useModalEscape") return { useModalEscape: () => {} };
+    if (specifier === "@/components/ui/Alert") {
+      return {
+        Alert: ({ children, title, variant = "info" }: { children?: unknown; title?: unknown; variant?: string }) =>
+          React.createElement(
+            "div",
+            { role: variant === "error" ? "alert" : "status" },
+            title ? React.createElement("p", null, title as React.ReactNode) : null,
+            children as React.ReactNode
+          ),
+      };
+    }
     if (specifier === "./VpsPlanCard") {
       return {
         formatNetworkLimit,

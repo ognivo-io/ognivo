@@ -8,6 +8,7 @@ import { Sidebar } from "./Sidebar";
 import { FilterToolbar } from "./FilterToolbar";
 import { DashboardModals } from "./DashboardModals";
 import { ImpersonationBanner } from "./ImpersonationBanner";
+import { TwoFactorReminderBanner } from "./TwoFactorReminderBanner";
 import { DashboardQuotaSection } from "@/components/quotas/DashboardQuotaSection";
 import { shouldShowStorageMenu } from "@/components/quotas/quotaLimitsForm";
 import { AuthView } from "@/components/auth/AuthView";
@@ -169,7 +170,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         }}
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
-        onOpenProfile={() => modals.setProfileModalOpen(true)}
+        onOpenProfile={() => {
+          modals.setProfileModalInitialTab("profile");
+          modals.setProfileModalOpen(true);
+        }}
         onOpenQuotaGroups={() => modals.setQuotaGroupsModalOpen(true)}
         onOpenDefaultQuota={() => modals.setDefaultQuotaModalOpen(true)}
         onOpenImages={() => modals.setImagesModalOpen(true)}
@@ -184,6 +188,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             impersonatedUser={impersonatedUser}
             isStoppingImpersonation={isStoppingImpersonation}
             onStopImpersonation={handleStopImpersonation}
+          />
+          <TwoFactorReminderBanner
+            onEnableTwoFactor={() => {
+              modals.setProfileModalInitialTab("security");
+              modals.setProfileModalOpen(true);
+            }}
           />
           <Navbar
             user={user}
@@ -220,7 +230,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 : t("menuActivity")
             }
             onToggleSidebar={() => setSidebarOpen(true)}
-            onOpenProfile={() => modals.setProfileModalOpen(true)}
+            onOpenProfile={() => {
+          modals.setProfileModalInitialTab("profile");
+          modals.setProfileModalOpen(true);
+        }}
           />
         </div>
 

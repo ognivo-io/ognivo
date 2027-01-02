@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import { AlertCircle, AlertTriangle, ArrowRight } from "lucide-react";
+import { AlertCircle, ArrowRight } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import type { VirtualMachine, VpsPlanChangePreview } from "@/lib/api";
 import { getSlotComponents } from "@/lib/registry/slotRegistry";
 import { formatNetworkLimit, formatPlanRam } from "@/components/plans/VpsPlanCard";
@@ -203,13 +204,9 @@ export function PlanPreviewStep({ vm, preview, t }: PlanPreviewStepProps) {
       {preview.warnings.length > 0 && (
         <div className="space-y-2">
           {preview.warnings.map((warning, idx) => (
-            <div
-              key={`warn-${idx}`}
-              className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300"
-            >
-              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-              <span>{translatePlanChangeWarning(warning, t)}</span>
-            </div>
+            <Alert key={`warn-${idx}`} variant="warning" size="md">
+              {translatePlanChangeWarning(warning, t)}
+            </Alert>
           ))}
         </div>
       )}

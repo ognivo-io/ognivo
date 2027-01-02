@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Server, Loader2, CheckCircle2 } from "lucide-react";
 import { api, ApiError, IpPool, HostNode } from "@/lib/api";
+import { Alert } from "@/components/ui/Alert";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import {
   DEFAULT_DNS_SERVERS_V4,
@@ -317,11 +318,7 @@ export function CreateIpPoolForm({
 
   return (
     <>
-      {error && (
-        <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-          {error}
-        </div>
-      )}
+      <Alert variant="error" size="md" className="mb-5">{error}</Alert>
 
       <form id={formId} method="post" onSubmit={handleSubmit} className="space-y-3.5">
         <IpPoolFormFields
