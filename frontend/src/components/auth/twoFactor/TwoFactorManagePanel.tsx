@@ -5,8 +5,18 @@ import { Loader2, ShieldCheck, KeyRound, ArrowLeftRight, ShieldOff, Mail } from 
 import { api, type TwoFactorMethod, type TwoFactorStatusResponse } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { normalizeOtpCode, normalizeRecoveryCode } from "@/lib/auth/twoFactorHelpers";
+import { Alert } from "@/components/ui/Alert";
+import { PasswordInput } from "@/components/ui/PasswordInput";
+import { TwoFactorFormFooter } from "./TwoFactorFormFooter";
 import { TotpSetupFlow } from "./TotpSetupFlow";
 import { EmailSetupFlow } from "./EmailSetupFlow";
+import {
+  TWO_FACTOR_BTN_ACTION_DANGER,
+  TWO_FACTOR_BTN_ACTION_PRIMARY,
+  TWO_FACTOR_BTN_SECONDARY,
+  TWO_FACTOR_BTN_TERTIARY,
+  TWO_FACTOR_INPUT,
+} from "./twoFactorStyles";
 
 type ManageAction = "none" | "regenerate" | "switch" | "disable";
 
@@ -169,35 +179,37 @@ export function TwoFactorManagePanel({
       </div>
 
       {action === "none" ? (
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setAction("regenerate")}
-            className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 text-xs font-medium transition cursor-pointer"
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>{t("twoFactorRegenerateCodesButton")}</span>
-          </button>
-
-          {canSwitchToEmail && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setAction("switch")}
-              className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 text-xs font-medium transition cursor-pointer"
+              onClick={() => setAction("regenerate")}
+              className={`${TWO_FACTOR_BTN_SECONDARY} px-3.5`}
             >
-              <ArrowLeftRight className="w-3.5 h-3.5" />
-              <span>
-                {t("twoFactorSwitchMethodButton")} (
-                {targetMethod === "totp" ? t("twoFactorMethodTotpShort") : t("twoFactorMethodEmailShort")}
-                )
-              </span>
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>{t("twoFactorRegenerateCodesButton")}</span>
             </button>
-          )}
+
+            {canSwitchToEmail && (
+              <button
+                type="button"
+                onClick={() => setAction("switch")}
+                className={TWO_FACTOR_BTN_ACTION_PRIMARY}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                <span>
+                  {t("twoFactorSwitchMethodButton")} (
+                  {targetMethod === "totp" ? t("twoFactorMethodTotpShort") : t("twoFactorMethodEmailShort")}
+                  )
+                </span>
+              </button>
+            )}
+          </div>
 
           <button
             type="button"
             onClick={() => setAction("disable")}
-            className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-medium transition cursor-pointer"
+            className={TWO_FACTOR_BTN_ACTION_DANGER}
           >
             <ShieldOff className="w-3.5 h-3.5" />
             <span>{t("twoFactorDisableButton")}</span>
@@ -222,27 +234,23 @@ export function TwoFactorManagePanel({
             </p>
           </div>
 
-          {error && (
-            <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-              {error}
-            </div>
-          )}
+          <Alert variant="error">{error}</Alert>
 
           <div>
             <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
               {t("twoFactorCurrentPasswordLabel")}
             </label>
-            <input
-              type="password"
+            <PasswordInput
               required
+              iconSize="sm"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs text-gray-900 dark:text-white"
+              className="py-2 text-xs bg-white dark:bg-gray-800"
             />
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
               <label className="text-xs font-medium text-gray-700 dark:text-gray-300">
                 {useRecovery ? t("twoFactorRecoveryCodeLabel") : t("twoFactorCodeLabel")}
               </label>
@@ -252,9 +260,10 @@ export function TwoFactorManagePanel({
                   setUseRecovery((prev) => !prev);
                   setCode("");
                 }}
-                className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                className={TWO_FACTOR_BTN_TERTIARY}
               >
-                {useRecovery ? t("twoFactorUseVerificationCode") : t("twoFactorUseRecoveryCode")}
+                <KeyRound className="w-3 h-3" />
+                <span>{useRecovery ? t("twoFactorUseVerificationCode") : t("twoFactorUseRecoveryCode")}</span>
               </button>
             </div>
             <input
@@ -264,42 +273,29 @@ export function TwoFactorManagePanel({
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder={useRecovery ? "XXXX-XXXX-XXXX" : "000000"}
-              className="w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-mono text-gray-900 dark:text-white"
+              className={`${TWO_FACTOR_INPUT} py-2 text-xs font-mono bg-white dark:bg-gray-800`}
             />
             {activeMethod === "email" && !useRecovery && (
               <button
                 type="button"
                 disabled={sendingEmail}
                 onClick={handleSendEmailCode}
-                className="mt-1.5 inline-flex items-center space-x-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                className={`${TWO_FACTOR_BTN_TERTIARY} mt-2`}
               >
-                <Mail className="w-3 h-3" />
+                {sendingEmail ? <Loader2 className="w-3 h-3 animate-spin" /> : <Mail className="w-3 h-3" />}
                 <span>{t("twoFactorSendEmailCodeButton")}</span>
               </button>
             )}
           </div>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={resetForm}
-              className="px-3.5 py-2 rounded-xl text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer"
-            >
-              {t("twoFactorCancelSetupButton")}
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className={`inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50 cursor-pointer ${
-                action === "disable"
-                  ? "bg-red-600 hover:bg-red-500"
-                  : "bg-blue-600 hover:bg-blue-500"
-              }`}
-            >
-              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{t("twoFactorConfirmActionButton")}</span>
-            </button>
-          </div>
+          <TwoFactorFormFooter
+            cancelLabel={t("twoFactorCancelSetupButton")}
+            submitLabel={t("twoFactorConfirmActionButton")}
+            onCancel={resetForm}
+            loading={loading}
+            submitVariant={action === "disable" ? "danger" : "primary"}
+            className="border-gray-200/70 dark:border-gray-800"
+          />
         </form>
       )}
     </div>

@@ -2,12 +2,13 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Server, Mail, User as UserIcon, AlertCircle, Loader2, ArrowRight, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { Server, Mail, User as UserIcon, Loader2, ArrowRight, ArrowLeft } from "lucide-react";
 import { api, ApiError, User } from "@/lib/api";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { sanitizeNextPath } from "@/lib/auth/sanitizeNextPath";
 import { isEmailSendFailedCode } from "@/lib/auth/twoFactorHelpers";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { Alert } from "@/components/ui/Alert";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { LanguageToggle } from "@/components/layout/LanguageToggle";
 import { PasswordFields } from "./PasswordFields";
@@ -200,19 +201,9 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
               <h2 className="text-sm font-bold text-gray-900 dark:text-white">{t("forgotPasswordTitle")}</h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-5">{t("forgotPasswordDesc")}</p>
 
-              {error && (
-                <div className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-600 dark:text-red-400 text-xs flex items-center space-x-2">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
+              <Alert variant="error" className="mb-4">{error}</Alert>
 
-              {forgotSentMessage && (
-                <div className="mb-4 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-700 dark:text-emerald-400 text-xs flex items-start space-x-2">
-                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>{forgotSentMessage}</span>
-                </div>
-              )}
+              <Alert variant="success" className="mb-4">{forgotSentMessage}</Alert>
 
               <form onSubmit={handleForgotSubmit} className="space-y-4">
                 <div>
@@ -287,30 +278,24 @@ export function AuthView({ onAuthSuccess }: AuthViewProps) {
             )}
           </div>
 
-          {verificationSentMessage && (
-            <div className="mb-4 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-700 dark:text-emerald-400 text-xs flex items-start space-x-2">
-              <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <span>{verificationSentMessage}</span>
-            </div>
-          )}
+          <Alert variant="success" className="mb-4">{verificationSentMessage}</Alert>
 
           {error && (
-            <div className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-600 dark:text-red-400 text-xs flex flex-col space-y-2">
-              <div className="flex items-center space-x-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{error}</span>
+            <Alert variant="error" className="mb-4">
+              <div className="space-y-1.5">
+                <p>{error}</p>
+                {email && (error.toLowerCase().includes("verification") || error.toLowerCase().includes("потвърждение")) && (
+                  <button
+                    type="button"
+                    disabled={resendingVerification}
+                    onClick={handleResendVerification}
+                    className="text-left text-xs text-blue-600 dark:text-blue-400 hover:underline pt-0.5 cursor-pointer"
+                  >
+                    {resendingVerification ? t("loading") : t("resendVerificationTitle")} →
+                  </button>
+                )}
               </div>
-              {email && (error.toLowerCase().includes("verification") || error.toLowerCase().includes("потвърждение")) && (
-                <button
-                  type="button"
-                  disabled={resendingVerification}
-                  onClick={handleResendVerification}
-                  className="text-left text-xs text-blue-600 dark:text-blue-400 hover:underline pt-1"
-                >
-                  {resendingVerification ? t("loading") : t("resendVerificationTitle")} →
-                </button>
-              )}
-            </div>
+            </Alert>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">

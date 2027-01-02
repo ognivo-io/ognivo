@@ -16,6 +16,7 @@ export interface DashboardModalsState {
   consoleVm: VirtualMachine | null;
   suspendVmTarget: VirtualMachine | null;
   profileModalOpen: boolean;
+  profileModalInitialTab: "profile" | "security";
   createUserModalOpen: boolean;
   editUserTarget: AdminUserItem | null;
   defaultQuotaModalOpen: boolean;
@@ -36,6 +37,7 @@ export interface DashboardModalsActions {
   setConsoleVm: Dispatch<SetStateAction<VirtualMachine | null>>;
   setSuspendVmTarget: Dispatch<SetStateAction<VirtualMachine | null>>;
   setProfileModalOpen: Dispatch<SetStateAction<boolean>>;
+  setProfileModalInitialTab: Dispatch<SetStateAction<"profile" | "security">>;
   setCreateUserModalOpen: Dispatch<SetStateAction<boolean>>;
   setEditUserTarget: Dispatch<SetStateAction<AdminUserItem | null>>;
   setDefaultQuotaModalOpen: Dispatch<SetStateAction<boolean>>;
@@ -58,6 +60,7 @@ const INITIAL_MODALS_STATE: DashboardModalsState = {
   consoleVm: null,
   suspendVmTarget: null,
   profileModalOpen: false,
+  profileModalInitialTab: "profile",
   createUserModalOpen: false,
   editUserTarget: null,
   defaultQuotaModalOpen: false,
@@ -78,6 +81,7 @@ const MODAL_STATE_KEYS: ReadonlyArray<keyof DashboardModalsState> = [
   "consoleVm",
   "suspendVmTarget",
   "profileModalOpen",
+  "profileModalInitialTab",
   "createUserModalOpen",
   "editUserTarget",
   "defaultQuotaModalOpen",
@@ -137,6 +141,7 @@ const dashboardModalActions: DashboardModalsActions = {
   setConsoleVm: (v) => updateModalField("consoleVm", v),
   setSuspendVmTarget: (v) => updateModalField("suspendVmTarget", v),
   setProfileModalOpen: (v) => updateModalField("profileModalOpen", v),
+  setProfileModalInitialTab: (v) => updateModalField("profileModalInitialTab", v),
   setCreateUserModalOpen: (v) => updateModalField("createUserModalOpen", v),
   setEditUserTarget: (v) => updateModalField("editUserTarget", v),
   setDefaultQuotaModalOpen: (v) => updateModalField("defaultQuotaModalOpen", v),

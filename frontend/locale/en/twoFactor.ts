@@ -2,7 +2,6 @@ const twoFactor = {
   twoFactorTitle: "Two-Factor Authentication",
   twoFactorSubtitle: "Add an extra layer of protection to your account with a second verification step.",
   twoFactorRecommended: "Recommended",
-  twoFactorStatusEnabled: "Enabled",
   twoFactorStatusDisabled: "Off",
   twoFactorMethodTotp: "Authenticator App (TOTP)",
   twoFactorMethodTotpShort: "TOTP",
@@ -72,6 +71,11 @@ const twoFactor = {
   twoFactorProfileTabLabel: "Profile",
   twoFactorUnknownError: "Verification failed. Please try again.",
   twoFactorSecondsSuffix: "s",
+  twoFactorReminderAdminMessage: "Two-factor authentication is disabled on your administrator account. We strongly recommend enabling it to protect panel access.",
+  twoFactorReminderUserMessage: "Protect your account by enabling two-factor authentication (2FA).",
+  twoFactorReminderEnableAction: "Enable 2FA",
+  twoFactorReminderDismissLabel: "Dismiss 2FA reminder",
+  twoFactorCopyKey: "Copy",
 }
 
 export default twoFactor

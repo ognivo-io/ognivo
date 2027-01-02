@@ -1,24 +1,34 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { X, User as UserIcon, Lock, Mail, Loader2, CheckCircle2, Eye, EyeOff, ShieldCheck } from "lucide-react";
+import { X, User as UserIcon, Lock, Mail, Loader2, CheckCircle2, ShieldCheck, KeyRound } from "lucide-react";
 import { api, User } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
 import { useModalEscape } from "@/lib/hooks/useModalEscape";
 import { normalizeOtpCode, normalizeRecoveryCode } from "@/lib/auth/twoFactorHelpers";
+import { Alert } from "@/components/ui/Alert";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { TwoFactorSettingsSection } from "./twoFactor/TwoFactorSettingsSection";
+import { TWO_FACTOR_BTN_TERTIARY, TWO_FACTOR_INPUT } from "./twoFactor/twoFactorStyles";
 
 interface ProfileModalProps {
   user: User;
   impersonating?: boolean;
+  initialTab?: "profile" | "security";
   onClose: () => void;
   onSuccess: (updatedUser: User) => void;
 }
 
-export function ProfileModal({ user, impersonating = false, onClose, onSuccess }: ProfileModalProps) {
+export function ProfileModal({
+  user,
+  impersonating = false,
+  initialTab = "profile",
+  onClose,
+  onSuccess,
+}: ProfileModalProps) {
   const { t } = useI18n();
 
-  const [activeTab, setActiveTab] = useState<"profile" | "security">("profile");
+  const [activeTab, setActiveTab] = useState<"profile" | "security">(initialTab);
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -28,9 +38,6 @@ export function ProfileModal({ user, impersonating = false, onClose, onSuccess }
   const [useRecovery, setUseRecovery] = useState(false);
   const [sendingEmailCode, setSendingEmailCode] = useState(false);
   const [emailCodeNotice, setEmailCodeNotice] = useState<string | null>(null);
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showPasswordConfirmation, setShowPasswordConfirmation] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -171,11 +178,9 @@ export function ProfileModal({ user, impersonating = false, onClose, onSuccess }
           <TwoFactorSettingsSection onStatusChanged={() => void handleRefreshUser()} />
         ) : (
           <>
-            {error && (
-              <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
-                {error}
-              </div>
-            )}
+            <Alert variant="error" size="md" className="mb-5">
+              {error}
+            </Alert>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
@@ -214,24 +219,12 @@ export function ProfileModal({ user, impersonating = false, onClose, onSuccess }
                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
                   {t("currentPassword")}
                 </label>
-                <div className="relative">
-                  <input
-                    type={showCurrentPassword ? "text" : "password"}
-                    placeholder="••••••••"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-                  />
-                  <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                    title={showCurrentPassword ? t("hidePassword") : t("showPassword")}
-                    className="p-1 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 absolute right-2.5 top-2.5 transition"
-                  >
-                    {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
+                <PasswordInput
+                  placeholder="••••••••"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  leftIcon={<Lock className="w-4 h-4" />}
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -239,46 +232,22 @@ export function ProfileModal({ user, impersonating = false, onClose, onSuccess }
                   <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
                     {t("newPassword")}
                   </label>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      placeholder="••••••••"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      title={showPassword ? t("hidePassword") : t("showPassword")}
-                      className="p-1 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 absolute right-2.5 top-2.5 transition"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
+                  <PasswordInput
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
                     {t("confirmPassword")}
                   </label>
-                  <div className="relative">
-                    <input
-                      type={showPasswordConfirmation ? "text" : "password"}
-                      placeholder="••••••••"
-                      value={passwordConfirmation}
-                      onChange={(e) => setPasswordConfirmation(e.target.value)}
-                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPasswordConfirmation(!showPasswordConfirmation)}
-                      title={showPasswordConfirmation ? t("hidePassword") : t("showPassword")}
-                      className="p-1 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 absolute right-2.5 top-2.5 transition"
-                    >
-                      {showPasswordConfirmation ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
+                  <PasswordInput
+                    placeholder="••••••••"
+                    value={passwordConfirmation}
+                    onChange={(e) => setPasswordConfirmation(e.target.value)}
+                  />
                 </div>
               </div>
 
@@ -292,7 +261,7 @@ export function ProfileModal({ user, impersonating = false, onClose, onSuccess }
                       {t("twoFactorProfileGuardHint")}
                     </p>
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="text-xs font-medium text-gray-700 dark:text-gray-300">
                       {useRecovery ? t("twoFactorRecoveryCodeLabel") : t("twoFactorCodeLabel")}
                     </label>
@@ -302,9 +271,10 @@ export function ProfileModal({ user, impersonating = false, onClose, onSuccess }
                         setUseRecovery((prev) => !prev);
                         setTwoFactorCode("");
                       }}
-                      className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      className={TWO_FACTOR_BTN_TERTIARY}
                     >
-                      {useRecovery ? t("twoFactorUseVerificationCode") : t("twoFactorUseRecoveryCode")}
+                      <KeyRound className="w-3 h-3" />
+                      <span>{useRecovery ? t("twoFactorUseVerificationCode") : t("twoFactorUseRecoveryCode")}</span>
                     </button>
                   </div>
                   <input
@@ -314,16 +284,16 @@ export function ProfileModal({ user, impersonating = false, onClose, onSuccess }
                     value={twoFactorCode}
                     onChange={(e) => setTwoFactorCode(e.target.value)}
                     placeholder={useRecovery ? "XXXX-XXXX-XXXX" : "000000"}
-                    className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm font-mono text-gray-900 dark:text-white"
+                    className={`${TWO_FACTOR_INPUT} py-2 font-mono bg-white dark:bg-gray-800`}
                   />
                   {user.two_factor_method === "email" && !useRecovery && (
                     <button
                       type="button"
                       disabled={sendingEmailCode}
                       onClick={handleSendEmailCode}
-                      className="inline-flex items-center space-x-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      className={TWO_FACTOR_BTN_TERTIARY}
                     >
-                      <Mail className="w-3 h-3" />
+                      {sendingEmailCode ? <Loader2 className="w-3 h-3 animate-spin" /> : <Mail className="w-3 h-3" />}
                       <span>{t("twoFactorSendEmailCodeButton")}</span>
                     </button>
                   )}

@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Server, MailCheck, AlertCircle, Loader2, CheckCircle2, ArrowLeft, Mail } from "lucide-react";
+import { Server, MailCheck, Loader2, ArrowLeft, Mail } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/I18nContext";
+import { Alert } from "@/components/ui/Alert";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { LanguageToggle } from "@/components/layout/LanguageToggle";
 
@@ -127,10 +128,7 @@ export function VerifyEmailView() {
             </div>
           ) : successMessage ? (
             <div className="space-y-5">
-              <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-700 dark:text-emerald-400 text-xs flex items-start space-x-2.5">
-                <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <span>{successMessage}</span>
-              </div>
+              <Alert variant="success" size="md">{successMessage}</Alert>
               <Link
                 href="/"
                 className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition flex items-center justify-center space-x-2 shadow-lg shadow-blue-600/25"
@@ -140,19 +138,9 @@ export function VerifyEmailView() {
             </div>
           ) : (
             <div className="space-y-5">
-              {errorMessage && (
-                <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-600 dark:text-red-400 text-xs flex items-center space-x-2">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                  <span>{errorMessage}</span>
-                </div>
-              )}
+              <Alert variant="error">{errorMessage}</Alert>
 
-              {resendSuccess && (
-                <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-700 dark:text-emerald-400 text-xs flex items-start space-x-2">
-                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>{resendSuccess}</span>
-                </div>
-              )}
+              <Alert variant="success">{resendSuccess}</Alert>
 
               <form onSubmit={handleResend} className="space-y-3 pt-2 border-t border-gray-100 dark:border-gray-800">
                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
