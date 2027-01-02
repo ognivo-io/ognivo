@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\DTO\Vps;
 
+use App\Enums\Snapshot\AutoSnapshotFrequency;
 use App\Enums\Vm\InstanceType;
 use App\Models\VpsPlanVersion;
 
@@ -21,6 +22,8 @@ final readonly class PlanChangeTargetDTO
         public InstanceType $instanceType,
         public ?int $netDownloadMbps,
         public ?int $netUploadMbps,
+        public ?AutoSnapshotFrequency $autoSnapshotFrequency = null,
+        public ?int $autoSnapshotRetention = null,
     ) {}
 
     public static function fromVersion(VpsPlanVersion $version): self
@@ -33,6 +36,8 @@ final readonly class PlanChangeTargetDTO
             instanceType: $version->instance_type,
             netDownloadMbps: $version->net_download_mbps,
             netUploadMbps: $version->net_upload_mbps,
+            autoSnapshotFrequency: $version->auto_snapshot_frequency,
+            autoSnapshotRetention: $version->auto_snapshot_retention,
         );
     }
 

@@ -147,6 +147,8 @@ it('lists only published plans with a current version ordered by sort_order and 
         'instance_type',
         'net_download_mbps',
         'net_upload_mbps',
+        'auto_snapshot_frequency',
+        'auto_snapshot_retention',
     ])->and($first)->not->toHaveKeys([
         'status',
         'created_by',

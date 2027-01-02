@@ -78,6 +78,8 @@ final class VirtualMachineResource extends JsonResource
                         'version_id' => $planVersion->id,
                         'version' => $planVersion->version,
                         'is_current_version' => $plan->current_version_id === $planVersion->id,
+                        'auto_snapshot_frequency' => $planVersion->auto_snapshot_frequency?->value,
+                        'auto_snapshot_retention' => $planVersion->auto_snapshot_retention,
                     ];
                 }
             }

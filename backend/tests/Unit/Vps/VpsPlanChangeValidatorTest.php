@@ -160,6 +160,7 @@ it('approves valid container resize, computes per-resource change directions, an
             'disk' => 'increase',
             'net_download' => 'set',
             'net_upload' => 'remove',
+            'auto_snapshots' => 'unchanged',
         ]);
 });
 

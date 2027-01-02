@@ -38,6 +38,8 @@ final class AdminVpsPlanVersionResource extends JsonResource
             'instance_type' => $version->instance_type->value,
             'net_download_mbps' => $version->net_download_mbps,
             'net_upload_mbps' => $version->net_upload_mbps,
+            'auto_snapshot_frequency' => $version->auto_snapshot_frequency?->value,
+            'auto_snapshot_retention' => $version->auto_snapshot_retention,
             'change_summary' => $version->change_summary,
             'active_vms_count' => $this->when(
                 array_key_exists('active_vms_count', $version->getAttributes()),

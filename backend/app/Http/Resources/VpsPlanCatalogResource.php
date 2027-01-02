@@ -47,6 +47,8 @@ final class VpsPlanCatalogResource extends JsonResource
                 'instance_type' => $currentVersion->instance_type->value,
                 'net_download_mbps' => $currentVersion->net_download_mbps,
                 'net_upload_mbps' => $currentVersion->net_upload_mbps,
+                'auto_snapshot_frequency' => $currentVersion->auto_snapshot_frequency?->value,
+                'auto_snapshot_retention' => $currentVersion->auto_snapshot_retention,
             ] : null,
         ];
     }

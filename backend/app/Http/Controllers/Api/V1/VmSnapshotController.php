@@ -21,10 +21,12 @@ use App\Services\UserQuotaService;
 use App\Services\VmSnapshotService;
 use Dedoc\Scramble\Attributes\Group;
 use Dedoc\Scramble\Attributes\PathParameter;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Spatie\RouteAttributes\Attributes\Delete;
@@ -55,6 +57,7 @@ final class VmSnapshotController extends Controller
     {
         Gate::authorize('view', $vm);
 
+        /** @var Collection<int, VmSnapshot> $snapshots */
         $snapshots = $vm->snapshots()
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -68,11 +71,29 @@ final class VmSnapshotController extends Controller
         $remaining = $owner !== null ? $this->quotaService->remainingSnapshots($owner, $vm) : -1;
         $maxSnapshots = $quota !== null ? ($quota->max_snapshots ?? -1) : -1;
 
+        $planVersion = $vm->vps_plan_version_id !== null
+            ? ($vm->relationLoaded('vpsPlanVersion') ? $vm->vpsPlanVersion : $vm->vpsPlanVersion()->first())
+            : null;
+        $frequency = $planVersion?->auto_snapshot_frequency;
+        $retention = $planVersion?->auto_snapshot_retention;
+        $autoEnabled = $frequency !== null && $retention !== null;
+        $scheduledCount = $snapshots->where('source', VmSnapshot::SOURCE_SCHEDULED)->count();
+        $nextRunAt = $autoEnabled
+            ? $frequency->nextRunAt($vm->last_auto_snapshot_at, Carbon::now())->toISOString()
+            : null;
+
         return VmSnapshotResource::collection($snapshots)->additional([
             'meta' => [
                 'used' => $used,
                 'max_snapshots' => $maxSnapshots,
                 'remaining' => $remaining,
+                'auto_snapshots' => [
+                    'enabled' => $autoEnabled,
+                    'frequency' => $frequency?->value,
+                    'retention' => $retention,
+                    'scheduled_count' => $scheduledCount,
+                    'next_run_at' => $nextRunAt,
+                ],
             ],
         ]);
     }
