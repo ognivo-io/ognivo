@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Shield, Server, UserCheck, Globe, FileCode2, AlertTriangle, SlidersHorizontal } from "lucide-react";
+import { Shield, Server, UserCheck, Globe, FileCode2, AlertTriangle, SlidersHorizontal, MailCheck, Activity } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nContext";
 
 interface GeneralSettingsTabProps {
@@ -10,17 +10,24 @@ interface GeneralSettingsTabProps {
   allowTenantCloudInit: boolean;
   allowTenantCustomResources: boolean;
   registrationEnabled: boolean;
+  registrationVerificationEnabled: boolean;
   frontendUrl: string;
+  metricsEnabled: boolean;
+  metricsIntervalSeconds: number | string;
+  metricsRetentionDays?: number;
   onToggleVm: () => void;
   onToggleContainers: () => void;
   onToggleTenantCloudInit: () => void;
   onToggleTenantCustomResources: () => void;
   onToggleRegistration: () => void;
+  onToggleRegistrationVerification: () => void;
   onFrontendUrlChange: (val: string) => void;
+  onToggleMetricsEnabled: () => void;
+  onMetricsIntervalChange: (val: string) => void;
 }
 
 /**
- * Presentational tab panel for general platform virtualization, registration, and panel URL settings.
+ * Presentational tab panel for general platform virtualization, registration, metrics, and panel URL settings.
  */
 export function GeneralSettingsTab({
   allowVm,
@@ -28,13 +35,20 @@ export function GeneralSettingsTab({
   allowTenantCloudInit,
   allowTenantCustomResources,
   registrationEnabled,
+  registrationVerificationEnabled,
   frontendUrl,
+  metricsEnabled,
+  metricsIntervalSeconds,
+  metricsRetentionDays,
   onToggleVm,
   onToggleContainers,
   onToggleTenantCloudInit,
   onToggleTenantCustomResources,
   onToggleRegistration,
+  onToggleRegistrationVerification,
   onFrontendUrlChange,
+  onToggleMetricsEnabled,
+  onMetricsIntervalChange,
 }: GeneralSettingsTabProps) {
   const { t } = useI18n();
 
@@ -196,6 +210,52 @@ export function GeneralSettingsTab({
           </div>
         </div>
 
+        {/* Require Email Verification Switch */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={registrationVerificationEnabled}
+          data-testid="settings-toggle-registration-verification"
+          onClick={onToggleRegistrationVerification}
+          className={`w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start justify-between gap-3 ${
+            registrationVerificationEnabled
+              ? "bg-teal-500/5 border-teal-500/30 dark:bg-teal-950/20"
+              : "bg-gray-50 dark:bg-gray-900/40 border-gray-200 dark:border-gray-800 opacity-75"
+          }`}
+        >
+          <div className="flex items-start space-x-3.5 min-w-0">
+            <div
+              className={`p-2 rounded-xl mt-0.5 ${
+                registrationVerificationEnabled
+                  ? "bg-teal-500/10 text-teal-600 dark:text-teal-400"
+                  : "bg-gray-200 dark:bg-gray-800 text-gray-400"
+              }`}
+            >
+              <MailCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-gray-900 dark:text-white">
+                {t("requireEmailVerification")}
+              </div>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                {t("requireEmailVerificationDesc")}
+              </p>
+            </div>
+          </div>
+
+          <div
+            className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 p-0.5 ${
+              registrationVerificationEnabled ? "bg-teal-600" : "bg-gray-300 dark:bg-gray-700"
+            }`}
+          >
+            <div
+              className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform ${
+                registrationVerificationEnabled ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
+          </div>
+        </button>
+
         {/* Allow Tenant Cloud-Init Switch */}
         <button
           type="button"
@@ -294,7 +354,93 @@ export function GeneralSettingsTab({
         </div>
       </div>
 
-      {/* Section 3: Public Web Panel URL */}
+      {/* Section 3: Instance Metrics & Telemetry */}
+      <div className="space-y-2 pt-1">
+        <div className="flex items-center space-x-2 text-xs font-semibold uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
+          <Activity className="w-3.5 h-3.5" />
+          <span>{t("metricsSectionTitle")}</span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={metricsEnabled}
+            data-testid="settings-toggle-metrics-enabled"
+            onClick={onToggleMetricsEnabled}
+            className={`w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start justify-between gap-3 ${
+              metricsEnabled
+                ? "bg-cyan-500/5 border-cyan-500/30 dark:bg-cyan-950/20"
+                : "bg-gray-50 dark:bg-gray-900/40 border-gray-200 dark:border-gray-800 opacity-75"
+            }`}
+          >
+            <div className="flex items-start space-x-3.5 min-w-0">
+              <div
+                className={`p-2 rounded-xl mt-0.5 ${
+                  metricsEnabled
+                    ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400"
+                    : "bg-gray-200 dark:bg-gray-800 text-gray-400"
+                }`}
+              >
+                <Activity className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-bold text-gray-900 dark:text-white">
+                  {t("metricsEnabled")}
+                </div>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                  {t("metricsEnabledDesc")}
+                </p>
+              </div>
+            </div>
+
+            <div
+              className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 p-0.5 ${
+                metricsEnabled ? "bg-cyan-600" : "bg-gray-300 dark:bg-gray-700"
+              }`}
+            >
+              <div
+                className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform ${
+                  metricsEnabled ? "translate-x-5" : "translate-x-0"
+                }`}
+              />
+            </div>
+          </button>
+
+          <div className="p-3.5 rounded-2xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/40 space-y-2.5">
+            <div>
+              <label className="block text-xs font-bold text-gray-900 dark:text-white mb-1">
+                {t("metricsIntervalSeconds")}
+              </label>
+              <input
+                type="number"
+                min={30}
+                max={300}
+                step={1}
+                value={metricsIntervalSeconds}
+                onChange={(e) => onMetricsIntervalChange(e.target.value)}
+                data-testid="settings-metrics-interval"
+                className="w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-1.5 text-xs text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 transition font-mono"
+              />
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                {t("metricsIntervalHint")}
+              </p>
+            </div>
+            {typeof metricsRetentionDays === "number" && (
+              <div className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center justify-between pt-1.5 border-t border-gray-200 dark:border-gray-800">
+                <span className="font-semibold text-gray-700 dark:text-gray-300">
+                  {t("metricsRetentionDays")}:
+                </span>
+                <span className="font-mono">
+                  {metricsRetentionDays} {t("metricsRetentionReadonlyHint")}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Section 4: Public Web Panel URL */}
       <div className="space-y-2 pt-1">
         <div className="flex items-center space-x-2 text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
           <Globe className="w-3.5 h-3.5" />

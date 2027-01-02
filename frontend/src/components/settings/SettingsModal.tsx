@@ -12,7 +12,8 @@ import { SmtpSettingsTab } from "./SmtpSettingsTab";
 import { useSmtpTest } from "./useSmtpTest";
 import {
   AdminSettingsFormValues, SmtpEncryption, buildAdminSettingsPayload,
-  canToggleVirtualizationMode, getDefaultPortForEncryption, isVirtualizationConfigValid,
+  canToggleVirtualizationMode, getDefaultPortForEncryption,
+  isMetricsIntervalValid, isVirtualizationConfigValid,
 } from "./settingsSchema";
 
 interface SettingsModalProps {
@@ -29,7 +30,10 @@ function getInitialFormValues(settings: SystemSettings): AdminSettingsFormValues
     allowTenantCloudInit: settings.allow_tenant_cloud_init ?? false,
     allowTenantCustomResources: settings.allow_tenant_custom_resources ?? false,
     registrationEnabled: settings.registration_enabled,
+    registrationVerificationEnabled: settings.registration_verification_enabled ?? true,
     frontendUrl: settings.frontend_url ?? "",
+    metricsEnabled: settings.metrics_enabled ?? true,
+    metricsIntervalSeconds: settings.metrics_interval_seconds ?? 60,
     smtpEnabled: settings.smtp?.enabled ?? true,
     smtpHost: settings.smtp?.host ?? "",
     smtpPort: settings.smtp?.port ?? 587,
@@ -117,6 +121,11 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
       return;
     }
 
+    if (!isMetricsIntervalValid(form.metricsIntervalSeconds)) {
+      setError(t("metricsIntervalInvalid"));
+      return;
+    }
+
     const email2faCount = settings.email_two_factor_users_count ?? 0;
     const wasSmtpActive = Boolean(settings.smtp?.enabled && settings.smtp?.host?.trim());
     const willDisableSmtp = !form.smtpEnabled || !form.smtpHost.trim();
@@ -192,13 +201,20 @@ export function SettingsModal({ isOpen, onClose, settings, onSuccess }: Settings
               allowTenantCloudInit={form.allowTenantCloudInit}
               allowTenantCustomResources={form.allowTenantCustomResources}
               registrationEnabled={form.registrationEnabled}
+              registrationVerificationEnabled={form.registrationVerificationEnabled}
               frontendUrl={form.frontendUrl}
+              metricsEnabled={form.metricsEnabled}
+              metricsIntervalSeconds={form.metricsIntervalSeconds}
+              metricsRetentionDays={settings.metrics_retention_days}
               onToggleVm={() => handleToggleMode("allowVm")}
               onToggleContainers={() => handleToggleMode("allowContainers")}
               onToggleTenantCloudInit={() => setField("allowTenantCloudInit", !form.allowTenantCloudInit)}
               onToggleTenantCustomResources={() => setField("allowTenantCustomResources", !form.allowTenantCustomResources)}
               onToggleRegistration={() => setField("registrationEnabled", !form.registrationEnabled)}
+              onToggleRegistrationVerification={() => setField("registrationVerificationEnabled", !form.registrationVerificationEnabled)}
               onFrontendUrlChange={(val) => setField("frontendUrl", val)}
+              onToggleMetricsEnabled={() => setField("metricsEnabled", !form.metricsEnabled)}
+              onMetricsIntervalChange={(val) => setField("metricsIntervalSeconds", val)}
             />
           )}
 

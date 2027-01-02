@@ -706,6 +706,7 @@ export interface SmtpSettings {
 
 export interface SystemSettings {
   registration_enabled: boolean;
+  registration_verification_enabled?: boolean;
   allow_virtual_machines: boolean;
   allow_containers: boolean;
   allow_tenant_cloud_init?: boolean;
@@ -718,6 +719,35 @@ export interface SystemSettings {
   metrics_available_ranges?: Array<"1h" | "6h" | "24h" | "7d" | "30d">;
   email_two_factor_users_count?: number;
   confirm_disable_smtp_with_email_2fa?: boolean;
+}
+
+export interface SetupWizardStepStatus {
+  completed: boolean;
+  skippable: boolean;
+}
+
+export interface SetupWizardStatusResponse {
+  completed_at: string | null;
+  dismissed_at: string | null;
+  is_finished: boolean;
+  steps: {
+    platform_settings: boolean;
+    smtp: boolean;
+    images: boolean;
+    compute_node: boolean;
+    default_quota_group: boolean;
+  };
+  counts: {
+    images_count: number;
+    usable_images_count: number;
+    hosts_count: number;
+    ip_pools_count: number;
+    storage_pools_count: number;
+  };
+  registration_enabled: boolean;
+  registration_verification_enabled: boolean;
+  smtp_configured: boolean;
+  default_quota_group_id: number | null;
 }
 
 export type SshServerMode = "present" | "install" | "absent";
