@@ -30,6 +30,7 @@ export type TabType =
   | "nodes"
   | "adminDrift"
   | "adminPlans"
+  | "adminSetup"
   | "integrations";
 
 export function resolveTabFromPathname(
@@ -59,6 +60,8 @@ export function resolveTabFromPathname(
       return isAdmin ? "adminDrift" : "vms";
     case "/admin/plans":
       return isAdmin ? "adminPlans" : "plans";
+    case "/admin/setup":
+      return isAdmin ? "adminSetup" : "vms";
     case "/integrations":
       return isAdmin ? "integrations" : "vms";
     case "/instances":
@@ -234,6 +237,7 @@ export function useDashboardNavigation({
         nodes: "/nodes",
         adminDrift: "/admin/drift",
         adminPlans: "/admin/plans",
+        adminSetup: "/admin/setup",
         integrations: "/integrations",
       };
       if (pathMap[tab]) {

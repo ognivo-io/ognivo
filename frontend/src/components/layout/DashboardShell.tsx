@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { useState, useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
@@ -21,6 +21,7 @@ import { getSlotComponents } from "@/lib/registry/slotRegistry";
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const router = useRouter();
+  const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const {
@@ -32,11 +33,19 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     setRegistrationEnabled,
     systemSettings,
     setSystemSettings,
+    setupRequired,
+    showSetupWizardNav,
     impersonatedUser,
     isStoppingImpersonation,
     handleAuthSuccess,
     handleLogout,
   } = useAuth();
+
+  useEffect(() => {
+    if (!authLoading && user && isAdmin && !impersonatedUser && setupRequired && pathname !== "/admin/setup") {
+      router.replace("/admin/setup");
+    }
+  }, [authLoading, user, isAdmin, impersonatedUser, setupRequired, pathname, router]);
 
   const {
     selectedUserId,
@@ -140,6 +149,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         activeTab={activeTab}
         onTabChange={handleTabChange}
         showStorage={shouldShowStorageMenu(isAdmin, quotaData)}
+        showSetupWizard={showSetupWizardNav}
         counts={{
           vms: vmsMeta.total,
           volumes: quotaData?.usage?.volumes,
@@ -203,6 +213,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 ? t("menuDrift")
                 : activeTab === "adminPlans"
                 ? t("menuManageVpsPlans")
+                : activeTab === "adminSetup"
+                ? t("setupWizardMenuLabel")
                 : activeTab === "integrations"
                 ? t("nav.integrations")
                 : t("menuActivity")
