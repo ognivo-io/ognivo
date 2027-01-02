@@ -41,15 +41,18 @@ set_or_append_var() {
         fi
 
         if [ "${needs_update}" -eq 1 ]; then
-            local tmp_file="${file}.tmp.$$"
+            local tmp_file
+            tmp_file="$(umask 077 && mktemp "${file}.tmp.XXXXXX")"
+            chmod 600 "${tmp_file}"
             while IFS= read -r line || [ -n "$line" ]; do
                 case "$line" in
                     "${var}="*)
-                        echo "${var}=${new_val}" ;;
+                        printf '%s=%s\n' "${var}" "${new_val}" ;;
                     *)
-                        echo "$line" ;;
+                        printf '%s\n' "$line" ;;
                 esac
             done < "${file}" > "${tmp_file}"
+            chmod 600 "${tmp_file}"
             mv "${tmp_file}" "${file}"
             echo "[secrets] Generated ${var} in ${file}."
         else
@@ -73,7 +76,8 @@ generate_env() {
 
     if [ ! -f "${target}" ]; then
         echo "[secrets] Creating '${target}' from template '${template}'..."
-        cp "${template}" "${target}"
+        (umask 077 && cp "${template}" "${target}")
+        chmod 600 "${target}"
     else
         echo "[secrets] Checking '${target}' for missing or empty secrets..."
     fi
@@ -137,14 +141,49 @@ generate_env() {
     echo "[secrets] Successfully processed '${target}'."
 }
 
-cd "${ROOT_DIR}"
-generate_env ".env.production" ".env.production.example" "true"
-generate_env ".env.development" ".env.development.example" "false"
+ENV_MODE="all"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --env)
+            if [ "$#" -lt 2 ]; then
+                echo "[secrets] ERROR: --env requires a value (production|development|all)." >&2
+                exit 1
+            fi
+            ENV_MODE="$2"
+            shift 2
+            ;;
+        --env=*)
+            ENV_MODE="${1#*=}"
+            shift
+            ;;
+        *)
+            echo "[secrets] ERROR: Unknown argument '$1'. Usage: $0 [--env production|development|all]" >&2
+            exit 1
+            ;;
+    esac
+done
 
-# Create local convenience symlink backend/.env -> ../.env.development for host CLI and IDE tooling
-if [ ! -L "backend/.env" ]; then
-    ln -sf ../.env.development backend/.env
-    echo "[secrets] Linked backend/.env -> ../.env.development for host tooling."
+case "${ENV_MODE}" in
+    production|development|all) ;;
+    *)
+        echo "[secrets] ERROR: Invalid --env value '${ENV_MODE}'. Expected production, development, or all." >&2
+        exit 1
+        ;;
+esac
+
+cd "${ROOT_DIR}"
+if [ "${ENV_MODE}" = "all" ] || [ "${ENV_MODE}" = "production" ]; then
+    generate_env ".env.production" ".env.production.example" "true"
+fi
+
+if [ "${ENV_MODE}" = "all" ] || [ "${ENV_MODE}" = "development" ]; then
+    generate_env ".env.development" ".env.development.example" "false"
+
+    # Create local convenience symlink backend/.env -> ../.env.development for host CLI and IDE tooling
+    if [ ! -L "backend/.env" ]; then
+        ln -sf ../.env.development backend/.env
+        echo "[secrets] Linked backend/.env -> ../.env.development for host tooling."
+    fi
 fi
 
 echo "[secrets] Done."

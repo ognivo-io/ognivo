@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: ["**"]
+    tags: ["*"]
   pull_request:
     branches: ["**"]
 
@@ -281,3 +282,19 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  installer:
+    name: Installer Scripts & Version Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: ShellCheck
+        run: shellcheck install.sh scripts/gen-secrets.sh scripts/check-release-version.sh scripts/tests/install_test.sh
+
+      - name: Run installer tests
+        run: bash scripts/tests/install_test.sh
+
+      - name: Verify release version consistency
+        run: bash scripts/check-release-version.sh --check-readme
